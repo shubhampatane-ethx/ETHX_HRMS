@@ -18,7 +18,7 @@ import { RowMenu } from "../../components/ui/RowMenu";
 import { isMonday, MONDAY_START, mondayFrom, setStage, stageOf, STAGE_PATH } from "../../lib/projectLifecycle";
 
 const loadProjects = () => listTry("Project", { fields: ["name", "project_name", "status", "expected_start_date", "expected_end_date", "percent_complete", "company", "custom_project_manager", "owner", "custom_stage", "actual_time", "actual_start_date", "priority"], orderBy: "modified desc" }, ["name", "project_name", "status", "expected_end_date", "company"]);
-const loadEmployees = () => listTry("Employee", { filters: [["status", "=", "Active"]], fields: ["name", "employee_name", "user_id", "department", "designation", "company", "date_of_joining"], orderBy: "employee_name asc" }, ["name", "employee_name", "user_id", "company", "date_of_joining"]);
+const loadEmployees = () => listTry("Employee", { filters: [["status", "=", "Active"]], fields: ["name", "employee_name", "user_id", "department", "designation", "company", "date_of_joining", "custom_is_contractor"], orderBy: "employee_name asc" }, ["name", "employee_name", "user_id", "company", "date_of_joining"]);
 const projectLabel = (p) => (p.project_name && p.project_name !== p.name ? p.project_name : p.name);
 const ACTIVE = ["Open", "Working", "Pending Review", "Overdue"];
 const isActive = (a) => ACTIVE.includes(a.status);
@@ -324,6 +324,14 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
   // Nobody is put on a project before they join (the server checks this too).
   const joinOf = (email) => employees.find((x) => x.user_id === email)?.date_of_joining || "";
   const joining = joinOf(f.email);
+  // A contractor works only inside an active contract (hire-to-retire; the server checks this too).
+  const member = employees.find((x) => x.user_id === f.email);
+  const isContractor = Number(member?.custom_is_contractor) === 1;
+  const contracts = useAsync(() => (isContractor
+    ? frappe.getList("ETHX Contract", { filters: [["employee", "=", member.name], ["status", "=", "Active"]], fields: ["name", "start_date", "end_date"], orderBy: "start_date asc", limit: 0 }).catch(() => null)
+    : Promise.resolve(null)), [member?.name, isContractor]);
+  const covering = contracts.data ? contracts.data.find((c) => c.start_date <= f.start && c.end_date >= f.eta) : null;
+  const needsContract = isContractor && Array.isArray(contracts.data) && !covering;
   const pickMember = (email) => {
     const doj = joinOf(email);
     setF((cur) => (doj && cur.start < doj ? { ...cur, email, start: doj, eta: cur.eta < doj ? doj : cur.eta } : { ...cur, email }));
@@ -338,6 +346,7 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
     if (!f.email) return setErr("Choose a team member.");
     if (f.eta < f.start) return setErr("The ETA can't be before the start date.");
     if (isWeekendDay(f.start)) return setErr(weekendMsg("An assignment's start date"));
+    if (needsContract) return setErr(`${member.employee_name} has no active contract covering ${dmy(f.start)} to ${dmy(f.eta)}. Extend or renew it under HR › Lifecycle › Contracts first.`);
     if (joining && f.start < joining) return setErr(`${employees.find((x) => x.user_id === f.email)?.employee_name || f.email} joins on ${dmy(joining)}. The assignment can't start before their date of joining.`);
     if (!(hours > 0 && hours <= 24)) return setErr("Hours per day must be between 0 and 24.");
     const makeManager = managesProject(roles, f.role);
@@ -380,6 +389,11 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
               ? <p className="py-2 text-[13px] text-[var(--color-text)]">{employees.find((x) => x.user_id === f.email)?.employee_name || f.email}</p>
               : <TeamMemberSearch people={employees} assignments={history} value={f.email} onChange={pickMember} />}
             {!edit && <p className="mt-1 text-[11px] text-[var(--color-text-faint)]">Search by name or role. Only people with a portal login can be assigned.</p>}
+            {isContractor && Array.isArray(contracts.data) && (
+              <p className={`mt-1 text-[11px] ${needsContract ? "font-medium text-[var(--color-red-hover)]" : "text-[var(--color-text-muted)]"}`}>
+                {contracts.data.length === 0 ? "Contractor with no active contract: no new work until one is added." : covering ? `Contract ${covering.name}: ${dmy(covering.start_date)} – ${dmy(covering.end_date)}` : `Contract${contracts.data.length > 1 ? "s" : ""} ${contracts.data.map((c) => `${dmy(c.start_date)} – ${dmy(c.end_date)}`).join(", ")}: these dates fall outside it.`}
+              </p>
+            )}
           </div>
         </div>
         <Field label="Role on This Project" hint={managesProject(roles, f.role) ? "This person will manage this project: assign its team and approve its timesheets, on this project only." : undefined}>
