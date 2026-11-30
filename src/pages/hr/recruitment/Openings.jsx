@@ -10,7 +10,8 @@ import { dmy, errMsg, isoDate, money, useAsync } from "../../../lib/employeePort
 import { commsError, generateJdWithAi, getCommsSettings, templateJd } from "../../../lib/comms";
 import { useAuth } from "../../../context/AuthContext";
 import { listApplicants, listOffers, listOpenings, listRounds, roundsOf, stageOf, vacanciesOf } from "../../../lib/recruitment";
-import { enc, SetupHint } from "./shared";
+import { enc, HiringTypeBadge, SetupHint } from "./shared";
+import { HIRING_TYPES } from "../../../lib/recruitmentFlow";
 import { alertDialog, confirmDialog } from "../../../components/ui/dialogs";
 
 export function useOpeningStats(openings) {
@@ -67,7 +68,7 @@ export default function Openings() {
         <div className="mb-4 flex flex-wrap gap-2">{[["Open", "Open"], ["Closed", "Closed"], ["all", "All"]].map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}</button>)}</div>
         <Async state={openings}>
           {() => <Grid rows={rows} empty="No openings here." columns={[
-            { key: "job_title", label: "Opening", render: (o) => <Link to={`/hr/recruitment/openings/${enc(o.name)}`} className="hover:underline"><b className="font-medium">{o.job_title}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{[o.designation, o.department, o.location].filter(Boolean).join(" · ")}</span></Link> },
+            { key: "job_title", label: "Opening", render: (o) => <span><Link to={`/hr/recruitment/openings/${enc(o.name)}`} className="hover:underline"><b className="font-medium">{o.job_title}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{[o.designation, o.department, o.location].filter(Boolean).join(" · ")}</span></Link><span className="mt-1 block"><HiringTypeBadge rec={o} /></span></span> },
             { key: "vac", label: "Filled", render: (o) => { const s = stats.data?.[o.name]; const v = vacanciesOf(o); return <span>{s ? s.accepted : stats.data ? 0 : "…"} / {v || "—"}</span>; } },
             { key: "pipe", label: "Candidates", render: (o) => { const s = stats.data?.[o.name]; return s ? <span>{s.active} active<span className="block text-[11px] text-[var(--color-text-faint)]">{s.total} total</span></span> : "0"; } },
             { key: "rounds", label: "Rounds", render: (o) => roundsOf(o).length ? <span className="text-[11.5px]">{roundsOf(o).join(" → ")}</span> : <span className="text-[11px] text-[var(--color-amber)]">Not set</span> },
@@ -241,6 +242,7 @@ export function OpeningModal({ opening, onClose, onSaved }) {
     job_title: o.job_title || "", designation: o.designation || "", department: o.department || "", company: o.company || "", location: o.location || "", employment_type: o.employment_type || "",
     vacancies: o.vacancies || o.planned_vacancies || 1, closes_on: o.closes_on || "", currency: o.currency || "INR", lower_range: o.lower_range || "", upper_range: o.upper_range || "", salary_per: o.salary_per || "Year",
     publish_salary_range: Number(o.publish_salary_range) === 1, publish: Number(o.publish) === 1, custom_skills: o.custom_skills || "", custom_experience: o.custom_experience || "", description: "", rounds: roundsOf(o),
+    custom_hiring_type: o.custom_hiring_type || "Internal - ETHX", custom_client: o.custom_client || "", custom_recruiter: o.custom_recruiter || "",
   });
   const full = useAsync(() => (o.name ? frappe.getDoc("Job Opening", o.name) : Promise.resolve(null)), [o.name]);
   const [busy, setBusy] = useState(false);
@@ -285,7 +287,7 @@ export function OpeningModal({ opening, onClose, onSaved }) {
         job_title: f.job_title.trim(), designation: f.designation, department: f.department || null, company: f.company, location: f.location || null, employment_type: f.employment_type || null,
         vacancies: Number(f.vacancies) || 0, closes_on: f.closes_on || null, currency: f.currency || null, lower_range: Number(f.lower_range) || 0, upper_range: Number(f.upper_range) || 0, salary_per: f.salary_per,
         publish_salary_range: f.publish_salary_range ? 1 : 0, publish: f.publish ? 1 : 0, custom_skills: f.custom_skills || null, custom_experience: f.custom_experience || null,
-        custom_interview_rounds: JSON.stringify(f.rounds), description: desc ? desc.split("\n").map((l) => `<p>${l.replace(/</g, "&lt;")}</p>`).join("") : undefined,
+        custom_interview_rounds: JSON.stringify(f.rounds), custom_hiring_type: f.custom_hiring_type, custom_client: f.custom_hiring_type.startsWith("External") ? f.custom_client.trim() || null : null, custom_recruiter: f.custom_recruiter || null, description: desc ? desc.split("\n").map((l) => `<p>${l.replace(/</g, "&lt;")}</p>`).join("") : undefined,
       };
       if (!o.name) doc.status = "Open";
       if (o.name) await frappe.updateDoc("Job Opening", o.name, doc);
@@ -301,7 +303,12 @@ export function OpeningModal({ opening, onClose, onSaved }) {
     <Modal title={o.name ? `Edit ${o.job_title}` : "New job opening"} onClose={onClose} wide="xl">
       <form onSubmit={submit} className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Hiring Type"><select className={inputCls} value={f.custom_hiring_type} onChange={set("custom_hiring_type")}>{HIRING_TYPES.map((h) => <option key={h}>{h}</option>)}</select></Field>
+            {f.custom_hiring_type.startsWith("External") ? <Field label="Client"><input required className={inputCls} value={f.custom_client} onChange={set("custom_client")} /></Field> : <span />}
+          </div>
           <Field label="Job Title"><input required className={inputCls} value={f.job_title} onChange={set("job_title")} /></Field>
+          <LinkField label="Recruiter" linkDoctype="User" titleField="full_name" value={f.custom_recruiter} onChange={(v) => setF({ ...f, custom_recruiter: v })} frappe={frappe} />
           <div className="grid grid-cols-2 gap-3">
             <LinkField label="Designation" linkDoctype="Designation" value={f.designation} onChange={(v) => setF({ ...f, designation: v })} required frappe={frappe} />
             <LinkField label="Department" linkDoctype="Department" value={f.department} onChange={(v) => setF({ ...f, department: v })} frappe={frappe} />

@@ -9,7 +9,8 @@ import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel
 import { dmy, errMsg, getMyEmployee, isoDate, money, useAsync } from "../../../lib/employeePortal";
 import { canApprove, listOpenings, listRequisitions, openingFromRequisition } from "../../../lib/recruitment";
 import { useAuth } from "../../../context/AuthContext";
-import { SetupHint } from "./shared";
+import { HiringTypeBadge, SetupHint } from "./shared";
+import { HIRING_TYPES, isExternal } from "../../../lib/recruitmentFlow";
 
 const FILTERS = [["active", "Active"], ["Pending", "Awaiting Decision"], ["Open & Approved", "Approved"], ["closed", "Closed"], ["all", "All"]];
 const ACTIVE = ["Pending", "Open & Approved", "On Hold"];
@@ -42,7 +43,7 @@ export default function Requisitions({ mine = false }) {
         <div className="mb-4 flex flex-wrap gap-2">{FILTERS.map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}</button>)}</div>
         <Async state={reqs}>
           {() => <Grid rows={rows} empty="No requisitions here." columns={[
-            { key: "designation", label: "Role", render: (r) => <span><b className="font-medium">{r.designation}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{r.name}{r.department ? ` · ${r.department}` : ""}</span></span> },
+            { key: "designation", label: "Role", render: (r) => <span><b className="font-medium">{r.designation}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{r.name}{r.department ? ` · ${r.department}` : ""}</span><span className="mt-1 block"><HiringTypeBadge rec={r} /></span></span> },
             { key: "no_of_positions", label: "Positions" },
             { key: "requested_by_name", label: "Requested By", render: (r) => <span>{r.requested_by_name || r.requested_by}{r.custom_project && <span className="block text-[11px] text-[var(--color-text-faint)]">Project: {r.custom_project}</span>}</span> },
             { key: "expected_compensation", label: "Budget / Position", render: (r) => money(r.expected_compensation) },
@@ -81,6 +82,7 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
     designation: req?.designation || "", department: req?.department || me?.department || "", no_of_positions: req?.no_of_positions || 1, expected_compensation: req?.expected_compensation || "",
     company: req?.company || me?.company || "", requested_by: req?.requested_by || me?.name || "", expected_by: req?.expected_by || "", reason_for_requesting: req?.reason_for_requesting || "",
     description: "", custom_project: req?.custom_project || "", kind: "New position",
+    custom_hiring_type: req?.custom_hiring_type || "Internal - ETHX", custom_client: req?.custom_client || "",
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -91,7 +93,7 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
     setErr("");
     try {
       const reason = req ? f.reason_for_requesting : `${f.kind}${f.reason_for_requesting ? ` - ${f.reason_for_requesting}` : ""}`;
-      const doc = { designation: f.designation, department: f.department || null, no_of_positions: Number(f.no_of_positions) || 1, expected_compensation: Number(f.expected_compensation) || 0, company: f.company, requested_by: f.requested_by, expected_by: f.expected_by || null, reason_for_requesting: reason, custom_project: f.custom_project || null };
+      const doc = { designation: f.designation, department: f.department || null, no_of_positions: Number(f.no_of_positions) || 1, expected_compensation: Number(f.expected_compensation) || 0, company: f.company, requested_by: f.requested_by, expected_by: f.expected_by || null, reason_for_requesting: reason, custom_project: f.custom_project || null, custom_hiring_type: f.custom_hiring_type, custom_client: f.custom_hiring_type.startsWith("External") ? f.custom_client.trim() || null : null };
       if (!req) Object.assign(doc, { status: "Pending", posting_date: isoDate(), description: f.description || reason || f.designation });
       else if (f.description) doc.description = f.description;
       if (req) await frappe.updateDoc("Job Requisition", req.name, doc);
@@ -106,6 +108,23 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
   return (
     <Modal title={req ? `Edit ${req.name}` : "New job requisition"} onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-3">
+        <div>
+          <span className="mb-1.5 block text-[12px] text-[var(--color-text-muted)]">Hiring Type</span>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {HIRING_TYPES.map((h) => {
+              const on = f.custom_hiring_type === h;
+              const ext = h.startsWith("External");
+              return (
+                <button key={h} type="button" onClick={() => setF({ ...f, custom_hiring_type: h, kind: ext ? "Client requirement" : f.kind === "Client requirement" ? "New position" : f.kind })}
+                  className={`rounded-lg border p-3 text-left transition-colors ${on ? "border-[var(--color-red)] bg-[var(--color-red-wash)]" : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]"}`}>
+                  <span className="block text-[13px] font-semibold text-[var(--color-text)]">{ext ? "External Hiring · Client" : "Internal Hiring · ETHX"}</span>
+                  <span className="block text-[11.5px] text-[var(--color-text-muted)]">{ext ? "For a client: ETHX interview, then client submission, client rounds and SOW / NDA" : "For ETHX itself: ETHX interview, HR round, approval, offer and onboarding"}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {f.custom_hiring_type.startsWith("External") && <Field label="Client"><input required className={inputCls} value={f.custom_client} onChange={(e) => setF({ ...f, custom_client: e.target.value })} placeholder="e.g. AIR Control Concepts" /></Field>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <LinkField label="Role (Designation)" linkDoctype="Designation" value={f.designation} onChange={(v) => setF({ ...f, designation: v })} required frappe={frappe} />
           <LinkField label="Department" linkDoctype="Department" value={f.department} onChange={(v) => setF({ ...f, department: v })} frappe={frappe} />
@@ -160,7 +179,7 @@ function DecideModal({ req, to, onClose, onSaved }) {
 }
 
 function CreateOpeningModal({ req, onClose, onSaved }) {
-  const [f, setF] = useState({ job_title: req.designation, publish: true, closes_on: req.expected_by || "" });
+  const [f, setF] = useState({ job_title: req.designation, publish: !isExternal(req), closes_on: req.expected_by || "", recruiter: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function submit(e) {
@@ -168,7 +187,7 @@ function CreateOpeningModal({ req, onClose, onSaved }) {
     setBusy(true);
     setErr("");
     try {
-      await openingFromRequisition(req, { job_title: f.job_title, publish: f.publish ? 1 : 0, closes_on: f.closes_on || null, company: req.company });
+      await openingFromRequisition(req, { job_title: f.job_title, publish: f.publish ? 1 : 0, closes_on: f.closes_on || null, company: req.company, custom_hiring_type: req.custom_hiring_type || "Internal - ETHX", custom_client: req.custom_client || null, custom_recruiter: f.recruiter || null });
       onSaved();
     } catch (x) {
       setErr(errMsg(x, "Couldn't create the opening."));
@@ -179,7 +198,9 @@ function CreateOpeningModal({ req, onClose, onSaved }) {
     <Modal title="Create Job Opening" onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <p className="text-[12px] text-[var(--color-text-muted)]">Copies the role, department, positions ({req.no_of_positions}), budget and description from {req.name}. You can add skills, salary range and interview rounds on the opening afterwards.</p>
+        <p><HiringTypeBadge rec={req} /></p>
         <Field label="Job Title"><input required className={inputCls} value={f.job_title} onChange={(e) => setF({ ...f, job_title: e.target.value })} /></Field>
+        <LinkField label="Recruiter (Sources and Links CVs)" linkDoctype="User" titleField="full_name" value={f.recruiter} onChange={(v) => setF({ ...f, recruiter: v })} frappe={frappe} />
         <DateField label="Applications Close on (Optional)" value={f.closes_on} onChange={(v) => setF({ ...f, closes_on: v })} />
         <label className="flex items-center gap-2 text-[12px] text-[var(--color-text-muted)]"><input type="checkbox" checked={f.publish} onChange={(e) => setF({ ...f, publish: e.target.checked })} /> Publish on the careers page</label>
         {err && <Notice>{err}</Notice>}

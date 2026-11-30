@@ -5,6 +5,19 @@ Branch: `feat/recruitment` · 3 commits · 54 files changed.
 
 ---
 
+## 30 Nov 2026 — Recruitment process flow (Internal ETHX / External Client)
+
+- Requisitions and openings carry a **hiring type** (Internal – ETHX / External – Client), the client name and an assigned recruiter.
+- **Candidate profile → Recruitment Process**: step-by-step tracker for the candidate's path, with the action for the current step
+  (HR round & negotiation, final selection approval, submit to client with consent, client rounds, client decision Hold / Selected / Rejected
+  with follow-up date, commercial approval, SOW / NDA, documentation / BGV checklists, joining, onboarding). Interviews, offers and hiring tick their steps automatically.
+- New page **HR › Recruitment › Process Flow**: the flowchart with live candidate counts per step, client follow-ups, and requirement status.
+- Opening board shows the requirement status (filled vs vacancies) with **Close requirement** once all positions are filled.
+- New custom fields (installed automatically on the Administrator's next sign-in): Job Requisition / Job Opening `custom_hiring_type`, `custom_client`,
+  Job Opening `custom_recruiter`, Job Applicant `custom_follow_up_on`, `custom_flow`.
+
+---
+
 ## 22 Oct 2026 — Expense claims, approver rules, PM leave approvals, theme fixes
 
 ### Fixed
