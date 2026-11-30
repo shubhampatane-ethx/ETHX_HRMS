@@ -13,6 +13,7 @@ import { Async, Empty, inputCls, Notice, PageHeader, Panel, Stat, Tabs } from ".
 import { dmy, errMsg, isoDate, listTry, useAsync } from "../../lib/employeePortal";
 import { confirmDialog } from "../../components/ui/dialogs";
 import { HandoverModal } from "../../components/Handover";
+import { appZoom } from "../../lib/appZoom";
 
 const EMP_FIELDS = ["name", "employee_name", "designation", "department", "reports_to", "status", "user_id", "leave_approver", "expense_approver", "image", "company"];
 const EMP_BASIC = ["name", "employee_name", "designation", "department", "reports_to", "status", "user_id"];
@@ -211,7 +212,7 @@ function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover }) {
     const outer = box.current;
     const inner = tree.current;
     if (!outer || !inner) return;
-    const natural = inner.getBoundingClientRect().width / zoom; // on-screen width at the current zoom, back to 100%
+    const natural = inner.getBoundingClientRect().width / zoom / appZoom(); // on-screen width, back to the page's own pixels
     const room = outer.clientWidth - 48;
     const z = natural > room ? Math.max(0.6, Math.floor((room / natural) * 10) / 10) : 1;
     setZoom(z);

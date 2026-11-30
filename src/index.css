@@ -96,6 +96,30 @@ html, body, #root {
   height: 100%;
 }
 
+/*
+ * App scale: at the browser's 100% zoom the app shows at this size (0.9 = what used to need 90% zoom), so everyone
+ * sees the same compact layout without zooming out. Change --app-zoom to rescale the whole app.
+ * Full-height layouts (h-screen, min-h-screen) are divided by it so they still fill the window, and popups that
+ * position themselves from screen coordinates divide by it too (lib/appZoom.js).
+ */
+:root {
+  --app-zoom: 0.9;
+}
+html {
+  zoom: var(--app-zoom);
+}
+html .h-screen {
+  height: calc(100vh / var(--app-zoom));
+}
+html .min-h-screen {
+  min-height: calc(100vh / var(--app-zoom));
+}
+@media print {
+  :root {
+    --app-zoom: 1;
+  }
+}
+
 /* Native <select> menus and date inputs follow the active theme on every browser */
 select option,
 select optgroup {
