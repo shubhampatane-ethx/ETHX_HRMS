@@ -6,6 +6,7 @@ import { csvCell, getEntriesBetween, getReviewsSafe, listTimesheets, reviewOf, r
 import { useAuth } from "../../context/AuthContext";
 import TimesheetCompliance from "./TimesheetCompliance";
 import { Button, Card } from "../../components/ui/primitives";
+import { Notice } from "../../components/employee/EmployeeShell";
 
 const SORTS = [
   ["employee", "Employee (A-Z)"],
@@ -374,7 +375,7 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
                 </label>
                 {mode === "return" && <p className="text-[11px] text-[var(--color-text-faint)]">This cancels {sheet.name} (including any project approvals) and gives the employee an editable corrected copy with your note, which they resubmit.</p>}
                 {mode === "finalize" && <p className="text-[11px] text-[var(--color-text-faint)]">Finalized timesheets are locked: they can't be returned or cancelled until HR reopens them.</p>}
-                {err && <p className="rounded-md border border-[var(--color-red-deep)] bg-[var(--color-red-wash)] px-3 py-2 text-[12px] text-[var(--color-red-hover)]">{err}</p>}
+                {err && <Notice>{err}</Notice>}
                 <div className="flex justify-end gap-2">
                   <Button variant="ghost" disabled={busy} onClick={() => setMode(null)}>Back</Button>
                   <Button disabled={busy} onClick={confirm}>{busy ? "Working…" : { approve: scope ? "Approve these hours" : "Approve", return: "Return to employee", finalize: "Finalize", reopen: "Reopen" }[mode]}</Button>

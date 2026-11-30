@@ -78,9 +78,23 @@ export function errMsg(e, fallback = "Something went wrong. Please try again.") 
     /* ignore */
   }
   const exc = e?.response?.data?.exception;
-  if (exc) return forDisplay(stripHtml(String(exc).split(": ").slice(1).join(": ") || exc));
+  const detail = exc ? stripHtml(String(exc).split(": ").slice(1).join(": ")).trim() : "";
+  if (detail) return forDisplay(detail);
+  const type = e?.response?.data?.exc_type || (String(exc || "").match(/(\w+Error)\s*$/) || [])[1];
+  if (BARE_ERRORS[type]) return BARE_ERRORS[type];
+  if (exc) return forDisplay(stripHtml(String(exc)));
   return forDisplay(fallback);
 }
+
+// Errors the server sends with no explanation, only the exception's name.
+const BARE_ERRORS = {
+  PermissionError: "Your account isn't allowed to do this. If it's for another company, choose your own company instead; otherwise ask the Administrator to give your role access.",
+  DoesNotExistError: "That record doesn't exist any more. Refresh the page and try again.",
+  DuplicateEntryError: "A record with this name already exists.",
+  LinkValidationError: "One of the chosen values doesn't exist. Pick it again from the list.",
+  MandatoryError: "Some required details are missing.",
+  TimestampMismatchError: "Someone else changed this record meanwhile. Refresh the page and try again.",
+};
 
 /** Friendly text for a failed read - most failures here are ERPNext permissions or a feature not enabled on the site. */
 export function friendlyError(e) {

@@ -1797,7 +1797,7 @@ export function EmpProfile() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {fields.map(([key, label, type]) => {
                     const set = (v) => setForm((f) => ({ ...f, [key]: v }));
-                    if (type === "gender") return <LinkField key={key} label={label} linkDoctype="Gender" value={form[key]} onChange={set} frappe={frappe} />;
+                    if (type === "gender") return <LinkField key={key} label={label} linkDoctype="Gender" value={form[key]} onChange={set} frappe={frappe} filters={[["name", "in", ["Male", "Female"]]]} />;
                     return (
                       <div key={key} className={type === "area" ? "sm:col-span-2" : ""}>
                         <Field label={label}>

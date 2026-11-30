@@ -28,8 +28,44 @@ function close(value) {
 
 /** Ask yes / no. Resolves true or false. `danger` styles the confirm button for destructive actions. */
 export const confirmDialog = (opts) => open("confirm", opts);
-/** Show a message with a single OK. `tone`: "error" | "success" | "info". */
-export const alertDialog = (opts) => open("alert", opts);
+/** Show a message with a single OK. `tone`: "error" | "success" | "info". Errors and warnings show as a notification instead. */
+export const alertDialog = (opts) => {
+  const o = typeof opts === "string" ? { message: opts } : opts || {};
+  if (o.tone === "error" || o.tone === "warning") { notify(o); return Promise.resolve(); }
+  return open("alert", o);
+};
+
+/* ---------- notifications (errors and warnings) ---------- */
+
+// Every error or warning appears as a notification in the top-right corner instead of a line inside the page or form.
+let toasts = [];
+const toastListeners = new Set();
+const emitToasts = () => toastListeners.forEach((l) => l());
+const subscribeToasts = (l) => { toastListeners.add(l); return () => toastListeners.delete(l); };
+const toastSnapshot = () => toasts;
+const toastText = (m) => (typeof m === "string" || typeof m === "number" ? String(m) : "");
+
+export function dismissToast(id) {
+  toasts = toasts.filter((t) => t.id !== id);
+  emitToasts();
+}
+
+/**
+ * Show a notification. `tone`: "error" (default) | "warning" | "success" | "info". `message` may be text or JSX.
+ * The same text shown again while it is still visible restarts its timer instead of stacking a copy.
+ */
+export function notify(opts) {
+  const o = typeof opts === "string" ? { message: opts } : opts || {};
+  if (!o.message && !o.title) return null;
+  const tone = o.tone || "error";
+  const key = `${tone}|${o.title || ""}|${toastText(o.message)}`;
+  const same = toastText(o.message) && toasts.find((t) => t.key === key);
+  const id = same ? same.id : Math.random().toString(36).slice(2);
+  const t = { id, key, tone, title: o.title, message: o.message, at: Date.now(), duration: o.duration ?? (tone === "error" || tone === "warning" ? 7000 : 4500) };
+  toasts = same ? toasts.map((x) => (x.id === id ? t : x)) : [...toasts, t].slice(-5);
+  emitToasts();
+  return id;
+}
 /** Ask for text (e.g. a reason). Resolves the trimmed text, or null when cancelled. */
 export const promptDialog = (opts) => open("prompt", opts);
 /** Show `rows` ([label, value][]) for review. Resolves true to go ahead, false to go back and edit. */
@@ -140,8 +176,51 @@ const secondary = `${btn} border border-[var(--color-border-strong)] bg-[var(--c
 export function DialogHost() {
   useFormReview();
   const d = useSyncExternalStore(subscribe, snapshot);
-  if (!d) return null;
-  return <Dialog key={d.id} d={d} />;
+  return (
+    <>
+      <ToastHost />
+      {d && <Dialog key={d.id} d={d} />}
+    </>
+  );
+}
+
+const TOAST_TONE = {
+  error: { icon: AlertTriangle, bar: "var(--color-red)", title: "Something Went Wrong", cls: "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" },
+  warning: { icon: AlertTriangle, bar: "var(--color-amber)", title: "Please Check", cls: "bg-[color-mix(in_srgb,var(--color-amber)_15%,transparent)] text-[var(--color-amber)]" },
+  success: { icon: CheckCircle2, bar: "var(--color-green)", title: "Done", cls: "bg-[color-mix(in_srgb,var(--color-green)_15%,transparent)] text-[var(--color-green)]" },
+  info: { icon: Info, bar: "var(--color-border-strong)", title: "Notice", cls: "bg-[var(--color-surface-2)] text-[var(--color-text-muted)]" },
+};
+
+function ToastHost() {
+  const list = useSyncExternalStore(subscribeToasts, toastSnapshot);
+  if (!list.length) return null;
+  return (
+    <div aria-live="assertive" className="pointer-events-none fixed right-4 top-4 z-[300] flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2">
+      {list.map((t) => <Toast key={t.id} t={t} />)}
+    </div>
+  );
+}
+
+function Toast({ t }) {
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (paused) return undefined;
+    const timer = setTimeout(() => dismissToast(t.id), t.duration);
+    return () => clearTimeout(timer);
+  }, [t.id, t.at, t.duration, paused]);
+  const tone = TOAST_TONE[t.tone] || TOAST_TONE.error;
+  const Icon = tone.icon;
+  return (
+    <div role={t.tone === "error" ? "alert" : "status"} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
+      className="pointer-events-auto flex items-start gap-3 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 pl-0 shadow-xl" style={{ boxShadow: `inset 3px 0 0 ${tone.bar}, 0 10px 25px -5px rgb(0 0 0 / 0.25)` }}>
+      <span className={`ml-3.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${tone.cls}`}><Icon size={14} /></span>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <p className="text-[13px] font-semibold text-[var(--color-text)]">{t.title || tone.title}</p>
+        {t.message && <div className="mt-0.5 whitespace-pre-line break-words text-[12.5px] leading-relaxed text-[var(--color-text-muted)]">{t.message}</div>}
+      </div>
+      <button type="button" onClick={() => dismissToast(t.id)} aria-label="Dismiss" className="mr-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><X size={14} /></button>
+    </div>
+  );
 }
 
 function Dialog({ d }) {

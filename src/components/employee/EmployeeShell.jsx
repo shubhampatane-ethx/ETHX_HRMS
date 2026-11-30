@@ -1,6 +1,7 @@
 // Employee portal: shared UI pieces, employee context and the portal layout in one file.
 import { PageLoading } from "../PageLoading";
 import { createContext, useContext, useEffect, useRef, useState, Suspense } from "react";
+import { notify } from "../ui/dialogs";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { AlertCircle, ArrowLeft, ArrowRight, Bell, Briefcase, CalendarCheck, ClipboardCheck, FileText, GraduationCap, Inbox, LayoutDashboard, LifeBuoy, Loader2, Search, Target, Timer, Wallet, X } from "lucide-react";
 import { errMsg, friendlyError, getMyEmployee, isoDate, useAsync } from "../../lib/employeePortal";
@@ -137,9 +138,18 @@ export function Async({ state, children }) {
   return children(state.data);
 }
 
+/** A message in the page. Errors and warnings show as a notification (top right) instead; info stays inline. */
 export function Notice({ tone = "error", children }) {
-  const cls = tone === "error" ? "border-[var(--color-red-deep)] bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "border-[var(--color-border-strong)] bg-[var(--color-surface-2)] text-[var(--color-text-muted)]";
-  return <p className={`rounded-md border px-3 py-2 text-[12px] ${cls}`}>{children}</p>;
+  const toast = tone === "error" || tone === "warning";
+  // Text messages notify again when the text changes; other content notifies once, when it appears.
+  const key = typeof children === "string" || typeof children === "number" ? String(children) : "content";
+  const content = useRef(children);
+  useEffect(() => { content.current = children; });
+  useEffect(() => {
+    if (toast && content.current) notify({ tone, message: content.current });
+  }, [toast, tone, key]);
+  if (toast) return null;
+  return <p className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[12px] text-[var(--color-text-muted)]">{children}</p>;
 }
 
 export function Modal({ title, onClose, children, wide = false }) {

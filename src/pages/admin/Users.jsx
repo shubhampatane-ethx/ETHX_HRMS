@@ -5,8 +5,9 @@ import { CompanyField } from "../../components/layout/ClientSwitcher";
 import { getClientScope } from "../../lib/clientScope";
 import { SUPER_ADMIN } from "../../lib/modules";
 import { dmyHm, errMsg as portalErr, useAsync } from "../../lib/employeePortal";
-import { Button, Card, Input, LinkField, Table } from "../../components/ui/primitives";
+import { Button, Card, Input, Table } from "../../components/ui/primitives";
 import { confirmDialog } from "../../components/ui/dialogs";
+import { Notice } from "../../components/employee/EmployeeShell";
 
 /**
  * Company scoping: every HR user is tied to one company through an ERPNext
@@ -175,11 +176,7 @@ function ModalShell({ title, onClose, children, wide = false }) {
 }
 
 function ErrorNote({ children }) {
-  return (
-    <p className="rounded-md border border-[var(--color-red-deep)] bg-[var(--color-red-wash)] px-3 py-2 text-[12px] text-[var(--color-red-hover)]">
-      {children}
-    </p>
-  );
+  return <Notice>{children}</Notice>;
 }
 
 const selectCls = "w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)]";
@@ -479,7 +476,7 @@ function HRUserModal({ user, onClose, onChanged, onEdit }) {
           </section>
 
           {note && <p className="text-[12px] text-[var(--color-green)]">{note}</p>}
-          {error && <p className="rounded-md border border-[var(--color-red-deep)] bg-[var(--color-red-wash)] px-3 py-2 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+          {error && <Notice>{error}</Notice>}
         </div>
       )}
     </ModalShell>
