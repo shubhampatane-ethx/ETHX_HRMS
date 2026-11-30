@@ -13,12 +13,20 @@ import {
   recordJoining, recordResponse, regretEmail, roundsOf, roundsStatus, saveOffer, saveRound, scheduleInterview, stageOf, STAGE_TONE, startOnboarding, toStars,
 } from "../../../lib/recruitment";
 import { recruitmentReady } from "../../../lib/recruitmentSetup";
+import { hiringTypeLabel, isExternal, PATH_TONE } from "../../../lib/recruitmentFlow";
 import { useAuth } from "../../../context/AuthContext";
 
 export const enc = encodeURIComponent;
 export const candidateUrl = (name) => `/hr/recruitment/candidates/${enc(name)}`;
 
 /* ------------------------------- small bits ------------------------------- */
+/** Internal · ETHX (red) or External · Client (blue), as on the process flowchart. */
+export function HiringTypeBadge({ rec, client = true }) {
+  const ext = isExternal(rec);
+  const tone = ext ? PATH_TONE.external : PATH_TONE.internal;
+  return <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-semibold" style={{ background: `color-mix(in srgb, ${tone} 14%, transparent)`, color: ext ? "#4f8cff" : "var(--color-red-hover)" }}>{hiringTypeLabel(rec)}{client && ext && rec.custom_client ? ` · ${rec.custom_client}` : ""}</span>;
+}
+
 
 export function StageBadge({ stage }) {
   const tone = STAGE_TONE[stage] || "var(--color-text-muted)";

@@ -120,7 +120,18 @@ export function downloadCsv(filename, header, rows) {
 const REQ_FIELDS = ["name", "designation", "department", "no_of_positions", "expected_compensation", "company", "status", "requested_by", "requested_by_name", "posting_date", "expected_by", "completed_on", "reason_for_requesting", "custom_project", "custom_approved_by", "custom_approved_on", "custom_decision_note", "owner", "creation"];
 const REQ_BASIC = ["name", "designation", "department", "no_of_positions", "expected_compensation", "company", "status", "requested_by", "requested_by_name", "posting_date", "expected_by", "owner", "creation"];
 
-export function listRequisitions(filters = []) {
+// Recruitment process fields (recruitmentFlow.js). Asked for first; sites that haven't run the setup yet fall back.
+const REQ_FLOW = ["custom_hiring_type", "custom_client"];
+const OPEN_FLOW = ["custom_hiring_type", "custom_client", "custom_recruiter"];
+export const APP_FLOW = ["custom_follow_up_on", "custom_flow"];
+const notDenied = (e) => e?.response?.data?.exc_type !== "PermissionError";
+
+export async function listRequisitions(filters = []) {
+  try {
+    return await frappe.getList("Job Requisition", { filters, fields: [...REQ_FIELDS, ...REQ_FLOW], orderBy: "creation desc", limit: 0 });
+  } catch (e) {
+    if (!notDenied(e)) throw e;
+  }
   return listTry("Job Requisition", { filters, fields: REQ_FIELDS, orderBy: "creation desc" }, REQ_BASIC);
 }
 
@@ -132,6 +143,8 @@ export async function openingFromRequisition(req, extra = {}) {
   delete doc.__islocal;
   delete doc.__unsaved;
   if (!doc.company) doc.company = req.company;
+  if (req.custom_hiring_type && !doc.custom_hiring_type) doc.custom_hiring_type = req.custom_hiring_type;
+  if (req.custom_client && !doc.custom_client) doc.custom_client = req.custom_client;
   if (!doc.job_title) doc.job_title = req.designation;
   return frappe.createDoc("Job Opening", doc);
 }
@@ -141,7 +154,12 @@ export async function openingFromRequisition(req, extra = {}) {
 const OPEN_FIELDS = ["name", "job_title", "designation", "department", "company", "status", "vacancies", "planned_vacancies", "posted_on", "closes_on", "closed_on", "publish", "route", "location", "employment_type", "currency", "lower_range", "upper_range", "salary_per", "publish_salary_range", "job_requisition", "custom_skills", "custom_experience", "custom_interview_rounds", "creation"];
 const OPEN_BASIC = ["name", "job_title", "designation", "department", "company", "status", "vacancies", "planned_vacancies", "posted_on", "closes_on", "publish", "route", "job_requisition", "creation"];
 
-export function listOpenings(filters = []) {
+export async function listOpenings(filters = []) {
+  try {
+    return await frappe.getList("Job Opening", { filters, fields: [...OPEN_FIELDS, ...OPEN_FLOW], orderBy: "creation desc", limit: 0 });
+  } catch (e) {
+    if (!notDenied(e)) throw e;
+  }
   return listTry("Job Opening", { filters, fields: OPEN_FIELDS, orderBy: "creation desc" }, OPEN_BASIC);
 }
 export const vacanciesOf = (o) => Number(o?.vacancies || o?.planned_vacancies || 0);
@@ -166,10 +184,12 @@ const APP_BASIC = ["name", "applicant_name", "email_id", "phone_number", "job_ti
 
 /** Applicants with as many fields as the site has: everything, else without the repository fields, else the basics. */
 export async function listApplicants(filters = [], extra = []) {
-  try {
-    return await frappe.getList("Job Applicant", { filters, fields: [...APP_PIPELINE, ...PROFILE_FIELDS, ...extra], orderBy: "creation desc", limit: 0 });
-  } catch (e) {
-    if (e?.response?.data?.exc_type === "PermissionError") throw e;
+  for (const more of [[...PROFILE_FIELDS, ...APP_FLOW], PROFILE_FIELDS]) {
+    try {
+      return await frappe.getList("Job Applicant", { filters, fields: [...APP_PIPELINE, ...more, ...extra], orderBy: "creation desc", limit: 0 });
+    } catch (e) {
+      if (e?.response?.data?.exc_type === "PermissionError") throw e;
+    }
   }
   return listTry("Job Applicant", { filters, fields: APP_PIPELINE, orderBy: "creation desc" }, APP_BASIC);
 }

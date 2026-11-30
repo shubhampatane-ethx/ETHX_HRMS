@@ -48,6 +48,16 @@ export const RECRUITMENT_FIELDS = [
   { dt: "Job Applicant", fieldname: "custom_needs_review", label: "Needs Review", fieldtype: "Check", insert_after: "custom_cv_hash", description: "The CV couldn't be read fully - check the profile against the CV" },
   { dt: "Job Applicant", fieldname: "custom_cv_text", label: "CV Text", fieldtype: "Long Text", read_only: 1, insert_after: "custom_needs_review", description: "Extracted from the CV for search and JD matching" },
 
+  // Recruitment process (recruitmentFlow.js): hiring type and client on the requirement, the recruiter on the opening,
+  // and each candidate's progress through the process steps.
+  { dt: "Job Requisition", fieldname: "custom_hiring_type", label: "Hiring Type", fieldtype: "Select", options: sel("Internal - ETHX", "External - Client"), default: "Internal - ETHX", in_list_view: 1, in_standard_filter: 1, insert_after: "custom_project" },
+  { dt: "Job Requisition", fieldname: "custom_client", label: "Client", fieldtype: "Data", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_hiring_type" },
+  { dt: "Job Opening", fieldname: "custom_hiring_type", label: "Hiring Type", fieldtype: "Select", options: sel("Internal - ETHX", "External - Client"), default: "Internal - ETHX", in_list_view: 1, in_standard_filter: 1, insert_after: "designation" },
+  { dt: "Job Opening", fieldname: "custom_client", label: "Client", fieldtype: "Data", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_hiring_type" },
+  { dt: "Job Opening", fieldname: "custom_recruiter", label: "Recruiter", fieldtype: "Link", options: "User", insert_after: "custom_client" },
+  { dt: "Job Applicant", fieldname: "custom_follow_up_on", label: "Follow Up On", fieldtype: "Date", in_standard_filter: 1, insert_after: "custom_stage_since", description: "Client feedback pending - when to chase it" },
+  { dt: "Job Applicant", fieldname: "custom_flow", label: "Process Steps", fieldtype: "Long Text", read_only: 1, insert_after: "custom_follow_up_on", description: "Managed from the HRMS 360 app (recruitment process steps)" },
+
   // Job Opening - skills, experience and the ordered interview rounds
   { dt: "Job Opening", fieldname: "custom_skills", label: "Key Skills", fieldtype: "Small Text", insert_after: "description" },
   { dt: "Job Opening", fieldname: "custom_experience", label: "Experience Required", fieldtype: "Data", insert_after: "custom_skills" },

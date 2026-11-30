@@ -7,7 +7,8 @@ import { Button } from "../../../components/ui/primitives";
 import { Async, Notice, PageHeader } from "../../../components/employee/EmployeeShell";
 import { daysUntil, dmy, errMsg, useAsync } from "../../../lib/employeePortal";
 import { EXITS, fmtTime, listApplicants, listInterviews, listOffers, moveStage, offerStage, roundsOf, stageOf, STAGES, vacanciesOf } from "../../../lib/recruitment";
-import { CandidateModal, candidateUrl, MoveStageModal, OfferModal, Rating, ScheduleModal, SetupHint, StageBadge } from "./shared";
+import { RequirementList } from "./Process";
+import { CandidateModal, candidateUrl, HiringTypeBadge, MoveStageModal, OfferModal, Rating, ScheduleModal, SetupHint, StageBadge } from "./shared";
 import { OpeningModal } from "./Openings";
 import { confirmDialog } from "../../../components/ui/dialogs";
 
@@ -66,13 +67,14 @@ export default function Board() {
       <Link to="/hr/recruitment/openings" className="inline-flex items-center gap-1 text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><ArrowLeft size={13} /> All Openings</Link>
       <Async state={opening}>
         {() => (
-          <PageHeader icon={KanbanSquare} title={o.job_title} subtitle={[o.designation, o.department, o.company, `${vacanciesOf(o) || "?"} vacancies`, o.status].filter(Boolean).join(" · ")} actions={<>
+          <PageHeader icon={KanbanSquare} title={o.job_title} subtitle={<span className="flex flex-wrap items-center gap-2"><HiringTypeBadge rec={o} />{[o.designation, o.department, o.company, `${vacanciesOf(o) || "?"} vacancies`, o.status].filter(Boolean).join(" · ")}</span>} actions={<>
             <Button variant="secondary" onClick={() => setModal({ kind: "edit" })}><Pencil size={14} /> Edit Opening</Button>
             <Button onClick={() => setModal({ kind: "add" })} disabled={o.status !== "Open"}><Plus size={14} /> Add Candidate</Button>
           </>} />
         )}
       </Async>
       <SetupHint />
+      {o && o.status === "Open" && <RequirementList openings={[o]} onChanged={reload} />}
       {o && <p className="text-[12px] text-[var(--color-text-muted)]">Rounds: {rounds.length ? rounds.join(" → ") : <span className="text-[var(--color-amber)]">none configured - edit the opening to add them</span>} · Drag a card to another column to move the candidate. Every move is recorded on their timeline.</p>}
       {err && <Notice>{err}</Notice>}
       <div className="flex items-center gap-2">

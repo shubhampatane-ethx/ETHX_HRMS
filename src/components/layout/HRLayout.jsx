@@ -1,6 +1,6 @@
 import { Outlet, useLocation } from "react-router-dom";
 import { PageLoading } from "../PageLoading";
-import { ArrowLeft, Briefcase, Cake, CalendarCheck, CalendarClock, Contact, FileBarChart2, FilePlus2, FileSignature, FileText, Gauge, GraduationCap, Inbox, Kanban, Laptop, LayoutDashboard, LayoutGrid, Megaphone, MoreHorizontal, Network, Repeat, Settings2, SlidersHorizontal, Timer, TrendingUp, UserPlus, UserRound, Users, Wallet } from "lucide-react";
+import { ArrowLeft, Briefcase, Cake, CalendarCheck, CalendarClock, Contact, FileBarChart2, FilePlus2, FileSignature, FileText, Gauge, GraduationCap, Inbox, Kanban, Laptop, LayoutDashboard, LayoutGrid, Megaphone, MoreHorizontal, Network, Repeat, Settings2, SlidersHorizontal, Timer, TrendingUp, UserPlus, UserRound, Users, Wallet, Workflow } from "lucide-react";
 import { useMemo, Suspense } from "react";
 import { Sidebar } from "./Sidebar";
 import { useAuth } from "../../context/AuthContext";
@@ -58,6 +58,7 @@ export function hrSections({ myProjects = false } = {}) {
     ]),
     moduleSection("recruitment", [
       { to: "/hr/recruitment", label: "Overview", icon: LayoutGrid, end: true },
+      { to: "/hr/recruitment/process", label: "Process Flow", icon: Workflow },
       { to: "/hr/recruitment/requisitions", label: "Requisitions", icon: FilePlus2 },
       { to: "/hr/recruitment/openings", label: "Openings & Pipeline", icon: Kanban },
       { to: "/hr/recruitment/candidates", label: "Candidates", icon: Contact },

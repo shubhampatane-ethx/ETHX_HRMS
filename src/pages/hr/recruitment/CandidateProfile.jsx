@@ -8,10 +8,11 @@ import { Button } from "../../../components/ui/primitives";
 import { Async, Empty, Field, Grid, inputCls, KeyValue, Modal, Notice, PageHeader, Panel, StatusPill } from "../../../components/employee/EmployeeShell";
 import { dmy, dmyHm, errMsg, money, useAsync } from "../../../lib/employeePortal";
 import {
-  addComment, ALL_STAGES, anonymise, employeeForApplicant, feedbackFor, findSamePerson, fmtTime, interviewersOf, isClosedStage, listInterviews, listOffers, offerStage,
+  addComment, ALL_STAGES, anonymise, employeeForApplicant, feedbackFor, findSamePerson, fmtTime, interviewersOf, isClosedStage, listInterviews, listOffers, offerStage, onboardingForApplicant,
   roundsOf, stageLabel, stageOf, timelineOf, toStars, fromStars,
 } from "../../../lib/recruitment";
-import { CandidateModal, candidateUrl, DecideModal, FeedbackMatrix, IcsButton, MoveStageModal, OfferModal, ScheduleModal, SetupHint, StageBadge, Stars } from "./shared";
+import { ProcessTracker } from "./Process";
+import { CandidateModal, candidateUrl, DecideModal, FeedbackMatrix, HireModal, IcsButton, MoveStageModal, OfferModal, ScheduleModal, SetupHint, StageBadge, Stars } from "./shared";
 import { useAuth } from "../../../context/AuthContext";
 import { alertDialog, confirmDialog, promptDialog } from "../../../components/ui/dialogs";
 
@@ -31,10 +32,12 @@ export default function CandidateProfile() {
   const timeline = useAsync(() => timelineOf("Job Applicant", id), [id]);
   const others = useAsync(() => (a ? findSamePerson({ email: a.email_id, phone: a.phone_number, exclude: a.name }) : Promise.resolve([])), [a?.name]);
   const employee = useAsync(() => employeeForApplicant(id).catch(() => null), [id]);
+  const onboarding = useAsync(() => onboardingForApplicant(id).catch(() => null), [id]);
+  const requisition = useAsync(() => (opening.data?.job_requisition ? frappe.getDoc("Job Requisition", opening.data.job_requisition).catch(() => null) : Promise.resolve(null)), [opening.data?.job_requisition]);
   const [modal, setModal] = useState(null);
   const [moveTo, setMoveTo] = useState("");
 
-  const reloadAll = () => { app.reload(); interviews.reload(); offers.reload(); timeline.reload(); };
+  const reloadAll = () => { app.reload(); interviews.reload(); offers.reload(); timeline.reload(); employee.reload(); onboarding.reload(); };
   const stage = a ? stageOf(a) : "";
   const liveOffer = (offers.data || []).find((o) => o.docstatus < 2);
   const rounds = roundsOf(opening.data);
@@ -82,6 +85,13 @@ export default function CandidateProfile() {
 
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
               <div className="space-y-5 xl:col-span-2">
+                {!opening.loading && (
+                  <ProcessTracker applicant={a} opening={opening.data} requisition={requisition.data} interviews={interviews.data || []} offers={offers.data || []} employee={employee.data} onboarding={onboarding.data}
+                    onChanged={reloadAll} onSchedule={() => setModal({ kind: "schedule" })} onOffer={() => setModal({ kind: "offer" })}
+                    onOpenOffer={() => liveOffer && navigate(`/hr/recruitment/offers?offer=${encodeURIComponent(liveOffer.name)}`)}
+                    onHire={() => { const o = (offers.data || []).find((x) => x.docstatus === 1 && x.status === "Accepted"); if (o) setModal({ kind: "hire", offer: o }); }}
+                    onReject={() => setModal({ kind: "move", to: "Rejected" })} />
+                )}
                 <Panel title="Details" action={<span className="flex items-center gap-2 text-[12px] text-[var(--color-text-muted)]">HR rating <Stars value={toStars(a.applicant_rating) || 0} onChange={rate} /></span>}>
                   <KeyValue items={[
                     ["Current company", a.custom_current_company], ["Experience", a.custom_total_experience ? `${a.custom_total_experience} years` : ""],
@@ -188,6 +198,7 @@ export default function CandidateProfile() {
             {modal?.kind === "decide" && <DecideModal interview={modal.interview} applicant={a} onClose={() => setModal(null)} onSaved={() => { setModal(null); reloadAll(); }} />}
             {modal?.kind === "offer" && <OfferModal applicant={a} opening={opening.data} onClose={() => setModal(null)} onSaved={() => { setModal(null); reloadAll(); }} />}
             {modal?.kind === "move" && <MoveStageModal applicant={a} to={modal.to} opening={opening.data} onClose={() => setModal(null)} onSaved={() => { setModal(null); setMoveTo(""); reloadAll(); }} />}
+            {modal?.kind === "hire" && <HireModal offer={modal.offer} onClose={() => setModal(null)} onSaved={() => { setModal(null); reloadAll(); }} />}
             {modal?.kind === "note" && <NoteModal id={id} onClose={() => setModal(null)} onSaved={() => { setModal(null); timeline.reload(); }} />}
             {modal?.kind === "anon" && <AnonModal applicant={a} onClose={() => setModal(null)} onDone={(newId) => { setModal(null); navigate(candidateUrl(newId), { replace: true }); }} />}
           </>
