@@ -1,6 +1,7 @@
 // The "⋯" menu for a table row's less common actions. items: [{ label, icon, onClick, danger?, hint? } | false].
 import { useEffect, useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
+import { appZoom } from "../../lib/appZoom";
 
 /** Positioned against the viewport so a table's scroll area can't clip it. */
 export function RowMenu({ items }) {
@@ -20,9 +21,11 @@ export function RowMenu({ items }) {
   }, [pos]);
   function toggle() {
     if (pos) return setPos(null);
+    // Screen pixels, converted to the zoomed page's pixels (index.css --app-zoom).
+    const z = appZoom();
     const r = btn.current.getBoundingClientRect();
-    const height = list.length * 34 + 12;
-    setPos({ right: window.innerWidth - r.right, ...(r.bottom + height > window.innerHeight ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) });
+    const height = (list.length * 34 + 12) * z;
+    setPos({ right: (window.innerWidth - r.right) / z, ...(r.bottom + height > window.innerHeight ? { bottom: (window.innerHeight - r.top + 4) / z } : { top: (r.bottom + 4) / z }) });
   }
   return (
     <span data-row-menu>

@@ -5,6 +5,7 @@ import { frappe } from "../lib/api/frappeClient";
 import { errMsg } from "../lib/employeePortal";
 import { titleName } from "../lib/names";
 import { Notice } from "./employee/EmployeeShell";
+import { appZoom } from "../lib/appZoom";
 
 const VIEW = 280; // crop window size on screen (px)
 const OUT = 512; // saved photo size (px)
@@ -121,7 +122,7 @@ function CropDialog({ file, onClose }) {
   function onPointerMove(e) {
     if (!drag.current) return;
     const d = drag.current;
-    setOffset(clamp({ x: d.start.x + e.clientX - d.x, y: d.start.y + e.clientY - d.y }));
+    setOffset(clamp({ x: d.start.x + (e.clientX - d.x) / appZoom(), y: d.start.y + (e.clientY - d.y) / appZoom() }));
   }
   function onPointerUp() { drag.current = null; }
   function onWheel(e) { setZoom((z) => Math.min(3, Math.max(1, z - e.deltaY * 0.0015))); }
