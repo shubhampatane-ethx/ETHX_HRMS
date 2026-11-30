@@ -11,7 +11,7 @@ import { Field, Grid, inputCls, Modal, Notice } from "../../components/employee/
 import { createContractor } from "../../lib/contractors";
 import { listAssignments, parseAssignment } from "../../lib/assignments";
 import { assetLabel, assetsHeldBy } from "../../lib/assetTracking";
-import { alertDialog, confirmDialog } from "../../components/ui/dialogs";
+import { alertDialog, confirmDialog, notify } from "../../components/ui/dialogs";
 
 const FIELDS = [
   // ERPNext builds the full name (employee_name) from first / middle / last name; these three plus gender and date
@@ -46,7 +46,12 @@ const FIELDS = [
 const withCompanies = (fields, list) => (list.length ? fields.map((x) => (x.name === "company" ? { ...x, linkFilters: [["name", "in", list]] } : x)) : fields);
 
 // The New Employee form: the required details only (plus last name, part of the full name).
-const NEW_FIELDS = FIELDS.filter((x) => x.required || x.name === "last_name");
+// The New Employee form also creates their portal login, if HR fills these in (not saved on the employee record).
+const LOGIN_FIELDS = [
+  { name: "login_email", label: "Login Email (Optional)", type: "email", virtual: true, hint: "Their sign-in for the employee portal. Leave empty to add a login later." },
+  { name: "login_password", label: "Temporary Password", type: "password", virtual: true, minLength: 8, hint: "At least 8 characters. They choose their own password the first time they sign in." },
+];
+const NEW_FIELDS = [...FIELDS.filter((x) => x.required || x.name === "last_name"), ...LOGIN_FIELDS];
 
 /** Companies this login can see (ERPNext applies the account's company restriction to the list). */
 const myCompanies = () => frappe.getList("Company", { fields: ["name"], limit: 0, allCompanies: true }).then((r) => r.map((c) => c.name)).catch(() => []);
@@ -63,8 +68,15 @@ const capName = (v) => { const t = String(v || "").trim().replace(/\s+/g, " "); 
 const NAME_OK = /^[\p{L}][\p{L} .'-]*$/u;
 
 /** Tidies and checks an employee before it's saved; the server rules check the same. */
-async function validateEmployee(payload, { recordName }) {
+async function validateEmployee(payload, { recordName, values = {} }) {
   const p = { ...payload };
+  if (!recordName) {
+    const email = String(values.login_email || "").trim();
+    const pwd = String(values.login_password || "");
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail("Enter a valid login email.");
+    if (email && pwd.length < 8) fail("The temporary password needs at least 8 characters.");
+    if (!email && pwd) fail("Enter the login email the temporary password is for, or clear the password.");
+  }
   if (!recordName) p.status = "Active";
   // Only the companies this account may use (the server refuses the rest with a bare permission error).
   if (p.company) {
@@ -224,6 +236,21 @@ function loginError(e) {
   return `${where}${detail}.${hint}`;
 }
 
+/** After a new employee is saved: their portal login, when HR gave a login email and temporary password. */
+async function createLoginAfterSave(saved, values) {
+  const email = String(values.login_email || "").trim().toLowerCase();
+  if (!email) return { login: null };
+  const employee = { ...saved, first_name: values.first_name, last_name: values.last_name, employee_name: saved.employee_name || [values.first_name, values.last_name].filter(Boolean).join(" ") };
+  const r = await createEmployeeLogin({ employee, email, password: values.login_password });
+  return { login: email, restricted: r?.restricted !== false };
+}
+
+function reportLogin(saved, extra) {
+  const who = saved?.employee_name || saved?.name || "The employee";
+  if (extra?.error) notify({ tone: "warning", title: "Employee Created, Login Not Created", message: `${who} was added, but the login couldn't be created: ${loginError(extra.error)} Use the key icon on their row to try again.` });
+  else if (extra?.login) notify({ tone: "success", title: "Employee and Login Created", message: `${who} can sign in as ${extra.login} with the temporary password, and will choose their own password at first sign-in.` });
+}
+
 /** Every employee, or with `contractorsOnly` just the contractors and the projects they're on. */
 export default function Employees({ contractorsOnly = false }) {
   const [employees, setEmployees] = useState([]);
@@ -346,7 +373,7 @@ export default function Employees({ contractorsOnly = false }) {
         </div>
       </section>
 
-      {formOpen && companies.data && <HrRecordForm doctype="Employee" fields={withCompanies(editing ? FIELDS : NEW_FIELDS, companies.data)} recordName={editing} defaults={companies.data.length === 1 ? { company: companies.data[0] } : undefined} validate={validateEmployee} onCancel={closeForm} onSaved={() => { closeForm(); load(); }} />}
+      {formOpen && companies.data && <HrRecordForm doctype="Employee" fields={withCompanies(editing ? FIELDS : NEW_FIELDS, companies.data)} recordName={editing} defaults={companies.data.length === 1 ? { company: companies.data[0] } : undefined} validate={validateEmployee} preview={!editing} afterSave={editing ? undefined : createLoginAfterSave} onCancel={closeForm} onSaved={(saved, extra) => { closeForm(); load(); reportLogin(saved, extra); }} />}
 
       <Card className="overflow-hidden p-5">
         {/* search, filters, sort (BUG-005) */}
@@ -370,7 +397,7 @@ export default function Employees({ contractorsOnly = false }) {
           { key: "employee_name", label: "Name", render: (row) => <div><button type="button" onClick={() => setDetail(row)} className="text-left font-medium text-[var(--color-text)] hover:text-[var(--color-red-hover)] hover:underline">{row.employee_name || row.name}</button><div className="text-[11px] text-[var(--color-text-faint)]">{row.name}</div>{row._issues.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{row._issues.map((i) => <span key={i} className="rounded bg-[color-mix(in_srgb,var(--color-amber)_15%,transparent)] px-1.5 py-px text-[10px] font-semibold text-[var(--color-amber)]">{i}</span>)}</div>}</div> },
           ...(contractorsOnly ? [
             { key: "user_id", label: "Email" },
-            { key: "_projects", label: "Projects and Roles", render: (row) => (projectsOf[row.user_id] || []).join(", ") || "—" },
+            { key: "_projects", label: "Projects and Roles", render: (row) => [...(projectsOf[row.user_id] || []), ...(projectsOf[row.name] || [])].join(", ") || "—" },
           ] : [
             { key: "department", label: "Department", render: (row) => (!row.department ? <span className="text-[var(--color-text-faint)]">Not set</span> : groupSet.has(row.department) ? <span className="text-[var(--color-text-faint)]" title={`${row.department} is a group, not a department`}>Not assigned</span> : row.department) },
             { key: "designation", label: "Designation", render: (row) => row.designation || <span className="text-[var(--color-text-faint)]">Not set</span> },

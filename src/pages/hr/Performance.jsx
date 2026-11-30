@@ -6,20 +6,32 @@ import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, StatusPill, Tabs } from "../../components/employee/EmployeeShell";
 import { dmy, errMsg, isoDate, listTry, useAsync } from "../../lib/employeePortal";
 import { alertDialog, confirmDialog, promptDialog } from "../../components/ui/dialogs";
+import { KraReviews, KraTemplates } from "./Kra";
 
 const runDoc = (dt, dn, method) => frappe.client.post("/method/run_doc_method", { dt, dn, method }).then((r) => r.data);
 const pct = (v) => (v == null || v === "" ? "—" : `${Math.round(Number(v) * 10) / 10}`);
 
 export default function Performance() {
-  const [tab, setTab] = useState("cycles");
+  const [tab, setTab] = useState("kra");
+  const [erp, setErp] = useState("cycles");
   return (
     <div className="space-y-5">
-      <PageHeader icon={TrendingUp} title="Performance" subtitle="Appraisal cycles, appraisals, goals and appraisal templates" />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "cycles", label: "Cycles" }, { id: "appraisals", label: "Appraisals" }, { id: "goals", label: "Goals" }, { id: "templates", label: "Templates" }]} />
-      {tab === "cycles" && <Cycles />}
-      {tab === "appraisals" && <Appraisals />}
+      <PageHeader icon={TrendingUp} title="Performance" subtitle="ETHX KRA reviews (self appraisal, manager review, weighted rating), KRA templates per grade, and goals" />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: "kra", label: "KRA Reviews" }, { id: "kra-templates", label: "KRA Templates" }, { id: "goals", label: "Goals" }, { id: "erp", label: "HRMS Appraisal" }]} />
+      {tab === "kra" && <KraReviews />}
+      {tab === "kra-templates" && <KraTemplates />}
       {tab === "goals" && <Goals />}
-      {tab === "templates" && <Templates />}
+      {tab === "erp" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {[["cycles", "Cycles"], ["appraisals", "Appraisals"], ["templates", "Templates"]].map(([id, label]) => <button key={id} type="button" onClick={() => setErp(id)} className={chipCls(erp === id)}>{label}</button>)}
+            <span className="text-[11.5px] text-[var(--color-text-faint)]">HRMS's built-in appraisal, kept for existing records. New reviews use KRA Reviews.</span>
+          </div>
+          {erp === "cycles" && <Cycles />}
+          {erp === "appraisals" && <Appraisals />}
+          {erp === "templates" && <Templates />}
+        </div>
+      )}
     </div>
   );
 }

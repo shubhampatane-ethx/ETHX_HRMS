@@ -44,8 +44,8 @@ function buildMembers(people, assignments) {
   }
   return people
     .map((p) => {
-      const projectRoles = [...(held[p.user_id] || [])];
-      return { key: p.name, email: p.user_id, name: p.employee_name || p.name, designation: p.designation || "", roles: [...projectRoles, ...(p.designation ? [p.designation] : [])], projectRoles };
+      const projectRoles = [...new Set([...(held[p.user_id] || []), ...(held[p.name] || [])])];
+      return { key: p.name, email: p.user_id || p.name, login: Boolean(p.user_id), name: p.employee_name || p.name, designation: p.designation || "", roles: [...projectRoles, ...(p.designation ? [p.designation] : [])], projectRoles };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -53,13 +53,13 @@ function buildMembers(people, assignments) {
 /** Pick a team member by typing a name or a role. Nothing is listed until something is typed. */
 export function TeamMemberSearch({ people, assignments, value, onChange }) {
   const members = useMemo(() => buildMembers(people, assignments), [people, assignments]);
-  const selected = value ? people.find((p) => p.user_id === value) : null;
+  const selected = value ? people.find((p) => (p.user_id || p.name) === value) : null;
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const box = useRef(null);
   const results = useMemo(() => members.filter((m) => matchesSearch(query, m)), [members, query]);
-  const options = results.filter((m) => m.email);
+  const options = results;
   const typed = query.trim().length > 0;
 
   useEffect(() => {
@@ -118,9 +118,6 @@ export function TeamMemberSearch({ people, assignments, value, onChange }) {
           {results.map((m) => {
             // Show the role that was searched for, otherwise their current role: "developer" shouldn't label someone "QA / Tester".
             const detail = m.roles.find((r) => matchesSearch(query, { roles: [r] })) || m.projectRoles[0] || m.designation;
-            if (!m.email) {
-              return <p key={m.key} className="px-3 py-1.5 text-[12.5px] text-[var(--color-text-faint)]">{m.name} <span className="text-[11px]">(no login)</span></p>;
-            }
             const i = options.indexOf(m);
             return (
               <button
@@ -132,7 +129,7 @@ export function TeamMemberSearch({ people, assignments, value, onChange }) {
                 onClick={() => choose(m)}
                 className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[12.5px] text-[var(--color-text)] ${i === active ? "bg-[var(--color-red-wash)]" : ""}`}
               >
-                <span className="min-w-0 truncate">{m.name}{detail && <span className="ml-1.5 text-[11px] text-[var(--color-text-faint)]">{detail}</span>}</span>
+                <span className="min-w-0 truncate">{m.name}{detail && <span className="ml-1.5 text-[11px] text-[var(--color-text-faint)]">{detail}</span>}{!m.login && <span className="ml-1.5 text-[11px] text-[var(--color-text-faint)]">(no login)</span>}</span>
                 {m.email === value && <Check size={13} className="shrink-0 text-[var(--color-red-hover)]" />}
               </button>
             );

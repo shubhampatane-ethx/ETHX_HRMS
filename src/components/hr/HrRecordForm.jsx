@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Loader2, X } from "lucide-react";
+import { Eye, EyeOff, Loader2, X } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
-import { errMsg } from "../../lib/employeePortal";
+import { dmy, errMsg } from "../../lib/employeePortal";
 import { Button, Card, DateField, Input, LinkField } from "../ui/primitives";
 import { Notice } from "../employee/EmployeeShell";
 
@@ -11,7 +11,14 @@ import { Notice } from "../employee/EmployeeShell";
  * validate(payload, { recordName, values }): optional; returns the payload to save (it may tidy values) or throws an
  * Error whose message is shown on the form.
  */
-export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, submittable = false, validate, defaults }) {
+/**
+ * Optional extras:
+ *  - a field with `virtual: true` isn't saved on the record (e.g. a login to create alongside it);
+ *  - afterSave(saved, values): runs once the record is saved; whatever it returns is passed to onSaved as the second argument;
+ *  - preview: a Details / Preview switch, Preview showing the record as it will be saved.
+ */
+export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, submittable = false, validate, defaults, afterSave, preview = false }) {
+  const [view, setView] = useState("details");
   const [values, setValues] = useState({});
   const [state, setState] = useState(recordName ? "loading" : "ready");
   const [error, setError] = useState("");
@@ -55,6 +62,7 @@ export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, s
     setError("");
     let payload = Object.fromEntries(
       fields
+        .filter((field) => !field.virtual)
         .map((field) => [field.name, values[field.name]])
         .filter(([, value]) => value !== undefined && value !== "")
     );
@@ -72,7 +80,9 @@ export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, s
         saved = await frappe.createDoc(doctype, payload);
         if (submittable) await frappe.submitDoc(await frappe.getDoc(doctype, saved.name));
       }
-      onSaved(saved);
+      // The record is saved now; a problem in the follow-up step is reported by the caller, not as a failed save.
+      const extra = afterSave ? await afterSave(saved, values).catch((x) => ({ error: x })) : undefined;
+      onSaved(saved, extra);
     } catch (err) {
       setError(errorMessage(err));
       setState("ready");
@@ -101,11 +111,20 @@ export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, s
         <p className="text-[13px] text-[var(--color-red-hover)]">{error}</p>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {preview && (
+            <div className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-0.5" role="tablist">
+              {[["details", "Details"], ["preview", "Preview"]].map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)} className={`rounded-md px-3 py-1.5 text-[12.5px] font-medium transition-colors ${view === id ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}>{label}</button>
+              ))}
+            </div>
+          )}
+          {/* Fields stay mounted while previewing, so the browser still checks required ones on submit. */}
+          <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${preview && view === "preview" ? "hidden" : ""}`}>
             {fields.map((field) => (
               <Field key={field.name} field={field} value={values[field.name]} onChange={(value) => setField(field.name, value)} />
             ))}
           </div>
+          {preview && view === "preview" && <Preview fields={fields} values={values} />}
           {error && <Notice>{error}</Notice>}
           <div className="flex gap-2">
             <Button type="submit" disabled={state === "saving"}>
@@ -125,7 +144,51 @@ const CREATABLE = {
   "Employee Grade": async (text) => (await frappe.createDoc("Employee Grade", { __newname: text, name: text })).name || text,
 };
 
+/** The record as it will be saved: every field with what's filled in (passwords hidden unless shown). */
+function Preview({ fields, values }) {
+  const [reveal, setReveal] = useState(false);
+  const shown = (f) => {
+    const v = values[f.name];
+    if (v === undefined || v === null || v === "") return <span className="italic text-[var(--color-text-faint)]">{f.required ? "Missing" : "Not set"}</span>;
+    if (f.type === "date") return dmy(v);
+    if (f.type === "password") return <span className="inline-flex items-center gap-2"><span className="font-mono">{reveal ? v : "•".repeat(Math.min(12, String(v).length))}</span><button type="button" onClick={() => setReveal(!reveal)} className="text-[11px] text-[var(--color-red-hover)] hover:underline">{reveal ? "Hide" : "Show"}</button></span>;
+    return String(v);
+  };
+  const missing = fields.filter((f) => f.required && !values[f.name]).length;
+  return (
+    <div className="space-y-2">
+      {missing > 0 && <p className="text-[12px] text-[var(--color-amber)]">{missing} required field{missing === 1 ? "" : "s"} still empty. Fill {missing === 1 ? "it" : "them"} under Details.</p>}
+      <dl className="grid grid-cols-1 divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)] sm:grid-cols-2 sm:divide-y-0">
+        {fields.map((f) => (
+          <div key={f.name} className="flex items-baseline justify-between gap-4 border-[var(--color-border)] px-3.5 py-2.5 sm:border-b">
+            <dt className="text-[12px] text-[var(--color-text-muted)]">{f.label}</dt>
+            <dd className="text-right text-[13px] font-medium text-[var(--color-text)]">{shown(f)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function PasswordField({ field, value, onChange }) {
+  const [show, setShow] = useState(false);
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-[12px] text-[var(--color-text-muted)]">{field.label}</span>
+      <span className="relative block">
+        <input type={show ? "text" : "password"} autoComplete="new-password" required={field.required} minLength={field.minLength} value={value ?? ""} onChange={(event) => onChange(event.target.value)} className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] py-2 pl-3 pr-9 text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)]" />
+        <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] hover:text-[var(--color-text)]">{show ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+      </span>
+      {field.hint && <span className="mt-1 block text-[11px] text-[var(--color-text-faint)]">{field.hint}</span>}
+    </label>
+  );
+}
+
 function Field({ field, value, onChange }) {
+  if (field.type === "password") return <PasswordField field={field} value={value} onChange={onChange} />;
+  if (field.hint && (field.type === "email" || field.type === "text" || !field.type)) {
+    return <div><Input label={field.label} type={field.type || "text"} required={field.required} value={value ?? ""} onChange={(event) => onChange(event.target.value)} /><span className="mt-1 block text-[11px] text-[var(--color-text-faint)]">{field.hint}</span></div>;
+  }
   if (field.type === "link") {
     return <LinkField label={field.label} linkDoctype={field.linkDoctype} value={value} onChange={onChange} required={field.required} frappe={frappe} onCreate={CREATABLE[field.linkDoctype]} filters={field.linkFilters} />;
   }

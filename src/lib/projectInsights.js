@@ -5,7 +5,7 @@
 //  - the schedule (start → ETA, time used) and a health check that names each delay.
 import { frappe } from "./api/frappeClient";
 import { daysUntil, isoDate } from "./employeePortal";
-import { workingDays } from "./assignments";
+import { peopleIndex, workingDays } from "./assignments";
 
 const ACTIVE = ["Open", "Working", "Pending Review", "Overdue"];
 const DONE = ["Completed", "Cancelled", "Template"];
@@ -64,7 +64,7 @@ export async function loadProjectInsights(projects, assignments, employees) {
   const names = projects.map((p) => p.name);
   const [hours, tasks] = await Promise.all([loggedHours(names, employees), projectTasks(names, new Set(assignments.map((a) => a.name)))]);
   const today = isoDate();
-  const byUser = Object.fromEntries(employees.filter((e) => e.user_id).map((e) => [e.user_id, e]));
+  const byUser = peopleIndex(employees);
   const out = {};
   for (const p of projects) {
     const ended = ["Completed", "Cancelled"].includes(p.status);

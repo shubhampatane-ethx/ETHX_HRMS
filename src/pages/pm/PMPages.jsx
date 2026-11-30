@@ -7,7 +7,7 @@ import { useAuth } from "../../context/AuthContext";
 import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { Async, chipCls, Empty, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, Stat, StatusPill } from "../../components/employee/EmployeeShell";
 import { daysUntil, dmy, errMsg, isoDate, listTry, useAsync, isWeekendDay, weekendMsg, nextWorkday } from "../../lib/employeePortal";
-import { createAssignment, listAssignments, parseAssignment, setAssignmentStatus, updateAssignment, workingDays } from "../../lib/assignments";
+import { assigneeKey, createAssignment, isLoginKey, listAssignments, parseAssignment, peopleIndex, setAssignmentStatus, updateAssignment, workingDays } from "../../lib/assignments";
 import { assertManagerRuleInstalled, loadProjectRoles, managerOf, managesProject, setProjectManager } from "../../lib/projectRoles";
 import { hasPermission } from "../../permissions/roles";
 import { matchesSearch, TeamMemberSearch } from "../../components/TeamMemberSearch";
@@ -31,7 +31,7 @@ function useTeam() {
   const projects = useMemo(() => ({ ...allProjects, data: allProjects.data?.filter((p) => seesAll || !("owner" in p) || managerOf(p) === user.email) }), [allProjects, seesAll, user.email]);
   const employees = useAsync(loadEmployees, []);
   const assignments = useAsync(listAssignments, []);
-  const byUser = useMemo(() => Object.fromEntries((employees.data || []).filter((e) => e.user_id).map((e) => [e.user_id, e])), [employees.data]);
+  const byUser = useMemo(() => peopleIndex(employees.data), [employees.data]);
   const projectMap = useMemo(() => Object.fromEntries((projects.data || []).map((p) => [p.name, p])), [projects.data]);
   const rows = useMemo(() => (assignments.data || []).map(parseAssignment).filter((a) => projectMap[a.project]).map((a) => ({ ...a, employee: byUser[a.assignees[0]], projectName: projectMap[a.project] ? projectLabel(projectMap[a.project]) : a.project })), [assignments.data, byUser, projectMap]);
   return { projects, employees, assignments, rows };
@@ -48,7 +48,7 @@ export function PMDashboard() {
   const ending = active.filter((a) => a.eta <= weekIso).sort((a, b) => a.eta.localeCompare(b.eta));
   const openProjects = (projects.data || []).filter((p) => !["Completed", "Cancelled"].includes(p.status));
   const busy = new Set(active.filter((a) => a.start <= today && a.end >= today).flatMap((a) => a.assignees));
-  const free = (employees.data || []).filter((e) => e.user_id && !busy.has(e.user_id)).length;
+  const free = (employees.data || []).filter((e) => !busy.has(e.user_id) && !busy.has(e.name)).length;
 
   return (
     <>
@@ -56,7 +56,7 @@ export function PMDashboard() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat to="/pm/projects" icon={Briefcase} label="Open Projects" value={projects.data ? openProjects.length : projects.error ? "—" : undefined} sub="Not completed or cancelled" accent="#4f8cff" />
         <Stat to="/pm/assignments" icon={ClipboardList} label="Active Assignments" value={assignments.data ? active.length : assignments.error ? "—" : undefined} sub="People on projects" accent="var(--color-green)" />
-        <Stat to="/pm/assignments" icon={Users} label="Free Today" value={employees.data && assignments.data ? free : undefined} sub="Employees with a login, not assigned today" accent="var(--color-amber)" />
+        <Stat to="/pm/assignments" icon={Users} label="Free Today" value={employees.data && assignments.data ? free : undefined} sub="Employees not assigned today" accent="var(--color-amber)" />
         <Stat to="/pm/assignments" icon={CalendarClock} label="ETA Within 7 Days" value={assignments.data ? ending.length : undefined} sub="Assignments ending soon" accent="var(--color-red-hover)" />
       </div>
       <Panel title="Upcoming ETAs" hint="Active assignments by end date" action={<Link to="/pm/assignments" className="text-[12px] text-[var(--color-red-hover)] hover:underline">View All</Link>}>
@@ -103,7 +103,7 @@ export function PMProjects() {
       alertDialog({ tone: "error", message: errMsg(e, "Couldn't end this project.") });
     }
   }
-  const nameOf = (email) => (employees.data || []).find((e) => e.user_id === email)?.employee_name || email;
+  const nameOf = (key) => (employees.data || []).find((e) => e.user_id === key || e.name === key)?.employee_name || key;
   const [stageFilter, setStageFilter] = useState("live");
   const inFilter = (p) => stageFilter === "all" || (stageFilter === "live" ? !ended(p) : stageOf(p) === stageFilter);
   const STAGE_CHIPS = [["live", "Live"], ...STAGE_PATH.slice(0, 4).map((s) => [s, s]), ["On Hold", "On Hold"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["all", "All"]];
@@ -322,10 +322,11 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
 
   // how booked is this person in the same period?
   // Nobody is put on a project before they join (the server checks this too).
-  const joinOf = (email) => employees.find((x) => x.user_id === email)?.date_of_joining || "";
+  const find = (key) => employees.find((x) => assigneeKey(x) === key || x.user_id === key || x.name === key);
+  const joinOf = (key) => find(key)?.date_of_joining || "";
   const joining = joinOf(f.email);
   // A contractor works only inside an active contract (hire-to-retire; the server checks this too).
-  const member = employees.find((x) => x.user_id === f.email);
+  const member = find(f.email);
   const isContractor = Number(member?.custom_is_contractor) === 1;
   const contracts = useAsync(() => (isContractor
     ? frappe.getList("ETHX Contract", { filters: [["employee", "=", member.name], ["status", "=", "Active"]], fields: ["name", "start_date", "end_date"], orderBy: "start_date asc", limit: 0 }).catch(() => null)
@@ -347,11 +348,12 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
     if (f.eta < f.start) return setErr("The ETA can't be before the start date.");
     if (isWeekendDay(f.start)) return setErr(weekendMsg("An assignment's start date"));
     if (needsContract) return setErr(`${member.employee_name} has no active contract covering ${dmy(f.start)} to ${dmy(f.eta)}. Extend or renew it under HR › Lifecycle › Contracts first.`);
-    if (joining && f.start < joining) return setErr(`${employees.find((x) => x.user_id === f.email)?.employee_name || f.email} joins on ${dmy(joining)}. The assignment can't start before their date of joining.`);
+    if (joining && f.start < joining) return setErr(`${member?.employee_name || f.email} joins on ${dmy(joining)}. The assignment can't start before their date of joining.`);
     if (!(hours > 0 && hours <= 24)) return setErr("Hours per day must be between 0 and 24.");
     const makeManager = managesProject(roles, f.role);
+    if (makeManager && !isLoginKey(f.email)) return setErr(`${member?.employee_name || f.email} has no login yet. A project manager approves the project's timesheets, so they need one: give them a login under Employees, or choose another role.`);
     const wasManager = edit && managesProject(roles, edit.role);
-    const person = (email) => employees.find((x) => x.user_id === email)?.employee_name || email;
+    const person = (key) => find(key)?.employee_name || key;
     const current = project?.custom_project_manager;
     const replacing = makeManager && current && current !== f.email && current !== "Administrator";
     if (replacing && !(await confirmDialog({ title: "Replace Project Manager", message: `${person(current)} manages ${label} now. A project has one manager at a time: make ${person(f.email)} the manager instead?`, confirmLabel: "Replace" }))) return;
@@ -386,9 +388,9 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
           <div>
             <p className="mb-1.5 text-[12px] text-[var(--color-text-muted)]">Team Member</p>
             {edit
-              ? <p className="py-2 text-[13px] text-[var(--color-text)]">{employees.find((x) => x.user_id === f.email)?.employee_name || f.email}</p>
+              ? <p className="py-2 text-[13px] text-[var(--color-text)]">{member?.employee_name || f.email}</p>
               : <TeamMemberSearch people={employees} assignments={history} value={f.email} onChange={pickMember} />}
-            {!edit && <p className="mt-1 text-[11px] text-[var(--color-text-faint)]">Search by name or role. Only people with a portal login can be assigned.</p>}
+            {!edit && <p className="mt-1 text-[11px] text-[var(--color-text-faint)]">Search by name or role. People without a portal login can be assigned too.</p>}
             {isContractor && Array.isArray(contracts.data) && (
               <p className={`mt-1 text-[11px] ${needsContract ? "font-medium text-[var(--color-red-hover)]" : "text-[var(--color-text-muted)]"}`}>
                 {contracts.data.length === 0 ? "Contractor with no active contract: no new work until one is added." : covering ? `Contract ${covering.name}: ${dmy(covering.start_date)} – ${dmy(covering.end_date)}` : `Contract${contracts.data.length > 1 ? "s" : ""} ${contracts.data.map((c) => `${dmy(c.start_date)} – ${dmy(c.end_date)}`).join(", ")}: these dates fall outside it.`}

@@ -11,7 +11,7 @@ import { hasPermission } from "../../permissions/roles";
 import { Button, DateField } from "../../components/ui/primitives";
 import { Async, Empty, Field, inputCls, Modal, Notice, Panel, StatusPill } from "../../components/employee/EmployeeShell";
 import { daysUntil, dmy, dmyHm, errMsg, isoDate, listTry, useAsync } from "../../lib/employeePortal";
-import { listAssignments, parseAssignment } from "../../lib/assignments";
+import { listAssignments, parseAssignment, peopleIndex } from "../../lib/assignments";
 import { managerOf, setProjectManager } from "../../lib/projectRoles";
 import { endProject, previewEndProject } from "../../lib/contractors";
 import { addProjectNote, ENDING_STAGES, isMonday, loadProjectTimeline, MONDAY_START, mondayFrom, PROJECT_STAGES, setProjectDates, setStage, STAGE_PATH, STAGE_TONE, stageOf } from "../../lib/projectLifecycle";
@@ -34,7 +34,7 @@ export default function ProjectDetail() {
   const project = useAsync(() => frappe.getDoc("Project", id), [id]);
   const employees = useAsync(() => listTry("Employee", { fields: ["name", "employee_name", "user_id", "designation", "department", "status", "image"], orderBy: "employee_name asc" }, ["name", "employee_name", "user_id", "status"]), []);
   const tasks = useAsync(listAssignments, []);
-  const byUser = useMemo(() => Object.fromEntries((employees.data || []).filter((e) => e.user_id).map((e) => [e.user_id, e])), [employees.data]);
+  const byUser = useMemo(() => peopleIndex(employees.data), [employees.data]);
   const nameOf = (email) => byUser[email]?.employee_name || email;
   const team = useMemo(() => (tasks.data || []).map(parseAssignment).filter((a) => a.project === id).map((a) => ({ ...a, employee: byUser[a.assignees[0]] })), [tasks.data, id, byUser]);
   const timeline = useAsync(() => (tasks.data && employees.data ? loadProjectTimeline(id, team, nameOf) : Promise.resolve(null)), [id, tasks.data, employees.data]);

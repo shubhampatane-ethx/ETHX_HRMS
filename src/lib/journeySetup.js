@@ -86,7 +86,7 @@ if "[ETHX Assignment]" in (doc.description or "") and doc.exp_start_date and doc
             who = text[i + 9:].split("\\n")[0].split("<")[0].strip()
         meta = frappe.get_meta("Employee")
         if who and meta.has_field("custom_is_contractor"):
-            emp = frappe.db.get_value("Employee", {"user_id": who, "status": "Active"}, ["name", "custom_is_contractor"], as_dict=True)
+            emp = frappe.db.get_value("Employee", {"user_id": who, "status": "Active"} if "@" in who else who, ["name", "custom_is_contractor"], as_dict=True)
             if emp and int(emp.custom_is_contractor or 0):
                 last = doc.exp_end_date or doc.exp_start_date
                 ok = frappe.db.exists("${CONTRACT_DOCTYPE}", {"employee": emp.name, "status": "Active", "start_date": ["<=", doc.exp_start_date], "end_date": [">=", last]})

@@ -1,7 +1,7 @@
 // Hire-to-retire data: probation, contracts, engagement status and what's due soon (see journeySetup.js).
 import { frappe } from "./api/frappeClient";
 import { isoDate, listTry } from "./employeePortal";
-import { listAssignments, parseAssignment } from "./assignments";
+import { assignedTo, listAssignments, parseAssignment, peopleIndex } from "./assignments";
 import { CONTRACT_DOCTYPE } from "./journeySetup";
 
 export { CONTRACT_DOCTYPE };
@@ -38,8 +38,8 @@ export function currentContract(contracts, employee, on = isoDate()) {
   return mine.find((c) => c.start_date <= on && c.end_date >= on) || mine.filter((c) => c.start_date > on).sort((a, b) => a.start_date.localeCompare(b.start_date))[0] || null;
 }
 
-/** Their assignments running today. */
-export const activeAssignments = (assignments, email, on = isoDate()) => (email ? assignments.filter((a) => a.assignees.includes(email) && !["Completed", "Cancelled"].includes(a.status) && a.start <= on && (a.end || a.eta) >= on) : []);
+/** Their assignments running today (by login or, for people without one, by employee ID). */
+export const activeAssignments = (assignments, emp, on = isoDate()) => (emp ? assignments.filter((a) => assignedTo(a, emp) && !["Completed", "Cancelled"].includes(a.status) && a.start <= on && (a.end || a.eta) >= on) : []);
 
 /**
  * Where someone stands today (the flowchart's gap rules):
@@ -47,7 +47,7 @@ export const activeAssignments = (assignments, email, on = isoDate()) => (email 
  *  contractor - Assigned, Active / Unassigned (valid contract, no work today), or No Active Engagement (no contract).
  */
 export function engagementOf(d, e) {
-  const working = activeAssignments(d.assignments, e.user_id);
+  const working = activeAssignments(d.assignments, e);
   if (!Number(e.custom_is_contractor)) return working.length ? { label: "Assigned", tone: "green", working } : { label: "Available / Bench", tone: "amber", working };
   const c = currentContract(d.contracts, e.name);
   if (!c || c.start_date > isoDate()) return { label: "No Active Engagement", tone: "red", working, contract: c };
@@ -112,7 +112,7 @@ export function dueSoon(d) {
     if (c.extension_status === "Requested") out.push({ key: `ext-${c.name}`, kind: "Extension Request", date: c.end_date, emp, tab: "contracts", sub: `${c.name} ends · extension to ${c.requested_end_date.split("-").reverse().join("/")} asked` });
     else if (daysTo(c.end_date) <= 30) out.push({ key: `con-${c.name}`, kind: "Contract Ends", date: c.end_date, emp, tab: "contracts", sub: c.name });
   }
-  const byUser = Object.fromEntries(d.employees.filter((e) => e.user_id).map((e) => [e.user_id, e]));
+  const byUser = peopleIndex(d.employees);
   for (const a of d.assignments.filter((x) => !["Completed", "Cancelled"].includes(x.status) && x.eta && daysTo(x.eta) <= 14 && daysTo(x.eta) >= -30)) {
     const emp = byUser[a.assignees[0]];
     if (emp) out.push({ key: `asg-${a.name}`, kind: "Assignment Ends", date: a.eta, emp, link: "/pm/assignments", sub: a.subject || a.project });
