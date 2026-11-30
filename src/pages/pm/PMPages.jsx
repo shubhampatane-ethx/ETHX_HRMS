@@ -6,7 +6,7 @@ import { frappe } from "../../lib/api/frappeClient";
 import { useAuth } from "../../context/AuthContext";
 import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { Async, chipCls, Empty, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, Stat, StatusPill } from "../../components/employee/EmployeeShell";
-import { daysUntil, dmy, errMsg, isoDate, listTry, useAsync } from "../../lib/employeePortal";
+import { daysUntil, dmy, errMsg, isoDate, listTry, useAsync, isWeekendDay, weekendMsg, nextWorkday } from "../../lib/employeePortal";
 import { createAssignment, listAssignments, parseAssignment, setAssignmentStatus, updateAssignment, workingDays } from "../../lib/assignments";
 import { assertManagerRuleInstalled, loadProjectRoles, managerOf, managesProject, setProjectManager } from "../../lib/projectRoles";
 import { hasPermission } from "../../permissions/roles";
@@ -306,7 +306,7 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
   // today or on the project's start date, whichever is later.
   const periodFor = (projectName, cur = {}) => {
     const p = projects.find((x) => x.name === projectName);
-    const start = [isoDate(), p?.expected_start_date || "", cur.joining || ""].sort().pop();
+    const start = nextWorkday([isoDate(), p?.expected_start_date || "", cur.joining || ""].sort().pop());
     const end = p?.expected_end_date && p.expected_end_date >= start ? p.expected_end_date : isoDate(lastDay) >= start ? isoDate(lastDay) : start;
     return { start, eta: end };
   };
@@ -337,6 +337,7 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
     e.preventDefault();
     if (!f.email) return setErr("Choose a team member.");
     if (f.eta < f.start) return setErr("The ETA can't be before the start date.");
+    if (isWeekendDay(f.start)) return setErr(weekendMsg("An assignment's start date"));
     if (joining && f.start < joining) return setErr(`${employees.find((x) => x.user_id === f.email)?.employee_name || f.email} joins on ${dmy(joining)}. The assignment can't start before their date of joining.`);
     if (!(hours > 0 && hours <= 24)) return setErr("Hours per day must be between 0 and 24.");
     const makeManager = managesProject(roles, f.role);

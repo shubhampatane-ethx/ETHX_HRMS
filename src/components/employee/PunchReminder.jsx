@@ -36,7 +36,8 @@ async function loadDay(email) {
   ]);
   const list = holidays?.holidays || [];
   const weekday = new Date().getDay();
-  const off = list.some((h) => h.date === day) || (!list.some((h) => h.weeklyOff) && (weekday === 0 || weekday === 6)) || Boolean(leave?.[day]);
+  // Weekends are always off (only timesheets happen then), whatever the holiday list says.
+  const off = weekday === 0 || weekday === 6 || list.some((h) => h.date === day) || Boolean(leave?.[day]);
   return { day, employee: employee.name, off, start: shift?.start || DEFAULT_SHIFT.start, end: shift?.end || DEFAULT_SHIFT.end };
 }
 

@@ -12,7 +12,7 @@ import { Button } from "../../components/ui/primitives";
 import { HrRecordForm } from "../../components/hr/HrRecordForm";
 import { DecideModal } from "../../components/approvals/ApprovalQueue";
 import { Async, chipCls, Grid, inputCls, PageHeader, Panel, StatusPill } from "../../components/employee/EmployeeShell";
-import { dmy, listTry, stripHtml, useAsync } from "../../lib/employeePortal";
+import { dmy, listTry, stripHtml, useAsync, noWeekend } from "../../lib/employeePortal";
 
 const STATUSES = ["Pending", "Approved", "Rejected", "Cancelled"];
 const FORM_FIELDS = [
@@ -63,7 +63,7 @@ export default function AttendanceRequests() {
   return (
     <div className="space-y-5">
       <PageHeader icon={CalendarCheck} title="Attendance Requests" subtitle="Missed punches, work from home and on duty days raised by employees" actions={<Button onClick={() => setCreating(true)}><Plus size={14} /> New Attendance Request</Button>} />
-      {creating && <HrRecordForm doctype="Attendance Request" fields={FORM_FIELDS} onCancel={() => setCreating(false)} onSaved={() => { setCreating(false); q.reload(); }} />}
+      {creating && <HrRecordForm doctype="Attendance Request" fields={FORM_FIELDS} validate={(p) => { noWeekend(p.from_date, "An attendance request's start"); noWeekend(p.to_date, "An attendance request's end"); return p; }} onCancel={() => setCreating(false)} onSaved={() => { setCreating(false); q.reload(); }} />}
       <Panel>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           {STATUSES.map((s) => <button key={s} type="button" onClick={() => setStatus(s)} className={chipCls(status === s)}>{s}{q.data ? ` (${count(s)})` : ""}</button>)}

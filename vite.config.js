@@ -10,6 +10,25 @@ const SECURITY_HEADERS = {
   "Permissions-Policy": "camera=(self), microphone=(), geolocation=(self), payment=(), usb=()",
 }
 
+// The ERPNext/Frappe site the dev server talks to. The live site is served over HTTPS on its domain (the old
+// http://45.195.159.86:8280 address is closed). Point at another site with:  $env:HRMS_BACKEND="https://…"; npm run dev
+const BACKEND = process.env.HRMS_BACKEND || 'https://hr.ethxsoftcon.com'
+
+// Proxies a path to the site so session cookies + CSRF work without CORS. The site's cookies are scoped to its own
+// domain and marked Secure (it is HTTPS); they are rewritten so the browser keeps them for http://localhost:5180.
+const toBackend = () => ({
+  target: BACKEND,
+  changeOrigin: true,
+  secure: true,
+  cookieDomainRewrite: 'localhost',
+  configure: (proxy) => {
+    proxy.on('proxyRes', (res) => {
+      const cookies = res.headers['set-cookie']
+      if (cookies) res.headers['set-cookie'] = cookies.map((c) => c.replace(/;\s*Secure/gi, '').replace(/;\s*SameSite=None/gi, '; SameSite=Lax'))
+    })
+  },
+})
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -22,22 +41,13 @@ export default defineConfig({
     port: 5180,
     strictPort: true,
     proxy: {
-      // Proxies /api/* to your ERPNext/Frappe site during dev so session
-      // cookies + CSRF work without CORS pain. Point target at your site.
+      '/api': toBackend(),
       // Uploaded files (policies, letters, bills) are served by ERPNext from /files and /private
-      '/files': { target: 'http://45.195.159.86:8280', changeOrigin: true, cookieDomainRewrite: 'localhost' },
-      '/private': { target: 'http://45.195.159.86:8280', changeOrigin: true, cookieDomainRewrite: 'localhost' },
+      '/files': toBackend(),
+      '/private': toBackend(),
       // Server-rendered pages the client reads the CSRF token from (see refreshCsrfToken).
-      '/app': { target: 'http://45.195.159.86:8280', changeOrigin: true, cookieDomainRewrite: 'localhost' },
-      '/me': { target: 'http://45.195.159.86:8280', changeOrigin: true, cookieDomainRewrite: 'localhost' },
-      '/api': {
-        target: 'http://45.195.159.86:8280',
-        changeOrigin: true,
-        // ERPNext's Set-Cookie is scoped to its own host (45.195.159.86).
-        // Rewrite it to the dev server's host so the browser actually
-        // stores the session cookie for http://localhost:5180.
-        cookieDomainRewrite: 'localhost',
-      },
+      '/app': toBackend(),
+      '/me': toBackend(),
     },
   },
 })

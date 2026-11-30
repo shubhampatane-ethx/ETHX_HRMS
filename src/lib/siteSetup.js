@@ -22,6 +22,7 @@ import { PAGE_ACCESS_FIELDS, PAGE_ACCESS_SCRIPTS } from "./pageAccessSetup";
 import { FALLBACK_DOCTYPES } from "./doctypeSetup";
 import { PRESETS } from "./rolePresets";
 import { PROJECT_HR_PERMS, PROJECT_ROLE_DOCTYPES, PROJECT_ROLE_FIELDS, PROJECT_ROLE_SCRIPTS, PROJECT_ROLE_TRACK } from "./projectRoleSetup";
+import { WEEKEND_SCRIPTS } from "./weekendSetup";
 import { LEAVE_TYPE_RECORDS, TRAINING_PROPERTIES, TRAINING_TRACK } from "./hrFixesSetup";
 import { QA_PROPERTIES, QA_SCRIPTS } from "./qaFixesSetup";
 
@@ -44,6 +45,7 @@ export const MODULES = [
   // levelPerms are granted before properties are set, so HR never loses sight of PAN / Aadhaar in between.
   { id: "employeeRecords", label: "Employee records", fields: EMPLOYEE_RECORD_FIELDS, scripts: EMPLOYEE_RECORD_SCRIPTS, track: [], properties: EMPLOYEE_RECORD_PROPERTIES, levelPerms: EMPLOYEE_LEVEL_PERMS },
   { id: "signin", label: "Sign-in page", fields: SIGNIN_FIELDS, scripts: SIGNIN_SCRIPTS, track: [] },
+  { id: "weekends", label: "Weekend rules", fields: [], scripts: WEEKEND_SCRIPTS, track: [] },
   { id: "projectRoles", label: "Project roles", doctypes: PROJECT_ROLE_DOCTYPES, fields: PROJECT_ROLE_FIELDS, scripts: PROJECT_ROLE_SCRIPTS, track: PROJECT_ROLE_TRACK, levelPerms: PROJECT_HR_PERMS },
   { id: "pageAccess", label: "Page access", fields: PAGE_ACCESS_FIELDS, scripts: PAGE_ACCESS_SCRIPTS, track: [] },
   { id: "contractors", label: "Contractors", records: CONTRACTOR_RECORDS, permissions: CONTRACTOR_PERMISSIONS, fields: CONTRACTOR_FIELDS, scripts: CONTRACTOR_SCRIPTS, retiredScripts: CONTRACTOR_RETIRED_SCRIPTS, track: [] },

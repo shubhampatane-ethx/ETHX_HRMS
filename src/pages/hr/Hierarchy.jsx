@@ -5,8 +5,8 @@
 // Cover follows the same order as the server rules (lib/approvalSetup.js): the business unit / expense type approver,
 // the approver on the Employee record, then the reporting manager and on up the chain - skipping anyone on approved
 // leave today or no longer active.
-import { useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Network, Search, UserMinus, Users, UserX, Workflow } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, List, Minus, Network, Plus, Search, UserMinus, Users, UserX, Workflow } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { Button } from "../../components/ui/primitives";
 import { Async, Empty, inputCls, Notice, PageHeader, Panel, Stat, Tabs } from "../../components/employee/EmployeeShell";
@@ -147,21 +147,168 @@ function OrgChart({ d, onHandover }) {
   const isOpen = (id) => forced.has(id) || (all ? !open.has(id) : open.has(id));
   const toggle = (id) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const matches = needle ? d.employees.filter((e) => active(e) && hit(e)).length : null;
+  const [view, setView] = useState(() => { try { return localStorage.getItem("ethx.hierarchy.view") || "chart"; } catch { return "chart"; } });
+  const pickView = (v) => { setView(v); try { localStorage.setItem("ethx.hierarchy.view", v); } catch { /* not critical */ } };
+  const viewBtn = (v, Icon, label) => (
+    <button type="button" onClick={() => pickView(v)} className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] font-medium transition-colors ${view === v ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}><Icon size={13} /> {label}</button>
+  );
 
   return (
-    <Panel title="Reporting Structure" hint="Built from each employee's Reports To. Badges show who is away today and who covers for them." action={
+    <Panel title="Reporting Structure" hint="Who reports to whom, from each employee's Reports To. Badges show who is away today and who covers for them." action={
       <div className="flex flex-wrap items-center gap-2">
+        <div className="flex rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-0.5">{viewBtn("chart", Network, "Chart")}{viewBtn("list", List, "List")}</div>
         <div className="relative"><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" /><input className={`${inputCls} w-56 pl-8`} placeholder="Find a person…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <Button variant="secondary" onClick={() => { setAll(!all); setOpen(new Set()); }}>{all ? <><ChevronsDownUp size={14} /> Collapse All</> : <><ChevronsUpDown size={14} /> Expand All</>}</Button>
       </div>
     }>
       {matches != null && <p className="mb-3 text-[12px] text-[var(--color-text-muted)]">{matches} match{matches === 1 ? "" : "es"}</p>}
-      {roots.length === 0 ? <Empty icon={Network} text="No reporting lines set up yet. Set Reports To on each employee." /> : (
+      {roots.length === 0 ? <Empty icon={Network} text="No reporting lines set up yet. Set Reports To on each employee." /> : view === "chart" ? (
+        <ChartView d={d} roots={roots} isOpen={isOpen} toggle={toggle} hit={hit} needle={needle} onHandover={onHandover} />
+      ) : (
         <ul className="space-y-1">
           {roots.map((e) => <Node key={e.name} d={d} e={e} depth={0} isOpen={isOpen} toggle={toggle} hit={hit} onHandover={onHandover} seen={new Set()} />)}
         </ul>
       )}
     </Panel>
+  );
+}
+
+/* ---------------------------- chart (top-down tree) ---------------------------- */
+
+// Connector lines between a manager and their team: each card hangs from a horizontal rail, rounded at the ends.
+const TREE_CSS = `
+.ot { --line: var(--color-border-strong); }
+.ot ul { display: flex; justify-content: center; position: relative; padding: 22px 0 0; margin: 0; }
+.ot > ul { padding-top: 0; }
+.ot li { list-style: none; position: relative; display: flex; flex-direction: column; align-items: center; padding: 22px 10px 0; }
+.ot > ul > li { padding-top: 0; }
+.ot li::before, .ot li::after { content: ""; position: absolute; top: 0; right: 50%; width: 50%; height: 22px; border-top: 1.5px solid var(--line); }
+.ot li::after { right: auto; left: 50%; border-left: 1.5px solid var(--line); }
+.ot li:only-child::before, .ot li:only-child::after { display: none; }
+.ot li:only-child { padding-top: 0; }
+.ot li:first-child::before, .ot li:last-child::after { border: 0 none; }
+.ot li:last-child::before { border-right: 1.5px solid var(--line); border-radius: 0 10px 0 0; }
+.ot li:first-child::after { border-radius: 10px 0 0 0; }
+.ot ul ul::before { content: ""; position: absolute; top: 0; left: 50%; height: 22px; border-left: 1.5px solid var(--line); }
+.ot > ul > li::before, .ot > ul > li::after { display: none; }
+.ot .stack { position: relative; display: flex; flex-direction: column; gap: 10px; padding-left: 22px; }
+.ot .stack::before { content: ""; position: absolute; left: 0; top: -1px; bottom: 34px; border-left: 1.5px solid var(--line); }
+.ot .stack::after { content: ""; position: absolute; left: 0; top: -1px; width: 50%; border-top: 1.5px solid var(--line); border-top-left-radius: 10px; }
+.ot .stack > div { position: relative; }
+.ot .stack > div::before { content: ""; position: absolute; left: -22px; top: 34px; width: 22px; border-top: 1.5px solid var(--line); }
+`;
+
+// Muted accent per department, so teams read apart without being loud.
+const ACCENTS = ["#2563eb", "#0d9488", "#7c3aed", "#c2410c", "#be185d", "#4d7c0f", "#0369a1", "#b45309", "#475569"];
+const accentOf = (dept) => { let h = 0; for (const c of String(dept || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return dept ? ACCENTS[h % ACCENTS.length] : "var(--color-border-strong)"; };
+
+function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover }) {
+  const [zoom, setZoom] = useState(1);
+  const box = useRef(null);
+  const tree = useRef(null);
+  // Fit the whole chart to the width (never below 60%) and centre it.
+  const fit = () => {
+    const outer = box.current;
+    const inner = tree.current;
+    if (!outer || !inner) return;
+    const natural = inner.getBoundingClientRect().width / zoom; // on-screen width at the current zoom, back to 100%
+    const room = outer.clientWidth - 48;
+    const z = natural > room ? Math.max(0.6, Math.floor((room / natural) * 10) / 10) : 1;
+    setZoom(z);
+    requestAnimationFrame(() => { outer.scrollLeft = (outer.scrollWidth - outer.clientWidth) / 2; });
+  };
+  const teamOf = (e) => (d.kids[e.name] || []).filter(active);
+  // People with nobody above and nobody below aren't part of any line: they go in a strip below the chart.
+  const trees = roots.filter((e) => teamOf(e).length > 0 || (e.reports_to && d.byId[e.reports_to]));
+  const loose = roots.filter((e) => !trees.includes(e));
+
+  useEffect(() => { fit(); }, [trees.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Bring the first search match into view.
+  useEffect(() => {
+    if (!needle) return;
+    const t = setTimeout(() => box.current?.querySelector("[data-hit='1']")?.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" }), 150);
+    return () => clearTimeout(t);
+  }, [needle]);
+
+  const zoomBtn = "flex h-7 w-7 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] disabled:opacity-40";
+  return (
+    <div className="space-y-4">
+      <style>{TREE_CSS}</style>
+      {trees.length > 0 && (
+        <div className="relative rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-2)]">
+          <div className="absolute right-3 top-3 z-10 flex items-center gap-1">
+            <button type="button" className={zoomBtn} disabled={zoom <= 0.5} onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(1)))} title="Zoom out"><Minus size={13} /></button>
+            <button type="button" className="h-7 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[11px] tabular-nums text-[var(--color-text-muted)] hover:text-[var(--color-text)]" onClick={() => setZoom(1)} title="Reset zoom">{Math.round(zoom * 100)}%</button>
+            <button type="button" className={zoomBtn} disabled={zoom >= 1.5} onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(1)))} title="Zoom in"><Plus size={13} /></button>
+            <button type="button" className="h-7 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[11px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)]" onClick={fit} title="Fit the chart to the width">Fit</button>
+          </div>
+          <div ref={box} className="max-h-[75vh] overflow-auto px-6 pb-8 pt-12">
+            <div ref={tree} className="ot mx-auto w-max" style={{ zoom }}>
+              <ul>{trees.map((e) => <ChartNode key={e.name} d={d} e={e} isOpen={isOpen} toggle={toggle} hit={hit} onHandover={onHandover} seen={new Set()} />)}</ul>
+            </div>
+          </div>
+        </div>
+      )}
+      {loose.length > 0 && (
+        <div className="rounded-xl border border-dashed border-[var(--color-border-strong)] p-4">
+          <p className="text-[12.5px] font-semibold text-[var(--color-text)]">No Manager Set <span className="font-normal text-[var(--color-text-muted)]">· {loose.length} {loose.length === 1 ? "person" : "people"}</span></p>
+          <p className="mb-3 text-[11.5px] text-[var(--color-text-muted)]">They don't report to anyone and nobody reports to them. Set Reports To on their employee record to place them in the chart.</p>
+          <div className="flex flex-wrap gap-2.5">{loose.map((e) => <PersonCard key={e.name} d={d} e={e} hit={hit} onHandover={onHandover} compact />)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChartNode({ d, e, isOpen, toggle, hit, onHandover, seen }) {
+  if (seen.has(e.name)) return null;
+  const nextSeen = new Set(seen).add(e.name);
+  const team = (d.kids[e.name] || []).filter(active);
+  const open = team.length > 0 && isOpen(e.name);
+  // A team where nobody has reports of their own is stacked in one column under the manager.
+  const allLeaves = team.length > 1 && team.every((k) => !(d.kids[k.name] || []).some(active));
+  return (
+    <li>
+      <PersonCard d={d} e={e} hit={hit} onHandover={onHandover} team={team.length} open={open} onToggle={() => toggle(e.name)} />
+      {open && (allLeaves ? (
+        <ul><li><div className="stack">{team.map((k) => <div key={k.name}><PersonCard d={d} e={k} hit={hit} onHandover={onHandover} /></div>)}</div></li></ul>
+      ) : (
+        <ul>{team.map((k) => <ChartNode key={k.name} d={d} e={k} isOpen={isOpen} toggle={toggle} hit={hit} onHandover={onHandover} seen={nextSeen} />)}</ul>
+      ))}
+    </li>
+  );
+}
+
+function PersonCard({ d, e, hit, onHandover, team = 0, open, onToggle, compact }) {
+  const awayTill = d.away[e.name];
+  const cover = awayTill ? coverFor(d, e) : null;
+  const bossLeft = e.reports_to && d.byId[e.reports_to] && !active(d.byId[e.reports_to]);
+  const isHit = hit(e);
+  return (
+    <div data-hit={isHit ? "1" : undefined} className={`group relative w-[220px] rounded-xl border bg-[var(--color-surface)] text-left shadow-sm transition-shadow hover:shadow-md ${isHit ? "border-[var(--color-red)] ring-2 ring-[color-mix(in_srgb,var(--color-red)_30%,transparent)]" : "border-[var(--color-border)]"}`}>
+      <div className="h-1 rounded-t-xl" style={{ background: accentOf(e.department) }} />
+      <div className={`flex items-center gap-2.5 px-3 ${compact ? "py-2" : "py-2.5"}`}>
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] text-[12px] font-semibold text-[var(--color-text-muted)]">{e.image ? <img src={e.image} alt="" className="h-full w-full object-cover" /> : initials(e.employee_name)}</span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-semibold text-[var(--color-text)]" title={e.employee_name}>{e.employee_name}</p>
+          <p className="truncate text-[11.5px] font-medium" style={{ color: e.department ? accentOf(e.department) : "var(--color-text-muted)" }} title={e.designation}>{e.designation || "No designation"}</p>
+          <p className="truncate text-[10.5px] text-[var(--color-text-faint)]" title={e.department}>{e.department || "No department"}</p>
+        </div>
+      </div>
+      {(awayTill || bossLeft) && (
+        <div className="space-y-1 px-3 pb-2">
+          {awayTill && <p className="rounded-md bg-[color-mix(in_srgb,var(--color-amber)_14%,transparent)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--color-amber)]" title={`On leave until ${dmy(awayTill)}`}>On leave · {cover ? `${cover.employee_name} covers` : "no cover available"}</p>}
+          {bossLeft && <p className="rounded-md bg-[color-mix(in_srgb,var(--color-red-hover)_12%,transparent)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--color-red-hover)]">Manager {d.byId[e.reports_to].employee_name} has left</p>}
+        </div>
+      )}
+      <button type="button" onClick={() => onHandover(e)} className="absolute right-1.5 top-2 rounded px-1.5 py-0.5 text-[10.5px] text-[var(--color-text-muted)] opacity-0 transition-opacity hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] group-hover:opacity-100 focus:opacity-100">Hand Over</button>
+      {team > 0 && (
+        <button type="button" onClick={onToggle} title={open ? "Hide team" : "Show team"} className="absolute -bottom-3 left-1/2 z-[1] flex h-6 -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 text-[10.5px] font-semibold text-[var(--color-text-muted)] shadow-sm hover:text-[var(--color-text)]">
+          {team} {open ? <ChevronDown size={11} className="rotate-180" /> : <ChevronDown size={11} />}
+        </button>
+      )}
+    </div>
   );
 }
 

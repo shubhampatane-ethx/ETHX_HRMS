@@ -6,7 +6,7 @@ import { AlertTriangle, CalendarPlus, Paperclip, Star } from "lucide-react";
 import { frappe } from "../../../lib/api/frappeClient";
 import { Button, DateField, LinkField } from "../../../components/ui/primitives";
 import { Field, inputCls, Modal, Notice } from "../../../components/employee/EmployeeShell";
-import { dmy, errMsg, isoDate, nowStamp, useAsync } from "../../../lib/employeePortal";
+import { dmy, errMsg, isoDate, nowStamp, useAsync, isWeekendDay, noWeekend, weekendMsg, nextWorkday } from "../../../lib/employeePortal";
 import {
   addComment, ALL_STAGES, attachedFiles, offerTemplates, stageLabel, createEmployee, decideInterview, downloadIcs, emailDocument, employeeForApplicant, feedbackFor, findSamePerson,
   fmtTime, interviewClashes, interviewersOf, isoPlus, listRounds, listUsers, moveStage, onboardingForApplicant, prepareInterviewers,
@@ -273,7 +273,7 @@ export function ScheduleModal({ applicant, opening, interview, onClose, onSaved 
   const users = useAsync(listUsers, []);
   const existingPanel = useAsync(() => (interview ? interviewersOf([interview.name]).then((m) => m[interview.name] || []) : Promise.resolve(null)), [interview?.name]);
   const configured = roundsOf(opening);
-  const [f, setF] = useState({ round: interview?.interview_round || "", date: interview?.scheduled_on || isoPlus(1), from: fmtTime(interview?.from_time) || "11:00", to: fmtTime(interview?.to_time) || "12:00", mode: interview?.custom_mode || "Video call", link: interview?.custom_meeting_link || "", panel: [] });
+  const [f, setF] = useState({ round: interview?.interview_round || "", date: interview?.scheduled_on || nextWorkday(isoPlus(1)), from: fmtTime(interview?.from_time) || "11:00", to: fmtTime(interview?.to_time) || "12:00", mode: interview?.custom_mode || "Video call", link: interview?.custom_meeting_link || "", panel: [] });
   const [clashes, setClashes] = useState([]);
   const [problems, setProblems] = useState(null);
   const { busy, err, setErr, run } = useSubmit();
@@ -323,6 +323,7 @@ export function ScheduleModal({ applicant, opening, interview, onClose, onSaved 
   function submit(e) {
     e.preventDefault();
     if (!f.panel.length) return setErr("Pick at least one interviewer.");
+    if (isWeekendDay(f.date)) return setErr(weekendMsg("An interview"));
     if (f.to <= f.from) return setErr("The end time must be after the start time.");
     run(async () => {
       await scheduleInterview({ applicant, round: f.round, date: f.date, from: f.from, to: f.to, interviewers: f.panel, mode: f.mode, link: f.link, existing: interview });
@@ -519,7 +520,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
   const o = offer || amendFrom || {};
   const [f, setF] = useState({
     offer_date: o.offer_date || isoDate(), designation: o.designation || applicant.designation || opening?.designation || "", company: o.company || opening?.company || "",
-    ctc: o.custom_ctc ?? applicant.custom_expected_ctc ?? "", joining: o.custom_joining_date || isoPlus(Math.max(30, Number(applicant.custom_notice_days) || 30)),
+    ctc: o.custom_ctc ?? applicant.custom_expected_ctc ?? "", joining: o.custom_joining_date || nextWorkday(isoPlus(Math.max(30, Number(applicant.custom_notice_days) || 30))),
     valid_till: o.custom_valid_till || isoPlus(7), template: o.job_offer_term_template || "", terms: o.terms || "", override: o.custom_rounds_override || "",
   });
   const { busy, err, setErr, run } = useSubmit();
@@ -538,6 +539,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
     e.preventDefault();
     if (missing.length && !f.override.trim()) return setErr(`Rounds not cleared: ${missing.join(", ")}. Give an override reason or clear them first.`);
     if (f.valid_till && f.valid_till < f.offer_date) return setErr("The offer can't expire before the offer date.");
+    if (isWeekendDay(f.joining)) return setErr(weekendMsg("The joining date"));
     if (files.some(tooBig)) return setErr("Each attachment must be 10 MB or smaller.");
     run(async () => {
       const saved = await saveOffer(offer, { ...f, applicant: applicant.name, opening: opening?.name || applicant.job_title, amended_from: amendFrom?.name });
@@ -621,7 +623,7 @@ export function HireModal({ offer, onClose, onSaved }) {
     const [employee, onboarding, company] = await Promise.all([employeeForApplicant(applicant.name), onboardingForApplicant(applicant.name).catch(() => null), frappe.getDoc("Company", offer.company).catch(() => null)]);
     return { applicant, employee, onboarding, holidayList: onboarding?.holiday_list || company?.default_holiday_list || "" };
   }, [offer.name]);
-  const [f, setF] = useState({ joining: offer.custom_joining_date || isoDate(), gender: "", dob: "", department: "", template: "", holidayList: "", useOnboarding: false });
+  const [f, setF] = useState({ joining: offer.custom_joining_date || nextWorkday(isoDate()), gender: "", dob: "", department: "", template: "", holidayList: "", useOnboarding: false });
   useEffect(() => { if (state.data) setF((v) => ({ ...v, holidayList: v.holidayList || state.data.holidayList, useOnboarding: v.useOnboarding || state.data.onboarding?.docstatus === 0, template: v.template || state.data.onboarding?.employee_onboarding_template || "" })); }, [state.data]);
   const { busy, err, run } = useSubmit();
   const d = state.data;
@@ -629,6 +631,7 @@ export function HireModal({ offer, onClose, onSaved }) {
   function submit(e) {
     e.preventDefault();
     run(async () => {
+      noWeekend(f.joining, "The joining date");
       let onboarding = d.onboarding;
       if (f.useOnboarding && (!onboarding || onboarding.docstatus === 0)) {
         onboarding = await startOnboarding({ offer, applicant: d.applicant, joining: f.joining, template: f.template, department: f.department, holidayList: f.holidayList, draft: onboarding });

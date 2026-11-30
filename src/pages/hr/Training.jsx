@@ -4,7 +4,7 @@ import { CalendarClock, GraduationCap, Pencil, Plus } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { Button, LinkField } from "../../components/ui/primitives";
 import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, StatusPill, Tabs } from "../../components/employee/EmployeeShell";
-import { dmy, dmyHm, errMsg, listTry, useAsync } from "../../lib/employeePortal";
+import { dmy, dmyHm, errMsg, listTry, useAsync, isWeekendDay, weekendMsg } from "../../lib/employeePortal";
 import { confirmDialog } from "../../components/ui/dialogs";
 
 export default function Training() {
@@ -71,6 +71,7 @@ function EventModal({ doc, onClose, onSaved }) {
   async function submit(e) {
     e.preventDefault();
     if (f.end <= f.start) return setErr("The end must be after the start.");
+    if (isWeekendDay(f.start)) return setErr(weekendMsg("A training event"));
     setBusy(true);
     setErr("");
     try {
