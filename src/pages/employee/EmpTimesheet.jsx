@@ -419,7 +419,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     const r = await frappe.getList("Timesheet Detail", { parent: "Timesheet", filters: [["parent", "in", recentNames]], fields: ["project", "description"], limit: 0 }).catch(() => []);
     return [...new Set(r.map((x) => parseWorkNote(x.description, { project: x.project }).project).filter(Boolean))];
   }, [recentNames.join(","), editable]);
-  const assigned = useAsync(() => (editable ? getMyAssignments(employee.user_id, from, to) : Promise.resolve([])), [emp, from, editable]);
+  const assigned = useAsync(() => (editable ? getMyAssignments(employee.user_id, from, to, employee.name) : Promise.resolve([])), [emp, from, editable]);
   const assignments = useMemo(() => (assigned.data || []).map(parseAssignment), [assigned.data]);
   const resolveProject = useMemo(() => projectResolver(projects.data || []), [projects.data]);
   const projectRow = (text) => (projects.data || []).find((p) => p.name === resolveProject(text));

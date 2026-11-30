@@ -42,7 +42,7 @@ export default function Resources() {
     const { month, assignments } = data.data;
     const { from, to } = month;
     return summarise(month).map((p) => {
-      const mine = assignments.filter((a) => a.assignees.includes(p.user_id) && ACTIVE.includes(a.status) && a.start && a.end && a.start <= to && a.end >= from);
+      const mine = assignments.filter((a) => (a.assignees.includes(p.user_id) || a.assignees.includes(p.name)) && ACTIVE.includes(a.status) && a.start && a.end && a.start <= to && a.end >= from);
       const assigned = mine.reduce((s, a) => s + a.hoursPerDay * weekdaysBetween(a.start > from ? a.start : from, a.end < to ? a.end : to), 0);
       const load = p.expected ? (assigned / p.expected) * 100 : 0;
       const util = p.expected ? (p.approved / p.expected) * 100 : 0;

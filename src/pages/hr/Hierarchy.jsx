@@ -119,7 +119,7 @@ export default function Hierarchy() {
       <Async state={data}>
         {(v) => (
           <>
-            {tab === "chart" && <OrgChart d={v} onHandover={setHandover} />}
+            {tab === "chart" && <OrgChart d={v} onHandover={setHandover} onApply={() => setApplying(true)} />}
             {tab === "attention" && <Attention d={v} issues={issues} onHandover={setHandover} onFixed={(text) => { setMsg({ ok: true, text }); data.reload(); }} onError={(text) => setMsg({ ok: false, text })} />}
             {tab === "away" && <AwayToday d={v} ids={managersAway} />}
             {tab === "rules" && <Rules />}
@@ -134,7 +134,7 @@ export default function Hierarchy() {
 
 /* --------------------------------- org chart --------------------------------- */
 
-function OrgChart({ d, onHandover }) {
+function OrgChart({ d, onHandover, onApply }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(() => new Set());
   const [all, setAll] = useState(true);
@@ -168,7 +168,7 @@ function OrgChart({ d, onHandover }) {
     }>
       {matches != null && <p className="mb-3 text-[12px] text-[var(--color-text-muted)]">{matches} match{matches === 1 ? "" : "es"}</p>}
       {roots.length === 0 ? <Empty icon={Network} text="No reporting lines set up yet. Set Reports To on each employee." /> : view === "chart" ? (
-        <ChartView d={d} roots={roots} isOpen={isOpen} toggle={toggle} hit={hit} needle={needle} onHandover={onHandover} />
+        <ChartView d={d} roots={roots} isOpen={isOpen} toggle={toggle} hit={hit} needle={needle} onHandover={onHandover} onApply={onApply} />
       ) : (
         <ul className="space-y-1">
           {roots.map((e) => <Node key={e.name} d={d} e={e} depth={0} isOpen={isOpen} toggle={toggle} hit={hit} onHandover={onHandover} seen={new Set()} />)}
@@ -207,7 +207,7 @@ const TREE_CSS = `
 const ACCENTS = ["#2563eb", "#0d9488", "#7c3aed", "#c2410c", "#be185d", "#4d7c0f", "#0369a1", "#b45309", "#475569"];
 const accentOf = (dept) => { let h = 0; for (const c of String(dept || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return dept ? ACCENTS[h % ACCENTS.length] : "var(--color-border-strong)"; };
 
-function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover }) {
+function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover, onApply }) {
   const [zoom, setZoom] = useState(1);
   const box = useRef(null);
   const tree = useRef(null);
@@ -263,8 +263,13 @@ function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover }) {
       )}
       {loose.length > 0 && (
         <div className="rounded-xl border border-dashed border-[var(--color-border-strong)] p-4">
-          <p className="text-[12.5px] font-semibold text-[var(--color-text)]">No Manager Set <span className="font-normal text-[var(--color-text-muted)]">· {loose.length} {loose.length === 1 ? "person" : "people"}</span></p>
-          <p className="mb-3 text-[11.5px] text-[var(--color-text-muted)]">They don't report to anyone and nobody reports to them. Set Reports To on their employee record to place them in the chart.</p>
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-[12.5px] font-semibold text-[var(--color-text)]">No Manager Set <span className="font-normal text-[var(--color-text-muted)]">· {loose.length} {loose.length === 1 ? "person" : "people"}</span></p>
+              <p className="text-[11.5px] text-[var(--color-text-muted)]">They don't report to anyone and nobody reports to them. Apply the company chart to place everyone on it, or set Reports To on their employee record.</p>
+            </div>
+            {onApply && <Button variant="secondary" onClick={onApply}><Building2 size={14} /> Apply ETHX Structure</Button>}
+          </div>
           <div className="flex flex-wrap gap-2.5">{loose.map((e) => <PersonCard key={e.name} d={d} e={e} hit={hit} onHandover={onHandover} compact />)}</div>
         </div>
       )}
@@ -297,6 +302,10 @@ function StructureModal({ d, onClose, onDone }) {
   const people = useMemo(() => d.employees.filter(active).sort((a, b) => String(a.employee_name).localeCompare(String(b.employee_name))), [d]);
   const [pick, setPick] = useState(() => Object.fromEntries(ETHX_STRUCTURE.map((p) => { const c = candidatesFor(p.name, people); return [p.name, c.length === 1 ? c[0].name : c[0]?.name || ""]; })));
   const [boss, setBoss] = useState(() => Object.fromEntries(ETHX_STRUCTURE.map((p) => [p.name, p.reportsTo])));
+  // Designations as the chart titles them. "Jr HR" and "Jr. HR" are the same: compare without dots, spaces or case.
+  const desigs = useAsync(() => frappe.getList("Designation", { fields: ["name"], limit: 0 }).then((r) => r.map((x) => x.name)).catch(() => []), []);
+  const same = (a, b) => String(a || "").toLowerCase().replace(/[^a-z0-9]/g, "") === String(b || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const [setTitle, setSetTitle] = useState({});
   const [busy, setBusy] = useState(false);
   const rows = ETHX_STRUCTURE.map((p) => {
     const emp = d.byId[pick[p.name]];
@@ -305,7 +314,10 @@ function StructureModal({ d, onClose, onDone }) {
     const now = emp?.reports_to || "";
     const next = mgr?.name || "";
     const many = candidatesFor(p.name, people).length > 1;
-    return { p, emp, mgrChart, mgr, now, next, many, change: Boolean(emp) && (!mgrChart || mgr) && now !== next };
+    const titleDiffers = Boolean(emp) && !same(emp.designation, p.designation);
+    const wantTitle = titleDiffers && setTitle[p.name] !== false;
+    const reportsChange = Boolean(emp) && (!mgrChart || mgr) && now !== next;
+    return { p, emp, mgrChart, mgr, now, next, many, titleDiffers, wantTitle, reportsChange, change: reportsChange || wantTitle };
   });
   const changes = rows.filter((r) => r.change);
   const missing = rows.filter((r) => !r.emp);
@@ -317,21 +329,36 @@ function StructureModal({ d, onClose, onDone }) {
     setBusy(true);
     let ok = 0;
     const failed = [];
+    // Each chart title as a designation: the existing one when it's the same, else created once.
+    const have = [...(desigs.data || [])];
+    const titleFor = async (t) => {
+      const found = have.find((x) => same(x, t));
+      if (found) return found;
+      await frappe.createDoc("Designation", { designation_name: t });
+      have.push(t);
+      return t;
+    };
     for (const r of changes) {
-      try { await frappe.updateDoc("Employee", r.emp.name, { reports_to: r.next || null }); ok += 1; } catch (x) { failed.push(`${r.emp.employee_name}: ${errMsg(x, "refused")}`); }
+      try {
+        const patch = {};
+        if (r.reportsChange) patch.reports_to = r.next || null;
+        if (r.wantTitle) patch.designation = await titleFor(r.p.designation);
+        await frappe.updateDoc("Employee", r.emp.name, patch);
+        ok += 1;
+      } catch (x) { failed.push(`${r.emp.employee_name}: ${errMsg(x, "refused")}`); }
     }
-    onDone(`Reporting lines updated for ${ok} employee(s).${failed.length ? ` Not changed: ${failed.join("; ")}.` : ""}${missing.length ? ` Not found: ${missing.map((r) => r.p.name).join(", ")}.` : ""}`, failed.length === 0);
+    onDone(`Reporting lines and designations updated for ${ok} employee(s).${failed.length ? ` Not changed: ${failed.join("; ")}.` : ""}${missing.length ? ` Not found: ${missing.map((r) => r.p.name).join(", ")}.` : ""}`, failed.length === 0);
   }
 
   const sel = "w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-1.5 py-1 text-[12px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)]";
   return (
     <Modal title="Apply the ETHX Hierarchy" onClose={onClose} wide="xl">
       <div className="space-y-3">
-        <p className="text-[12.5px] text-[var(--color-text-muted)]">Everyone on the company chart, matched to their employee record. Check the matches, then apply: only Reports To changes, and only where it differs. The top of the company (Managing Director, Director, Technology Head) reports to no one.</p>
+        <p className="text-[12.5px] text-[var(--color-text-muted)]">Everyone on the company chart, matched to their employee record. Check the matches, then apply: Reports To is set as on the chart, and each designation becomes the chart's title (untick any you want to keep). Only what differs changes. The top of the company (Managing Director, Director, Technology Head) reports to no one.</p>
         <div className="max-h-[55vh] overflow-auto rounded-lg border border-[var(--color-border)]">
           <table className="w-full min-w-[860px] text-[12.5px]">
             <thead className="sticky top-0 bg-[var(--color-surface-2)] text-[10.5px] uppercase tracking-wide text-[var(--color-text-faint)]"><tr>
-              {["On the Chart", "Employee Record", "Reports To (Chart)", "Now", "After", ""].map((h) => <th key={h} className="px-3 py-2 text-left font-semibold">{h}</th>)}
+              {["On the Chart", "Employee Record", "Reports To (Chart)", "Reports To Now", "After", "Designation", ""].map((h) => <th key={h} className="px-3 py-2 text-left font-semibold">{h}</th>)}
             </tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.p.name} className={`border-t border-[var(--color-border)] align-top ${!r.emp ? "bg-[color-mix(in_srgb,var(--color-amber)_8%,transparent)]" : ""}`}>
@@ -353,6 +380,9 @@ function StructureModal({ d, onClose, onDone }) {
                 </td>
                 <td className="px-3 py-2 text-[var(--color-text-muted)]">{r.emp ? (r.now ? d.byId[r.now]?.employee_name || r.now : "No one") : "—"}</td>
                 <td className="px-3 py-2">{r.emp ? (r.mgrChart && !r.mgr ? <span className="text-[var(--color-amber)]">{r.mgrChart} not matched</span> : r.next ? d.byId[r.next]?.employee_name : "No one") : "—"}</td>
+                <td className="w-56 px-3 py-2">{!r.emp ? "—" : r.titleDiffers
+                  ? <label className="flex items-start gap-1.5"><input type="checkbox" className="mt-0.5" checked={r.wantTitle} onChange={(e) => setSetTitle({ ...setTitle, [r.p.name]: e.target.checked })} /><span><span className="text-[var(--color-text-muted)] line-through decoration-[var(--color-text-faint)]">{r.emp.designation || "None"}</span> → <b className="font-medium">{r.p.designation}</b></span></label>
+                  : <span className="text-[11px] text-[var(--color-text-faint)]">{r.emp.designation} (as on chart)</span>}</td>
                 <td className="px-3 py-2">{r.change ? <span className="rounded-full bg-[color-mix(in_srgb,#2563eb_14%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-[#2563eb]">Change</span> : r.emp ? <span className="text-[11px] text-[var(--color-text-faint)]">Already set</span> : null}</td>
               </tr>
             ))}</tbody>

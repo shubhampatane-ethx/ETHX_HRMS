@@ -11,7 +11,7 @@ import { dmy, errMsg, isoDate, isWeekendDay, money, nextWorkday, weekendMsg } fr
 import { RowMenu } from "../../components/ui/RowMenu";
 import { useAuth } from "../../context/AuthContext";
 import { canApprove } from "../../lib/recruitment";
-import { setAssignmentStatus } from "../../lib/assignments";
+import { assignedTo, setAssignmentStatus } from "../../lib/assignments";
 import { addDaysIso, addMonthsIso, currentContract, daysTo, decideExtension, dueSoon, endContract, engagementOf, extendContract, hasProbation, PROBATION_MONTHS, saveContract, setProbation } from "../../lib/journey";
 
 const TONE = { green: "var(--color-green)", amber: "var(--color-amber)", red: "var(--color-red-hover)", muted: "var(--color-text-muted)" };
@@ -267,7 +267,7 @@ function ExtendModal({ c, approver, onClose, onSaved }) {
 }
 
 function EndModal({ d, emp, c, onClose, onSaved }) {
-  const open = d.assignments.filter((a) => emp.user_id && a.assignees.includes(emp.user_id) && !["Completed", "Cancelled"].includes(a.status));
+  const open = d.assignments.filter((a) => assignedTo(a, emp) && !["Completed", "Cancelled"].includes(a.status));
   const [on, setOn] = useState(c.end_date < isoDate() ? c.end_date : isoDate());
   const [reason, setReason] = useState("");
   const [closeWork, setCloseWork] = useState(true);

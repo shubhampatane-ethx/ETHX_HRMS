@@ -1,6 +1,8 @@
 // ETHX Softcon's reporting structure (the company's hierarchy chart). HR applies it from HR › Hierarchy: each person is
-// matched to their employee record and their Reports To is set. Names on the chart are short ("Niky Sharma"), so a
-// person matches when every word of the chart name starts a word of the employee's full name ("Nikytasha Ajay Sharma").
+// matched to their employee record, their Reports To is set and (if HR keeps it ticked) their designation becomes the
+// chart's title. Names are shortened differently on the chart and in HRMS ("Niky Sharma" / "Nikytasha Ajay Sharma",
+// "Rushikesh" / "Rushi"), so a person matches when every chart word and a word of the employee's name start the same
+// way (the shorter one whole, or at least 4 letters when it's the employee's).
 export const COMPANY_TITLE = "ETHX SOFTCON PVT. LTD.";
 
 // [chart name, title on the chart, reports to (chart name) - empty for the top of the company]
@@ -28,7 +30,7 @@ export const ETHX_STRUCTURE = [
   ["Sayali", "System Engineer", "Shruti Pawar"],
   ["Shakti", "System Engineer", "Shruti Pawar"],
   ["Akanksha", "Intern", "Shruti Pawar"],
-].map(([name, title, reportsTo]) => ({ name, title, reportsTo }));
+].map(([name, title, reportsTo]) => ({ name, title, reportsTo, designation: title.split(",")[0].trim() }));
 
 const words = (s) => String(s || "").toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean);
 
@@ -38,7 +40,8 @@ export function candidatesFor(chartName, employees) {
   return employees
     .map((e) => {
       const have = words(e.employee_name);
-      if (!want.every((w) => have.some((h) => h.startsWith(w)))) return null;
+      const fits = (w, h) => h.startsWith(w) || (h.length >= 4 && w.startsWith(h));
+      if (!want.every((w) => have.some((h) => fits(w, h)))) return null;
       const exact = want.filter((w) => have.includes(w)).length;
       return { e, score: exact * 10 - (have.length - want.length) };
     })

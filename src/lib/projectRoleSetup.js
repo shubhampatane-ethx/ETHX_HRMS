@@ -97,7 +97,10 @@ ${SEE_ALL.trim().split("\n").map((l) => `        ${l}`).join("\n")}
         if i >= 0:
             who = text[i + 9:].split("\\n")[0].split("<")[0].strip()
         if who:
-            doj = frappe.db.get_value("Employee", {"user_id": who, "status": "Active"}, "date_of_joining") or frappe.db.get_value("Employee", {"user_id": who}, "date_of_joining")
+            if "@" in who:
+                doj = frappe.db.get_value("Employee", {"user_id": who, "status": "Active"}, "date_of_joining") or frappe.db.get_value("Employee", {"user_id": who}, "date_of_joining")
+            else:
+                doj = frappe.db.get_value("Employee", who, "date_of_joining")
             if doj and frappe.utils.getdate(doc.exp_start_date) < frappe.utils.getdate(doj):
                 frappe.throw("This person joins on " + frappe.utils.formatdate(doj) + ". An assignment can't start before their date of joining.")
 `;

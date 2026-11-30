@@ -58,6 +58,25 @@ export function parseAssignment(task) {
   };
 }
 
+/**
+ * Who an assignment is for: their login when they have one, otherwise their employee ID - people who have joined but
+ * don't sign in yet can still be put on a project. The key is written in the assignment ("Assignee: …").
+ */
+export const assigneeKey = (e) => (e ? e.user_id || e.name || "" : "");
+/** A login (email) rather than an employee ID. */
+export const isLoginKey = (k) => String(k || "").includes("@");
+/** employee lookup by either key: { [login]: employee, [employee ID]: employee } */
+export function peopleIndex(employees) {
+  const map = {};
+  for (const e of employees || []) {
+    map[e.name] = e;
+    if (e.user_id) map[e.user_id] = e;
+  }
+  return map;
+}
+/** Does this assignment belong to this employee (by login or by employee ID)? */
+export const assignedTo = (a, e) => Boolean(e) && (a.assignees || []).some((k) => k === e.name || (e.user_id && k === e.user_id));
+
 const FIELDS = ["name", "subject", "project", "status", "exp_start_date", "exp_end_date", "expected_time", "description", "completed_on", "_assign", "modified"];
 const BASIC = FIELDS.filter((f) => f !== "completed_on");
 
@@ -67,16 +86,18 @@ export function listAssignments() {
 }
 
 /** The signed-in employee's own assignments that overlap [from, to]. */
-export async function getMyAssignments(email, from, to) {
-  if (!email) return [];
+export async function getMyAssignments(email, from, to, employeeId = "") {
+  if (!email && !employeeId) return [];
   const common = [["description", "like", `%${ASSIGNMENT_MARK}%`], ["status", "!=", "Cancelled"], ["exp_start_date", "<=", to], ["exp_end_date", ">=", from]];
-  const [open, done] = await Promise.all([
-    listTry("Task", { filters: [["_assign", "like", `%"${email}"%`], ...common], fields: FIELDS, orderBy: "exp_start_date asc" }, BASIC),
+  const [open, done, byId] = await Promise.all([
+    email ? listTry("Task", { filters: [["_assign", "like", `%"${email}"%`], ...common], fields: FIELDS, orderBy: "exp_start_date asc" }, BASIC) : [],
     // completed tasks no longer carry _assign; find them by the assignee line in the description
-    listTry("Task", { filters: [["description", "like", `%Assignee: ${email}%`], ["status", "=", "Completed"], ...common], fields: FIELDS, orderBy: "exp_start_date asc" }, BASIC).catch(() => []),
+    email ? listTry("Task", { filters: [["description", "like", `%Assignee: ${email}%`], ["status", "=", "Completed"], ...common], fields: FIELDS, orderBy: "exp_start_date asc" }, BASIC).catch(() => []) : [],
+    // assigned while they had no login: recorded against their employee ID
+    employeeId ? listTry("Task", { filters: [["description", "like", `%Assignee: ${employeeId}%`], ...common], fields: FIELDS, orderBy: "exp_start_date asc" }, BASIC).catch(() => []) : [],
   ]);
-  const seen = new Set(open.map((t) => t.name));
-  return [...open, ...done.filter((t) => !seen.has(t.name))];
+  const seen = new Set();
+  return [...open, ...done, ...byId].filter((t) => (seen.has(t.name) ? false : seen.add(t.name)));
 }
 
 const expected = (hoursPerDay, start, end) => Math.round(Number(hoursPerDay) * workingDays(start, end) * 100) / 100;
@@ -92,6 +113,7 @@ export async function createAssignment({ project, projectLabel, email, role, sta
     expected_time: expected(hoursPerDay, start, eta),
     description: composeAssignment({ role, hoursPerDay, notes, email }),
   });
+  if (!isLoginKey(email)) return task;
   try {
     await frappe.callMethod("frappe.desk.form.assign_to.add", {
       doctype: "Task",
