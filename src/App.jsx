@@ -73,19 +73,16 @@ const EmployeeAdvances = lazy(() => import("./pages/hr/AdvanceTravel").then((m) 
 const TravelRequests = lazy(() => import("./pages/hr/AdvanceTravel").then((m) => ({ default: m.TravelRequests })));
 const Payroll = lazy(() => import("./pages/hr/Payroll"));
 const Timesheets = lazy(() => import("./pages/hr/Timesheets"));
-const RecruitmentOverview = lazy(() => import("./pages/hr/recruitment/Overview"));
+const RecruitmentHome = lazy(() => import("./pages/hr/recruitment/Hubs").then((m) => ({ default: m.RecruitmentHome })));
+const CandidatesHub = lazy(() => import("./pages/hr/recruitment/Hubs").then((m) => ({ default: m.CandidatesHub })));
 const Requisitions = lazy(() => import("./pages/hr/recruitment/Requisitions"));
 const Openings = lazy(() => import("./pages/hr/recruitment/Openings"));
 const Board = lazy(() => import("./pages/hr/recruitment/Board"));
-const Candidates = lazy(() => import("./pages/hr/recruitment/Candidates"));
-const TalentSearch = lazy(() => import("./pages/hr/recruitment/TalentSearch"));
 const CandidateProfile = lazy(() => import("./pages/hr/recruitment/CandidateProfile"));
 const Interviews = lazy(() => import("./pages/hr/recruitment/Interviews"));
 const Offers = lazy(() => import("./pages/hr/recruitment/Offers"));
-const RecruitmentReports = lazy(() => import("./pages/hr/recruitment/RecruitmentReports"));
 const RecruitmentSetup = lazy(() => import("./pages/hr/recruitment/RecruitmentSetup"));
 const MyInterviews = lazy(() => import("./pages/hr/recruitment/MyInterviews"));
-const ProcessFlow = lazy(() => import("./pages/hr/recruitment/Process"));
 const Onboarding = lazy(() => import("./pages/hr/Onboarding"));
 const Performance = lazy(() => import("./pages/hr/Performance"));
 const Training = lazy(() => import("./pages/hr/Training"));
@@ -205,18 +202,19 @@ export default function App() {
               <Route path="setup/employee-advance" element={<EmployeeAdvances />} />
               <Route path="setup/travel-request" element={<TravelRequests />} />
               <Route path="payroll" element={<Payroll />} />
-              <Route path="recruitment" element={<RecruitmentOverview />} />
-              <Route path="recruitment/process" element={<ProcessFlow />} />
+              <Route path="recruitment" element={<RecruitmentHome />} />
+              {/* Merged into tabs, or removed: old links land on the page that has them now. */}
+              <Route path="recruitment/process" element={<Navigate to="/hr/recruitment" replace />} />
+              <Route path="recruitment/reports" element={<Navigate to="/hr/recruitment?view=reports" replace />} />
+              <Route path="recruitment/search" element={<Navigate to="/hr/recruitment/candidates?view=search" replace />} />
+              <Route path="recruitment/my-interviews" element={<Navigate to="/hr/recruitment/interviews?tab=mine" replace />} />
               <Route path="recruitment/requisitions" element={<Requisitions />} />
               <Route path="recruitment/openings" element={<Openings />} />
               <Route path="recruitment/openings/:opening" element={<Board />} />
-              <Route path="recruitment/candidates" element={<Candidates />} />
-              <Route path="recruitment/search" element={<TalentSearch />} />
+              <Route path="recruitment/candidates" element={<CandidatesHub />} />
               <Route path="recruitment/candidates/:id" element={<CandidateProfile />} />
               <Route path="recruitment/interviews" element={<Interviews />} />
-              <Route path="recruitment/my-interviews" element={<MyInterviews />} />
               <Route path="recruitment/offers" element={<Offers />} />
-              <Route path="recruitment/reports" element={<RecruitmentReports />} />
               <Route path="recruitment/setup" element={<RecruitmentSetup />} />
               <Route path="onboarding" element={<Onboarding />} />
               <Route path="performance" element={<Performance />} />

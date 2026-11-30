@@ -12,6 +12,9 @@ const MARK_FROM_PUNCHES = `
 today = frappe.utils.getdate(frappe.utils.nowdate())
 for back in range(1, 8):
     day = frappe.utils.add_days(today, -back)
+    # Weekends are off: punches then don't make attendance.
+    if frappe.utils.getdate(day).weekday() >= 5:
+        continue
     start = str(day) + " 00:00:00"
     end = str(day) + " 23:59:59"
     logs = frappe.get_all("Employee Checkin", filters={"time": ["between", [start, end]]}, fields=["employee", "time", "log_type"], order_by="time asc")
@@ -53,12 +56,13 @@ filters = {"status": "Active", "user_id": ["is", "set"]}
 if frappe.get_meta("Employee").has_field("custom_is_contractor"):
     filters["custom_is_contractor"] = 0
 for e in frappe.get_all("Employee", filters=filters, fields=["name", "user_id", "holiday_list", "default_shift", "company"]):
+    # Weekends are always off (only timesheets happen then), whatever the holiday list says.
+    if weekday >= 5:
+        continue
     holidays = e.holiday_list or frappe.db.get_value("Company", e.company, "default_holiday_list")
     if holidays:
         if frappe.db.exists("Holiday", {"parent": holidays, "holiday_date": today}):
             continue
-    elif weekday >= 5:
-        continue
     if frappe.db.count("Leave Application", {"employee": e.name, "status": "Approved", "docstatus": 1, "from_date": ["<=", today], "to_date": [">=", today]}):
         continue
     shift = e.default_shift

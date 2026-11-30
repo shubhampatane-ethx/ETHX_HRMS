@@ -20,7 +20,7 @@ async function loadMine(user) {
   return list.map((i) => ({ ...i, applicantName: names[i.job_applicant] }));
 }
 
-export default function MyInterviews() {
+export default function MyInterviews({ embedded = false }) {
   const { user } = useAuth();
   // Only interviewers (and HR, who can read every interview) can be on a panel - skip the lookup for everyone else.
   const canInterview = user.email === "Administrator" || (user.erpRoles || []).some((r) => ["Interviewer", "HR User", "HR Manager", "System Manager"].includes(r));
@@ -33,7 +33,7 @@ export default function MyInterviews() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={ClipboardCheck} title="My Interviews" subtitle="Interviews you're on the panel for - give your scorecard after each one" />
+      {!embedded && <PageHeader icon={ClipboardCheck} title="My Interviews" subtitle="Interviews you're on the panel for - give your scorecard after each one" />}
       <Panel>
         <div className="mb-4 flex gap-2">{[["todo", "Feedback Due"], ["done", "Done"], ["all", "All"]].map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}</button>)}</div>
         <Async state={data}>

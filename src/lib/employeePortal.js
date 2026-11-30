@@ -65,6 +65,31 @@ export function money(n, currency = "INR") {
   }
 }
 
+/** Saturday or Sunday, for an ISO date ("2026-12-05" or a datetime). */
+export function isWeekendDay(iso) {
+  const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return false;
+  const wd = new Date(y, m - 1, d).getDay();
+  return wd === 0 || wd === 6;
+}
+/** The date itself, or the Monday after it when it falls on a weekend. */
+export function nextWorkday(iso) {
+  const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number);
+  if (!y) return iso;
+  const dt = new Date(y, m - 1, d);
+  while (dt.getDay() === 0 || dt.getDay() === 6) dt.setDate(dt.getDate() + 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+/** The message for a weekend date: nothing but timesheets happens on Saturdays and Sundays. */
+export const weekendMsg = (what) => `${what} can't be on a Saturday or Sunday. Only timesheets are filled in at weekends.`;
+/** Throws a readable error when the date is on a weekend (for forms that catch errors with errMsg). */
+export function noWeekend(iso, what) {
+  if (!isWeekendDay(iso)) return;
+  const e = new Error(weekendMsg(what));
+  e.userMessage = e.message;
+  throw e;
+}
+
 export function errMsg(e, fallback = "Something went wrong. Please try again.") {
   const forDisplay = (message) => String(message).replace(/\berpnext\b/gi, "HRMS");
   if (e?.userMessage) return e.userMessage; // written for people by this app

@@ -1,6 +1,6 @@
 import { Outlet, useLocation } from "react-router-dom";
 import { PageLoading } from "../PageLoading";
-import { ArrowLeft, Briefcase, Layers, Cake, CalendarCheck, CalendarClock, Contact, FileBarChart2, FilePlus2, FileSignature, FileText, Gauge, GraduationCap, Inbox, Kanban, Laptop, LayoutDashboard, LayoutGrid, Megaphone, MoreHorizontal, Network, Repeat, Settings2, SlidersHorizontal, Timer, TrendingUp, UserPlus, UserRound, Users, Wallet, Workflow } from "lucide-react";
+import { ArrowLeft, Briefcase, Layers, Cake, CalendarCheck, CalendarClock, Contact, FileBarChart2, FilePlus2, FileSignature, FileText, Gauge, GraduationCap, Inbox, Kanban, Laptop, LayoutDashboard, LayoutGrid, Megaphone, Network, Repeat, Settings2, SlidersHorizontal, Timer, TrendingUp, UserPlus, UserRound, Users, Wallet } from "lucide-react";
 import { useMemo, Suspense } from "react";
 import { Sidebar } from "./Sidebar";
 import { useAuth } from "../../context/AuthContext";
@@ -58,24 +58,15 @@ export function hrSections({ myProjects = false } = {}) {
       { to: "/hr/policies", label: "Policies & Documents", icon: FileText },
     ]),
     moduleSection("recruitment", [
-      { to: "/hr/recruitment", label: "Overview", icon: LayoutGrid, end: true },
-      { to: "/hr/recruitment/process", label: "Process Flow", icon: Workflow },
+      // In the order of the hiring flow: requirement -> opening -> candidates -> interviews -> offer -> joining.
+      { to: "/hr/recruitment", label: "Overview & Reports", icon: LayoutGrid, end: true },
       { to: "/hr/recruitment/requisitions", label: "Requisitions", icon: FilePlus2 },
       { to: "/hr/recruitment/openings", label: "Openings & Pipeline", icon: Kanban },
-      { to: "/hr/recruitment/candidates", label: "Candidates", icon: Contact },
+      { to: "/hr/recruitment/candidates", label: "Candidates & CV Search", icon: Contact },
       { to: "/hr/recruitment/interviews", label: "Interviews", icon: CalendarClock },
       { to: "/hr/recruitment/offers", label: "Offers", icon: FileSignature },
       { to: "/hr/onboarding", label: "Onboarding", icon: UserPlus },
-      {
-        label: "More",
-        icon: MoreHorizontal,
-        children: [
-          { to: "/hr/recruitment/search", label: "Talent Search" },
-          { to: "/hr/recruitment/my-interviews", label: "My Interviews" },
-          { to: "/hr/recruitment/reports", label: "Recruitment Reports" },
-          { to: "/hr/recruitment/setup", label: "Setup & Retention" },
-        ],
-      },
+      { to: "/hr/recruitment/setup", label: "Setup & Retention", icon: Settings2 },
     ]),
     moduleSection("projects", [
       myProjects && MY_PROJECTS,

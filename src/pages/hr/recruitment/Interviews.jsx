@@ -9,6 +9,7 @@ import { Async, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, Tabs } 
 import { dmy, errMsg, isoDate, useAsync } from "../../../lib/employeePortal";
 import { deleteRound, feedbackFor, fmtTime, interviewersOf, isClosedStage, listApplicants, listInterviews, listOpenings, listRounds, listUsers, saveRound, stageOf, toStars } from "../../../lib/recruitment";
 import { candidateUrl, DecideModal, IcsButton, Rating, ScheduleModal, SetupHint, StageBadge, Stars } from "./shared";
+import MyInterviews from "./MyInterviews";
 import { alertDialog, confirmDialog } from "../../../components/ui/dialogs";
 
 export default function Interviews() {
@@ -57,9 +58,10 @@ export default function Interviews() {
         { id: "upcoming", label: "Upcoming", count: groups.upcoming.length },
         { id: "decide", label: "Awaiting Decision", count: groups.decide.length },
         { id: "done", label: "Completed", count: groups.done.length },
+        { id: "mine", label: "My Interviews" },
         { id: "rounds", label: "Rounds & Scorecards" },
       ]} />
-      {tab === "rounds" ? <Rounds /> : (
+      {tab === "rounds" ? <Rounds /> : tab === "mine" ? <MyInterviews embedded /> : (
         <Panel>
           <Async state={data}>{() => <Grid rows={groups[tab] || []} columns={columns} empty={tab === "decide" ? "Nothing waiting for a decision." : "No interviews here."} />}</Async>
         </Panel>

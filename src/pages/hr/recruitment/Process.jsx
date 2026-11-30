@@ -1,19 +1,16 @@
-// The ETHX recruitment process (as on the Recruitment Process Flowchart): the step tracker on each candidate, and the
-// live flowchart page (HR › Recruitment › Process Flow) showing how many candidates are at every step of each path.
-import { useMemo, useState } from "react";
+// The ETHX recruitment process, built into the screens: the step tracker on each candidate and the requirement list on
+// each opening. (There is no separate flowchart page; the flow is how the Recruitment screens are ordered and linked.)
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, ClipboardCheck, Clock3, FileSignature, GitBranch, Handshake, PauseCircle, RotateCcw, ThumbsDown, ThumbsUp, UserCheck, Workflow } from "lucide-react";
+import { Check, CheckCircle2, ClipboardCheck, FileSignature, GitBranch, Handshake, PauseCircle, RotateCcw, ThumbsDown, ThumbsUp, UserCheck } from "lucide-react";
 import { frappe } from "../../../lib/api/frappeClient";
 import { Button, DateField, LinkField } from "../../../components/ui/primitives";
-import { Async, Empty, Field, inputCls, Modal, Notice, PageHeader, Panel, Stat } from "../../../components/employee/EmployeeShell";
-import { daysUntil, dmy, dmyHm, errMsg, isoDate, useAsync } from "../../../lib/employeePortal";
-import { canApprove, emailDocument, listApplicants, listInterviews, listOffers, listOpenings, listRequisitions, offerStage, regretEmail } from "../../../lib/recruitment";
-import {
-  AGREEMENTS, closeRequirement, completeStep, DOC_CHECKLISTS, EXTERNAL_STEPS, FINAL_STEP, flowInstalled, flowState, hiringTypeLabel, INTERNAL_STEPS, isExternal, PATH_TONE, pathOf, recordClientDecision,
-  reopenStep, REQUIREMENT_STEPS, requirementStatus,
-} from "../../../lib/recruitmentFlow";
+import { Empty, Field, inputCls, Modal, Notice, Panel } from "../../../components/employee/EmployeeShell";
+import { dmy, dmyHm, errMsg, isoDate, useAsync } from "../../../lib/employeePortal";
+import { canApprove, emailDocument, offerStage, regretEmail } from "../../../lib/recruitment";
+import { AGREEMENTS, closeRequirement, completeStep, DOC_CHECKLISTS, FINAL_STEP, flowInstalled, flowState, hiringTypeLabel, isExternal, PATH_TONE, pathOf, recordClientDecision, reopenStep, requirementStatus } from "../../../lib/recruitmentFlow";
 import { useAuth } from "../../../context/AuthContext";
-import { candidateUrl, enc, HiringTypeBadge, SetupHint } from "./shared";
+import { enc, HiringTypeBadge } from "./shared";
 
 const tint = (c, p) => `color-mix(in srgb, ${c} ${p}%, transparent)`;
 const LANE = { internal: { tone: PATH_TONE.internal, text: "var(--color-red-hover)", title: "Internal Hiring · ETHX" }, external: { tone: PATH_TONE.external, text: "#4f8cff", title: "External Hiring · Client" } };
@@ -52,7 +49,7 @@ export function ProcessTracker({ applicant, opening, requisition, interviews, of
   }
 
   return (
-    <Panel title="Recruitment Process" hint={`${lane.title}${opening?.custom_client ? ` · ${opening.custom_client}` : ""} · step ${Math.min(doneCount + 1, st.steps.length)} of ${st.steps.length}`} action={<Link to="/hr/recruitment/process" className="flex items-center gap-1 text-[12px] text-[var(--color-red-hover)] hover:underline"><Workflow size={13} /> Flowchart</Link>}>
+    <Panel title="Recruitment Process" hint={`${lane.title}${opening?.custom_client ? ` · ${opening.custom_client}` : ""} · step ${Math.min(doneCount + 1, st.steps.length)} of ${st.steps.length}`}>
       <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-[var(--color-surface-2)]"><div className="h-full rounded-full transition-all duration-500" style={{ width: `${(doneCount / st.steps.length) * 100}%`, background: lane.tone }} /></div>
       {st.ended && <Notice>Process closed - {st.ended === "Rejected" ? "rejected" : "withdrawn"}{applicant.custom_reject_reason ? `: ${applicant.custom_reject_reason}` : ""}.</Notice>}
       {!st.ended && st.onHold && <Notice tone="info">On hold - client feedback pending{st.followUp ? `. Follow up on ${dmy(st.followUp)}${st.followUp < isoDate() ? " (overdue)" : ""}` : ""}.</Notice>}
@@ -317,184 +314,6 @@ function StepModal({ step, st, applicant, opening, user, onClose, onSaved }) {
   );
 }
 
-/* ================================ flowchart page ================================ */
-
-async function loadProcess() {
-  const [openings, apps, interviews, offers, reqs, emps] = await Promise.all([
-    listOpenings(),
-    listApplicants(),
-    listInterviews().catch(() => []),
-    listOffers([["docstatus", "<", 2]]).catch(() => []),
-    listRequisitions().catch(() => []),
-    frappe.getList("Employee", { filters: [["job_applicant", "is", "set"]], fields: ["name", "employee_name", "job_applicant"], limit: 0 }).catch(() => []),
-  ]);
-  const byOpening = Object.fromEntries(openings.map((o) => [o.name, o]));
-  const byReq = Object.fromEntries(reqs.map((r) => [r.name, r]));
-  const empBy = Object.fromEntries(emps.map((e) => [e.job_applicant, e]));
-  const intBy = {};
-  interviews.forEach((i) => { (intBy[i.job_applicant] ||= []).push(i); });
-  const offBy = {};
-  offers.forEach((o) => { (offBy[o.job_applicant] ||= []).push(o); });
-  const people = apps.map((a) => {
-    const opening = byOpening[a.job_title] || null;
-    const st = flowState(a, { opening, requisition: opening?.job_requisition ? byReq[opening.job_requisition] : null, interviews: intBy[a.name], offers: offBy[a.name], employee: empBy[a.name] });
-    return { a, opening, st };
-  });
-  return { openings, reqs, people };
-}
-
-export default function ProcessFlow() {
-  const data = useAsync(loadProcess, []);
-  const [pick, setPick] = useState(null); // { lane, step } | { decision } | { common }
-  const today = isoDate();
-  const d = data.data;
-
-  const at = useMemo(() => {
-    const m = { internal: {}, external: {}, decision: { Hold: [], Selected: [], Rejected: [] }, ended: [], done: [] };
-    (d?.people || []).forEach((p) => {
-      const lane = p.st.path;
-      const dec = p.st.flow.client_decision?.decision;
-      if (lane === "external" && dec) m.decision[dec]?.push(p);
-      if (p.st.ended) return m.ended.push(p);
-      if (p.st.complete) return m.done.push(p);
-      if (["source", "screen"].includes(p.st.current)) (m[p.st.current] ||= []).push(p);
-      else (m[lane][p.st.current] ||= []).push(p);
-    });
-    return m;
-  }, [d]);
-  const followUps = (d?.people || []).filter((p) => p.st.onHold && !p.st.ended && p.st.followUp).sort((x, y) => x.st.followUp.localeCompare(y.st.followUp));
-  const reqPending = (d?.reqs || []).filter((r) => r.status === "Pending");
-  const openOpenings = (d?.openings || []).filter((o) => o.status === "Open");
-  const selected = pick ? pick.list : null;
-
-  return (
-    <div className="space-y-5">
-      <PageHeader icon={Workflow} title="Recruitment Process Flow" subtitle="Every candidate on the ETHX process - click a step to see who is there" actions={<Link to="/hr/recruitment/requisitions"><Button variant="secondary">Requisitions</Button></Link>} />
-      <SetupHint />
-      <Async state={data}>
-        {() => (
-          <>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <Stat icon={Workflow} label="Candidates in Process" value={d.people.filter((p) => !p.st.ended && !p.st.complete).length} sub={`${d.people.length} in total`} accent="#4f8cff" />
-              <Stat icon={Clock3} label="Requirements to Approve" value={reqPending.length} sub="Review & approve requirement and JD" accent="var(--color-amber)" to="/hr/recruitment/requisitions" />
-              <Stat icon={PauseCircle} label="Client Feedback Pending" value={followUps.length} sub={`${followUps.filter((p) => p.st.followUp <= today).length} follow-up(s) due`} accent="var(--color-amber)" />
-              <Stat icon={CheckCircle2} label="Process Complete" value={at.done.length} sub="Joined and onboarded" accent="var(--color-green)" />
-            </div>
-
-            <Panel>
-              <div className="mx-auto max-w-5xl">
-                <FlowBox label={REQUIREMENT_STEPS[0].label} sub={REQUIREMENT_STEPS[0].sub} count={openOpenings.length} unit="open" onClick={() => setPick({ title: "Open requirements", openings: openOpenings })} />
-                <Arrow />
-                <FlowBox label={REQUIREMENT_STEPS[1].label} sub={REQUIREMENT_STEPS[1].sub} count={reqPending.length} unit="to approve" link="/hr/recruitment/requisitions" />
-                <Arrow />
-                <FlowBox label="Source CVs & check for duplicates" sub="Assign recruiter and link CVs to the requirement" count={(at.source || []).length} onClick={() => setPick({ title: "Sourced - to screen", list: at.source || [] })} />
-                <Arrow />
-                <FlowBox label="Screen & shortlist candidates" sub="Check JD fit and confirm interest" count={(at.screen || []).length} onClick={() => setPick({ title: "Being screened", list: at.screen || [] })} />
-                <Split />
-                <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                  {[["internal", INTERNAL_STEPS], ["external", EXTERNAL_STEPS]].map(([lane, steps]) => (
-                    <div key={lane} className="rounded-2xl border p-3" style={{ borderColor: tint(LANE[lane].tone, 30), background: tint(LANE[lane].tone, 4) }}>
-                      <div className="mb-3 rounded-xl py-2.5 text-center text-[14px] font-semibold text-white" style={{ background: LANE[lane].tone }}>{LANE[lane].title}</div>
-                      {steps.slice(2).map((s, i) => (
-                        <div key={s.id}>
-                          {i > 0 && <Arrow tone={LANE[lane].tone} />}
-                          <FlowBox label={s.label} sub={s.sub} count={(at[lane][s.id] || []).length} tone={LANE[lane].tone} onClick={() => setPick({ title: `${LANE[lane].title} · ${s.label}`, list: at[lane][s.id] || [] })} />
-                          {s.id === "client_decision" && (
-                            <div className="mt-2 grid grid-cols-3 gap-1.5">
-                              {Object.entries(DECISION).map(([k, m]) => (
-                                <button key={k} type="button" onClick={() => setPick({ title: `Client decision · ${m.label}`, list: at.decision[k] })} className="rounded-lg border px-1.5 py-1.5 text-center transition-transform hover:-translate-y-0.5" style={{ borderColor: tint(m.tone, 45), background: tint(m.tone, 10) }}>
-                                  <span className="block text-[11.5px] font-semibold" style={{ color: m.tone }}>{m.label}</span>
-                                  <span className="block text-[10.5px] text-[var(--color-text-muted)]">{m.sub}</span>
-                                  <span className="mt-0.5 block text-[13px] font-semibold text-[var(--color-text)]">{at.decision[k].length}</span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-                <Join />
-                <FlowBox dark label={FINAL_STEP.label} sub={FINAL_STEP.sub} count={openOpenings.length} unit="open requirement(s)" onClick={() => setPick({ title: "Requirement status", openings: openOpenings })} />
-              </div>
-            </Panel>
-
-            {pick && (
-              <Panel title={pick.title} action={<button type="button" onClick={() => setPick(null)} className="text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]">Close</button>}>
-                {pick.openings ? <RequirementList openings={pick.openings} onChanged={data.reload} />
-                  : selected.length === 0 ? <Empty text="Nobody at this step right now." /> : (
-                    <ul className="divide-y divide-[var(--color-border)]">
-                      {selected.map(({ a, opening, st }) => {
-                        const since = a.custom_stage_since ? -daysUntil(a.custom_stage_since) : null;
-                        return (
-                          <li key={a.name} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[13px]">
-                            <span className="min-w-0"><Link to={candidateUrl(a.name)} className="font-medium text-[var(--color-text)] hover:underline">{a.applicant_name}</Link>
-                              <span className="block text-[11.5px] text-[var(--color-text-muted)]">{opening?.job_title || "Talent pool"}{opening?.custom_client ? ` · ${opening.custom_client}` : ""} · {st.currentStep?.label || st.ended || "Complete"}{st.followUp ? ` · follow up ${dmy(st.followUp)}` : ""}</span></span>
-                            <span className="flex items-center gap-2">{opening && <HiringTypeBadge rec={opening} client={false} />}{since != null && since > 0 && <span className={`text-[11.5px] ${since > 14 ? "text-[var(--color-red-hover)]" : "text-[var(--color-text-faint)]"}`}>{since}d</span>}<Link to={candidateUrl(a.name)} className="text-[var(--color-red-hover)]"><ArrowRight size={14} /></Link></span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-              </Panel>
-            )}
-
-            {followUps.length > 0 && (
-              <Panel title="Client Follow-Ups" hint="Candidates on hold until the client decides">
-                <ul className="divide-y divide-[var(--color-border)]">
-                  {followUps.map(({ a, opening, st }) => (
-                    <li key={a.name} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
-                      <Link to={candidateUrl(a.name)} className="hover:underline">{a.applicant_name} <span className="text-[11.5px] text-[var(--color-text-muted)]">· {opening?.job_title}{opening?.custom_client ? ` · ${opening.custom_client}` : ""}</span></Link>
-                      <span className={`text-[12px] ${st.followUp <= today ? "font-medium text-[var(--color-red-hover)]" : "text-[var(--color-text-muted)]"}`}>{st.followUp < today ? <AlertTriangle size={12} className="mr-1 inline" /> : null}Follow up {dmy(st.followUp)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
-            )}
-          </>
-        )}
-      </Async>
-    </div>
-  );
-}
-
-function FlowBox({ label, sub, count, unit = "candidate(s)", tone, dark, onClick, link }) {
-  const body = (
-    <>
-      <span className={`block text-[13.5px] font-semibold ${dark ? "text-white" : "text-[var(--color-text)]"}`}>{label}</span>
-      {sub && <span className={`block text-[11.5px] ${dark ? "text-white/80" : "text-[var(--color-text-muted)]"}`}>{sub}</span>}
-      <span className="absolute right-2.5 top-2.5 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={dark ? { background: "rgba(255,255,255,.15)", color: "#fff" } : { background: tint(tone || "var(--color-text-muted)", 14), color: tone ? "var(--color-text)" : "var(--color-text-muted)" }} title={unit}>{count}</span>
-    </>
-  );
-  const cls = `relative block w-full rounded-xl border px-4 py-2.5 pr-12 text-center transition-all hover:-translate-y-0.5 hover:shadow-md ${dark ? "border-transparent bg-[#1f2937]" : "border-[var(--color-border)] bg-[var(--color-surface)] hover:border-[var(--color-border-strong)]"}`;
-  return link ? <Link to={link} className={cls}>{body}</Link> : <button type="button" onClick={onClick} className={cls}>{body}</button>;
-}
-const Arrow = ({ tone }) => <div className="flex justify-center py-0.5" aria-hidden><span className="h-3 w-px" style={{ background: tone || "var(--color-border-strong)" }} /></div>;
-function Split() {
-  return (
-    <div className="relative h-8" aria-hidden>
-      <span className="absolute left-1/2 top-0 h-3 w-px bg-[var(--color-border-strong)]" />
-      <span className="absolute left-1/4 right-1/2 top-3 h-px" style={{ background: PATH_TONE.internal }} />
-      <span className="absolute left-1/2 right-1/4 top-3 h-px" style={{ background: PATH_TONE.external }} />
-      <span className="absolute left-1/4 top-3 h-5 w-px" style={{ background: PATH_TONE.internal }} />
-      <span className="absolute right-1/4 top-3 h-5 w-px" style={{ background: PATH_TONE.external }} />
-    </div>
-  );
-}
-function Join() {
-  return (
-    <div className="relative h-8" aria-hidden>
-      <span className="absolute left-1/4 top-0 h-4 w-px" style={{ background: PATH_TONE.internal }} />
-      <span className="absolute right-1/4 top-0 h-4 w-px" style={{ background: PATH_TONE.external }} />
-      <span className="absolute left-1/4 right-1/2 top-4 h-px" style={{ background: PATH_TONE.internal }} />
-      <span className="absolute left-1/2 right-1/4 top-4 h-px" style={{ background: PATH_TONE.external }} />
-      <span className="absolute left-1/2 top-4 h-4 w-px bg-[var(--color-border-strong)]" />
-    </div>
-  );
-}
-
-/** Update requirement status: filled vs vacancies per open requirement, with "close" once all are filled. */
 export function RequirementList({ openings, onChanged }) {
   const stats = useAsync(async () => Object.fromEntries(await Promise.all(openings.map(async (o) => [o.name, await requirementStatus(o)]))), [openings.map((o) => o.name).join("|")]);
   const [busy, setBusy] = useState("");
