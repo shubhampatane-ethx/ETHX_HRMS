@@ -17,6 +17,8 @@ import { RowMenu } from "../../components/ui/RowMenu";
 import { MIN_ANNUAL_CTC } from "../../lib/peopleSetup";
 import { assetLabel, assetsHeldBy } from "../../lib/assetTracking";
 import { Link } from "react-router-dom";
+import { ContractsTab, DueSoonTab, ProbationTab } from "./Journey";
+import { dueSoon, loadJourney } from "../../lib/journey";
 
 // Employee fields a promotion or transfer can change, with the doctype they link to.
 const PROPS = [
@@ -154,6 +156,8 @@ function KindBadge({ kind }) {
 
 export default function Lifecycle() {
   const data = useAsync(loadLifecycle, []);
+  // Hire-to-retire: probation, contracts and what's due soon (Journey.jsx).
+  const journey = useAsync(loadJourney, []);
   const [tab, setTab] = useState("overview");
   const [person, setPerson] = useState("");
   const open = (id) => { setPerson(id); setTab("history"); };
@@ -165,7 +169,7 @@ export default function Lifecycle() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={TrendingUp} title="Employee Lifecycle" subtitle="Every promotion, transfer and exit, and how each one changed the employee's record" />
+      <PageHeader icon={TrendingUp} title="Employee Lifecycle" subtitle="Hire to retire: probation, contracts, promotions, transfers and exits, and how each one changed the employee's record" />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat icon={TrendingUp} label="Promotions" value={d ? thisYear(d.promotions) : null} sub={`Submitted in ${year}`} />
         <Stat icon={ArrowRightLeft} label="Transfers" value={d ? thisYear(d.transfers) : null} sub={`Submitted in ${year}`} accent="#2563eb" />
@@ -174,16 +178,22 @@ export default function Lifecycle() {
       </div>
       <Tabs value={tab} onChange={setTab} tabs={[
         { id: "overview", label: "Overview" },
+        { id: "due", label: "Due Soon", count: journey.data ? dueSoon(journey.data).length : undefined },
         { id: "history", label: "Employee History" },
+        { id: "probation", label: "Probation" },
+        { id: "contracts", label: "Contracts" },
         { id: "promotions", label: "Promotions", count: d?.promotions.length },
         { id: "transfers", label: "Transfers", count: d?.transfers.length },
         { id: "exits", label: "Exits", count: d?.exits.length },
       ]} />
+      {tab === "due" && <DueSoonTab data={journey} onGo={setTab} />}
+      {tab === "probation" && <ProbationTab data={journey} onChanged={() => { journey.reload(); data.reload(); }} />}
+      {tab === "contracts" && <ContractsTab data={journey} onChanged={journey.reload} />}
       {tab === "overview" && <Async state={data}>{(v) => <Overview data={v} onOpen={open} />}</Async>}
       {tab === "history" && <Async state={data}>{(v) => <EmployeeHistory data={v} selected={person} onSelect={setPerson} />}</Async>}
       {tab === "promotions" && <Moves kind="promotion" byId={d?.byId} onOpen={open} onChanged={data.reload} />}
       {tab === "transfers" && <Moves kind="transfer" byId={d?.byId} onOpen={open} onChanged={data.reload} />}
-      {tab === "exits" && <Exits onChanged={data.reload} />}
+      {tab === "exits" && <Exits onChanged={() => { data.reload(); journey.reload(); }} />}
     </div>
   );
 }
@@ -742,6 +752,23 @@ function TemplateDocumentsModal({ onClose }) {
   );
 }
 
+/**
+ * The ETHX clearance (hire-to-retire flowchart): each owner's part of an exit, run in parallel. ERPNext turns each line
+ * into a task for that person or role when the checklist starts.
+ */
+function clearanceTasks(emp, managerUser) {
+  const contractor = Number(emp.custom_is_contractor) === 1;
+  const t = (activity_name, owner, description) => ({ activity_name, ...owner, description, begin_on: 0, duration: 3 });
+  return [
+    t("Manager: Handover and Final Time", managerUser ? { user: managerUser } : { role: "HR Manager" }, "Hand over work and projects; approve the final timesheet."),
+    t("Admin: Verify Assets and Record Receipt", { role: "HR User" }, contractor ? "Collect company or client assets and record their return." : "Collect company assets and record their return."),
+    t("IT: Revoke Access at Cut-off", { role: "System Manager" }, "Disable the login and system access on the last working day."),
+    contractor
+      ? t("Finance: Review Dues or Vendor Invoice", { role: "HR Manager" }, "Settle remaining dues or the vendor's final invoice.")
+      : t("Payroll: Review Final Dues and Benefits", { role: "HR Manager" }, "Full and final settlement: salary, leave encashment, benefits."),
+  ];
+}
+
 function ExitModal({ onClose, onSaved }) {
   const [f, setF] = useState({ employee: "", resigned: isoDate(), last: "", template: "", reason: "" });
   const [files, setFiles] = useState([]);
@@ -758,6 +785,9 @@ function ExitModal({ onClose, onSaved }) {
       if (f.template) {
         const t = await frappe.getDoc("Employee Separation Template", f.template);
         activities = (t.activities || []).map(({ activity_name, user, role, required_for_employee_creation, description, duration, begin_on, task_weight }) => ({ activity_name, user, role, required_for_employee_creation, description, duration, begin_on, task_weight }));
+      } else {
+        const manager = emp.reports_to ? (await frappe.getList("Employee", { filters: [["name", "=", emp.reports_to]], fields: ["user_id"], limit: 1 }).catch(() => []))[0]?.user_id : "";
+        activities = clearanceTasks(emp, manager);
       }
       // Record the notice on the employee first: the separation copies the resignation date from the employee.
       try { await frappe.updateDoc("Employee", f.employee, { resignation_letter_date: f.resigned, relieving_date: f.last, reason_for_leaving: f.reason || undefined }); } catch { /* not allowed - HR can set it later */ }
@@ -778,6 +808,7 @@ function ExitModal({ onClose, onSaved }) {
         <LinkField label="Employee" linkDoctype="Employee" value={f.employee} onChange={(v) => setF({ ...f, employee: v })} required frappe={frappe} />
         <div className="grid grid-cols-2 gap-3"><DateField label="Resignation Date" value={f.resigned} onChange={(v) => setF({ ...f, resigned: v })} required /><DateField label="Last Working Day" value={f.last} onChange={(v) => setF({ ...f, last: v })} required /></div>
         <LinkField label="Exit Checklist Template (Optional)" linkDoctype="Employee Separation Template" value={f.template} onChange={(v) => setF({ ...f, template: v })} frappe={frappe} />
+        {!f.template && <p className="-mt-1 text-[11.5px] text-[var(--color-text-muted)]">Without a template, the standard clearance is used: manager handover and final time, assets back to Admin, IT access revoked at the cut-off, and final dues reviewed by Payroll (or the vendor invoice by Finance, for contractors).</p>}
         {templateFiles.data?.length > 0 && <p className="text-[11px] text-[var(--color-text-faint)]">From the template: {templateFiles.data.map((d) => d.file_name).join(", ")}</p>}
         <Field label="Attach Documents (Optional)"><input type="file" multiple className={inputCls} onChange={(e) => { const picked = [...e.target.files]; if (picked.some(tooLarge)) { setErr(`Each document must be ${MAX_ATTACHMENT_MB} MB or smaller.`); e.target.value = ""; setFiles([]); } else { setErr(""); setFiles(picked); } }} /></Field>
         <Field label="Reason for Leaving"><input className={inputCls} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
