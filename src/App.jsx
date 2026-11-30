@@ -169,6 +169,8 @@ export default function App() {
               <Route path="help" element={<EmpHelp />} />
               <Route path="notifications" element={<EmpNotifications />} />
               <Route path="goals" element={<EmpGoals />} />
+              {/* KRA reviews are run by HR (HR › Performance › KRA Reviews); old links land on the dashboard. */}
+              <Route path="kra" element={<Navigate to="/employee" replace />} />
               <Route path="training" element={<EmpTraining />} />
               <Route path="benefits" element={<EmpBenefits />} />
               <Route path="search" element={<EmpSearch />} />

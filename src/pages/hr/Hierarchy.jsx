@@ -9,7 +9,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, List, Minus, Network, Plus, Search, UserMinus, Users, UserX, Workflow } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { Button } from "../../components/ui/primitives";
-import { Async, Empty, inputCls, Notice, PageHeader, Panel, Stat, Tabs } from "../../components/employee/EmployeeShell";
+import { Async, Empty, inputCls, Modal, Notice, PageHeader, Panel, Stat, Tabs } from "../../components/employee/EmployeeShell";
+import { Building2 } from "lucide-react";
+import { candidatesFor, COMPANY_TITLE, ETHX_STRUCTURE } from "../../lib/orgStructure";
 import { dmy, errMsg, isoDate, listTry, useAsync } from "../../lib/employeePortal";
 import { confirmDialog } from "../../components/ui/dialogs";
 import { HandoverModal } from "../../components/Handover";
@@ -97,6 +99,7 @@ export default function Hierarchy() {
   const [tab, setTab] = useState("chart");
   const [handover, setHandover] = useState(null);
   const [msg, setMsg] = useState(null);
+  const [applying, setApplying] = useState(false);
   const d = data.data;
   const issues = useMemo(() => (d ? findIssues(d) : []), [d]);
   const managers = d ? Object.keys(d.kids).filter((id) => active(d.byId[id]) && d.kids[id].some(active)) : [];
@@ -104,7 +107,7 @@ export default function Hierarchy() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={Network} title="Hierarchy" subtitle="Who reports to whom, and who takes over approvals and assignments when someone is away or leaves" />
+      <PageHeader icon={Network} title="Hierarchy" subtitle="Who reports to whom, and who takes over approvals and assignments when someone is away or leaves" actions={d ? <Button variant="secondary" onClick={() => setApplying(true)}><Building2 size={14} /> Apply ETHX Structure</Button> : null} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat icon={Users} label="Active Employees" value={d ? d.employees.filter(active).length : null} sub="In the hierarchy" />
         <Stat icon={Workflow} label="Managers" value={d ? managers.length : null} sub="With at least one direct report" accent="#2563eb" />
@@ -123,6 +126,7 @@ export default function Hierarchy() {
           </>
         )}
       </Async>
+      {applying && d && <StructureModal d={d} onClose={() => setApplying(false)} onDone={(text, ok) => { setApplying(false); setMsg({ ok, text }); data.reload(); }} />}
       {handover && d && <HandoverModal emp={handover} people={d.employees} onClose={() => setHandover(null)} onDone={(text, ok) => { setHandover(null); setMsg({ ok, text }); data.reload(); }} />}
     </div>
   );
@@ -220,7 +224,10 @@ function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover }) {
   };
   const teamOf = (e) => (d.kids[e.name] || []).filter(active);
   // People with nobody above and nobody below aren't part of any line: they go in a strip below the chart.
-  const trees = roots.filter((e) => teamOf(e).length > 0 || (e.reports_to && d.byId[e.reports_to]));
+  // The top of the company sits under the company even with no team: the chart's top people, and leadership titles.
+  const tops = new Set(ETHX_STRUCTURE.filter((p) => !p.reportsTo).map((p) => candidatesFor(p.name, d.employees.filter(active))[0]?.name).filter(Boolean));
+  const isTop = (e) => tops.has(e.name) || /\b(director|head|president|founder|owner|ceo|cto|coo|chairman)\b/i.test(e.designation || "");
+  const trees = roots.filter((e) => teamOf(e).length > 0 || (e.reports_to && d.byId[e.reports_to]) || isTop(e));
   const loose = roots.filter((e) => !trees.includes(e));
 
   useEffect(() => { fit(); }, [trees.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -246,7 +253,10 @@ function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover }) {
           </div>
           <div ref={box} className="max-h-[75vh] overflow-auto px-6 pb-8 pt-12">
             <div ref={tree} className="ot mx-auto w-max" style={{ zoom }}>
-              <ul>{trees.map((e) => <ChartNode key={e.name} d={d} e={e} isOpen={isOpen} toggle={toggle} hit={hit} onHandover={onHandover} seen={new Set()} />)}</ul>
+              <ul><li>
+                <CompanyCard name={companyOf(d)} people={d.employees.filter(active).length} />
+                <ul>{trees.map((e) => <ChartNode key={e.name} d={d} e={e} isOpen={isOpen} toggle={toggle} hit={hit} onHandover={onHandover} seen={new Set()} />)}</ul>
+              </li></ul>
             </div>
           </div>
         </div>
@@ -259,6 +269,100 @@ function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** The company everyone belongs to: the most common company on the active employees. */
+function companyOf(d) {
+  const n = {};
+  d.employees.filter(active).forEach((e) => { if (e.company) n[e.company] = (n[e.company] || 0) + 1; });
+  const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return (top || COMPANY_TITLE).toUpperCase();
+}
+
+function CompanyCard({ name, people }) {
+  return (
+    <div className="w-[240px] rounded-xl bg-[var(--color-red)] px-4 py-3 text-center text-[var(--color-on-accent,#fff)] shadow-sm">
+      <p className="text-[13px] font-semibold tracking-wide">{name}</p>
+      <p className="mt-0.5 text-[11px] opacity-80">{people} active employees</p>
+    </div>
+  );
+}
+
+/**
+ * Apply the company's hierarchy chart (lib/orgStructure.js): each chart person is matched to an active employee, and
+ * their Reports To is set to the matched manager. Everything is shown first; nothing changes until HR applies it.
+ */
+function StructureModal({ d, onClose, onDone }) {
+  const people = useMemo(() => d.employees.filter(active).sort((a, b) => String(a.employee_name).localeCompare(String(b.employee_name))), [d]);
+  const [pick, setPick] = useState(() => Object.fromEntries(ETHX_STRUCTURE.map((p) => { const c = candidatesFor(p.name, people); return [p.name, c.length === 1 ? c[0].name : c[0]?.name || ""]; })));
+  const [boss, setBoss] = useState(() => Object.fromEntries(ETHX_STRUCTURE.map((p) => [p.name, p.reportsTo])));
+  const [busy, setBusy] = useState(false);
+  const rows = ETHX_STRUCTURE.map((p) => {
+    const emp = d.byId[pick[p.name]];
+    const mgrChart = boss[p.name];
+    const mgr = mgrChart ? d.byId[pick[mgrChart]] : null;
+    const now = emp?.reports_to || "";
+    const next = mgr?.name || "";
+    const many = candidatesFor(p.name, people).length > 1;
+    return { p, emp, mgrChart, mgr, now, next, many, change: Boolean(emp) && (!mgrChart || mgr) && now !== next };
+  });
+  const changes = rows.filter((r) => r.change);
+  const missing = rows.filter((r) => !r.emp);
+  const used = Object.values(pick).filter(Boolean);
+  const dupes = new Set(used.filter((v, i) => used.indexOf(v) !== i));
+
+  async function apply() {
+    if (dupes.size) return;
+    setBusy(true);
+    let ok = 0;
+    const failed = [];
+    for (const r of changes) {
+      try { await frappe.updateDoc("Employee", r.emp.name, { reports_to: r.next || null }); ok += 1; } catch (x) { failed.push(`${r.emp.employee_name}: ${errMsg(x, "refused")}`); }
+    }
+    onDone(`Reporting lines updated for ${ok} employee(s).${failed.length ? ` Not changed: ${failed.join("; ")}.` : ""}${missing.length ? ` Not found: ${missing.map((r) => r.p.name).join(", ")}.` : ""}`, failed.length === 0);
+  }
+
+  const sel = "w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-1.5 py-1 text-[12px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)]";
+  return (
+    <Modal title="Apply the ETHX Hierarchy" onClose={onClose} wide="xl">
+      <div className="space-y-3">
+        <p className="text-[12.5px] text-[var(--color-text-muted)]">Everyone on the company chart, matched to their employee record. Check the matches, then apply: only Reports To changes, and only where it differs. The top of the company (Managing Director, Director, Technology Head) reports to no one.</p>
+        <div className="max-h-[55vh] overflow-auto rounded-lg border border-[var(--color-border)]">
+          <table className="w-full min-w-[860px] text-[12.5px]">
+            <thead className="sticky top-0 bg-[var(--color-surface-2)] text-[10.5px] uppercase tracking-wide text-[var(--color-text-faint)]"><tr>
+              {["On the Chart", "Employee Record", "Reports To (Chart)", "Now", "After", ""].map((h) => <th key={h} className="px-3 py-2 text-left font-semibold">{h}</th>)}
+            </tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.p.name} className={`border-t border-[var(--color-border)] align-top ${!r.emp ? "bg-[color-mix(in_srgb,var(--color-amber)_8%,transparent)]" : ""}`}>
+                <td className="px-3 py-2"><b className="font-medium">{r.p.name}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{r.p.title}</span></td>
+                <td className="w-56 px-3 py-2">
+                  <select className={sel} value={pick[r.p.name] || ""} onChange={(e) => setPick({ ...pick, [r.p.name]: e.target.value })}>
+                    <option value="">Not found - choose…</option>
+                    {people.map((e) => <option key={e.name} value={e.name}>{e.employee_name} ({e.name})</option>)}
+                  </select>
+                  {r.many && <span className="mt-0.5 block text-[11px] text-[var(--color-amber)]">More than one name fits: check it</span>}
+                  {dupes.has(pick[r.p.name]) && <span className="mt-0.5 block text-[11px] font-medium text-[var(--color-red-hover)]">Chosen for two people</span>}
+                </td>
+                <td className="w-48 px-3 py-2">
+                  <select className={sel} value={boss[r.p.name]} onChange={(e) => setBoss({ ...boss, [r.p.name]: e.target.value })}>
+                    <option value="">No one (top)</option>
+                    {ETHX_STRUCTURE.filter((x) => x.name !== r.p.name).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+                  </select>
+                  {r.p.name === "Priti Bagal" && <span className="mt-0.5 block text-[11px] text-[var(--color-text-faint)]">The chart also links her to Shruti Pawar</span>}
+                </td>
+                <td className="px-3 py-2 text-[var(--color-text-muted)]">{r.emp ? (r.now ? d.byId[r.now]?.employee_name || r.now : "No one") : "—"}</td>
+                <td className="px-3 py-2">{r.emp ? (r.mgrChart && !r.mgr ? <span className="text-[var(--color-amber)]">{r.mgrChart} not matched</span> : r.next ? d.byId[r.next]?.employee_name : "No one") : "—"}</td>
+                <td className="px-3 py-2">{r.change ? <span className="rounded-full bg-[color-mix(in_srgb,#2563eb_14%,transparent)] px-2 py-0.5 text-[11px] font-semibold text-[#2563eb]">Change</span> : r.emp ? <span className="text-[11px] text-[var(--color-text-faint)]">Already set</span> : null}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="text-[12px] text-[var(--color-text-muted)]">{changes.length} change(s){missing.length ? ` · ${missing.length} not found (add them under Employees first, or choose their record)` : ""}.</p>
+        {dupes.size > 0 && <Notice>The same employee is chosen for two chart people. Fix the highlighted rows first.</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="button" disabled={busy || !changes.length || dupes.size > 0} onClick={apply}>{busy ? "Applying…" : `Apply ${changes.length} Change(s)`}</Button></div>
+      </div>
+    </Modal>
   );
 }
 
