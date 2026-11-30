@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { frappe } from "../lib/api/frappeClient";
 import { errMsg } from "../lib/employeePortal";
 import { titleName } from "../lib/names";
+import { Notice } from "./employee/EmployeeShell";
 
 const VIEW = 280; // crop window size on screen (px)
 const OUT = 512; // saved photo size (px)
@@ -72,7 +73,7 @@ export function ProfileAvatar({ size = 40, editable = false, className = "" }) {
         </span>
       </button>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
-      {error && <span role="alert" className="mt-1.5 max-w-48 text-[11px] text-[var(--color-red-hover)]">{error}</span>}
+      {error && <Notice>{error}</Notice>}
       {source && <CropDialog file={source} onClose={() => setSource(null)} />}
     </span>
   );
@@ -201,7 +202,7 @@ function CropDialog({ file, onClose }) {
         </div>
         <p className="mt-2 text-center text-[11px] text-[var(--color-text-faint)]">Drag to position · scroll or use the slider to zoom</p>
 
-        {error && <p role="alert" className="mt-3 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+        {error && <Notice>{error}</Notice>}
 
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className="rounded-md border border-[var(--color-border-strong)] px-3.5 py-2 text-[13px] text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-2)] disabled:opacity-50">Cancel</button>

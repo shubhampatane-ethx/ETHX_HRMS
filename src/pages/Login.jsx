@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { AlertCircle, ArrowLeft, CalendarCheck, CheckCircle2, Eye, EyeOff, Headset, KeyRound, Loader2, Lock, Mail, Phone, Users, UserRound, Wallet, CalendarClock, ArrowRight } from "lucide-react";
+import { ArrowLeft, CalendarCheck, CheckCircle2, Eye, EyeOff, Headset, KeyRound, Loader2, Lock, Mail, Phone, Users, UserRound, Wallet, CalendarClock, ArrowRight } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { homePath } from "../permissions/roles";
 import { Brand } from "../components/Brand";
 import { useBranding } from "../context/BrandingContext";
 import { frappe } from "../lib/api/frappeClient";
+import { Notice } from "../components/employee/EmployeeShell";
 
 /** The company's logo and name (same component as the sidebar), with a clearly visible HRMS 360 tag. */
 function LoginBrand() {
@@ -147,11 +148,7 @@ export default function Login() {
               </div>
             </label>
 
-            {error && (
-              <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--color-red-deep)] bg-[var(--color-red-wash)] px-3.5 py-2.5 text-[13px] text-[var(--color-red-hover)]">
-                <AlertCircle size={15} className="shrink-0" /> {error}
-              </div>
-            )}
+            {error && <Notice>{error}</Notice>}
 
             <button type="submit" disabled={loading} className="group flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--color-red)] py-3 text-[14px] font-medium text-[var(--color-on-accent)] shadow-[0_8px_24px_-8px_color-mix(in_srgb,var(--color-red)_60%,transparent)] transition-all hover:bg-[var(--color-red-hover)] disabled:cursor-not-allowed disabled:opacity-70">
               {loading ? <><Loader2 size={16} className="animate-spin" /> Signing In...</> : <>Sign In <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" /></>}
@@ -218,7 +215,7 @@ function ForgotPassword({ initialEmail, onBack, onHelp }) {
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" autoComplete="email" required autoFocus className={inputClass} />
               </div>
             </label>
-            {error && <div role="alert" className="flex items-center gap-2 rounded-lg border border-[var(--color-red-deep)] bg-[var(--color-red-wash)] px-3.5 py-2.5 text-[13px] text-[var(--color-red-hover)]"><AlertCircle size={15} className="shrink-0" /> {error}</div>}
+            {error && <Notice>{error}</Notice>}
             <button type="submit" disabled={busy || !email.trim()} className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--color-red)] py-3 text-[14px] font-medium text-[var(--color-on-accent)] transition-all hover:bg-[var(--color-red-hover)] disabled:cursor-not-allowed disabled:opacity-70">
               {busy ? <><Loader2 size={16} className="animate-spin" /> Sending…</> : "Send Reset Link"}
             </button>

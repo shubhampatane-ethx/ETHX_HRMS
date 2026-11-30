@@ -8,7 +8,7 @@ import { applyItem, getPerms, HR_PRESET, loadItems, loadRestrictions, loadStaffR
 import { AutoSetupStatus } from "../../components/AutoSetup";
 import { SetupIssues } from "../../components/SetupIssues";
 import { Button, Card } from "../../components/ui/primitives";
-import { Tabs } from "../../components/employee/EmployeeShell";
+import { Tabs, Notice } from "../../components/employee/EmployeeShell";
 import { confirmDialog } from "../../components/ui/dialogs";
 
 /**
@@ -54,7 +54,7 @@ function TightenHr() {
       {ready === null ? <p className="text-[12px] text-[var(--color-text-muted)]">Checking…</p> : ready ? (
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="secondary" onClick={run} disabled={busy}>{busy ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />} Remove HR's elevated rights</Button>
-          {msg && <span className={`text-[12px] ${msg.ok ? "text-[var(--color-green)]" : "text-[var(--color-red-hover)]"}`}>{msg.text}</span>}
+          {msg && <Notice tone={msg.ok ? "info" : "error"}>{msg.text}</Notice>}
         </div>
       ) : <p className="text-[12px] text-[var(--color-amber)]">The secure login method isn't installed yet - it's added by the automatic setup (Apply Again at the top of this page).</p>}
     </Section>
@@ -160,7 +160,7 @@ function RequiredPermissions() {
           {showGranted && <ul className="mt-2 max-h-96 divide-y divide-[var(--color-border)] overflow-y-auto rounded-lg border border-[var(--color-border)] px-3">{granted.map(row)}</ul>}
         </>
       )}
-      {msg && <p className={`mt-3 text-[12px] ${msg.ok ? "text-[var(--color-green)]" : "text-[var(--color-red-hover)]"}`}>{msg.text}</p>}
+      {msg && <Notice tone={msg.ok ? "info" : "error"}>{msg.text}</Notice>}
     </Section>
   );
 }
@@ -187,7 +187,7 @@ function StaffRestrictions() {
       {!rows ? <p className="flex items-center gap-2 py-3 text-[13px] text-[var(--color-text-muted)]"><Loader2 size={14} className="animate-spin" /> Checking…</p> : rows.length === 0 ? <p className="py-2 text-[13px] text-[var(--color-green)]"><Check size={14} className="mr-1 inline" /> No HR or Project Manager login is limited to its own employee record.</p> : (
         <ul className="divide-y divide-[var(--color-border)] text-[13px]">{rows.map((r) => <li key={r.name} className="flex items-center justify-between py-2"><span>{r.user} <span className="text-[11px] text-[var(--color-text-faint)]">{r.roles.join(", ")} · limited to {r.for_value}</span></span><button type="button" disabled={busy} onClick={() => lift([r])} className="text-[12px] text-[var(--color-red-hover)] hover:underline">Lift</button></li>)}</ul>
       )}
-      {error && <p className="mt-3 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+      {error && <Notice>{error}</Notice>}
     </Section>
   );
 }
@@ -242,7 +242,7 @@ function EmployeeRestrictions() {
         </ul>
       )}
       {fixed > 0 && !error && <p className="mt-3 text-[12px] text-[var(--color-green)]">{fixed} login(s) were just restricted automatically.</p>}
-      {error && <p className="mt-3 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+      {error && <Notice>{error}</Notice>}
     </Section>
   );
 }
@@ -307,7 +307,7 @@ function PermissionEditor() {
         <input value={doctype} onChange={(e) => setDoctype(e.target.value)} placeholder="Doctype name, e.g. Leave Application" className="w-full max-w-sm rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[13px] text-[var(--color-text)] placeholder:text-[var(--color-text-faint)] outline-none focus:border-[var(--color-red)]" />
         <Button type="submit" variant="secondary" disabled={busy === "load"}>{busy === "load" ? "Loading…" : "Load"}</Button>
       </form>
-      {error && <p className="mb-3 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+      {error && <Notice>{error}</Notice>}
       {loaded && (
         <>
           <div className="overflow-x-auto">
@@ -371,7 +371,7 @@ function AccountCheck() {
         <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" className="w-full max-w-sm rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[13px] text-[var(--color-text)] placeholder:text-[var(--color-text-faint)] outline-none focus:border-[var(--color-red)]" />
         <Button type="submit" variant="secondary" disabled={busy}>{busy ? "Checking…" : "Check"}</Button>
       </form>
-      {error && <p className="mt-3 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+      {error && <Notice>{error}</Notice>}
       {result && (
         <div className="mt-4 space-y-3 text-[13px]">
           <p className="text-[var(--color-text-muted)]">Roles: {result.roles.length ? <b className="text-[var(--color-text)]">{result.roles.join(", ")}</b> : "none"}{!result.enabled && <span className="ml-2 text-[var(--color-amber)]">(account is disabled)</span>}</p>

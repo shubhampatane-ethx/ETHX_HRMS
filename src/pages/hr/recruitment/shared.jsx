@@ -655,7 +655,7 @@ export function HireModal({ offer, onClose, onSaved }) {
           {d.onboarding?.docstatus === 0 && <Notice tone="info">Onboarding {d.onboarding.name} was saved as a draft but not started - check the details below and try again.</Notice>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <DateField label="Joining Date" value={f.joining} onChange={(v) => setF({ ...f, joining: v })} required />
-            <Field label="Gender"><select required className={inputCls} value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="">Select…</option>{["Male", "Female", "Other", "Prefer not to say"].map((g) => <option key={g}>{g}</option>)}</select></Field>
+            <Field label="Gender"><select required className={inputCls} value={f.gender} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="">Select…</option>{["Male", "Female"].map((g) => <option key={g}>{g}</option>)}</select></Field>
             <DateField label="Date of Birth" value={f.dob} onChange={(v) => setF({ ...f, dob: v })} required />
           </div>
           <LinkField label="Department" linkDoctype="Department" value={f.department} onChange={(v) => setF({ ...f, department: v })} frappe={frappe} />

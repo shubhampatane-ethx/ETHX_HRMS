@@ -302,9 +302,17 @@ export function QuickAssign({ email, onClose, onSaved }) {
 function AssignModal({ init, projects, employees, roles, active, history, onClose, onSaved }) {
   const edit = init.edit;
   const lastDay = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
+  // A new assignment runs to the project's end date by default (month end when the project has none), and starts
+  // today or on the project's start date, whichever is later.
+  const periodFor = (projectName, cur = {}) => {
+    const p = projects.find((x) => x.name === projectName);
+    const start = [isoDate(), p?.expected_start_date || "", cur.joining || ""].sort().pop();
+    const end = p?.expected_end_date && p.expected_end_date >= start ? p.expected_end_date : isoDate(lastDay) >= start ? isoDate(lastDay) : start;
+    return { start, eta: end };
+  };
   const [f, setF] = useState(() => edit
     ? { project: edit.project, email: edit.assignees[0] || "", role: edit.role, start: edit.start, eta: edit.eta, hours: String(edit.hoursPerDay), notes: edit.notes }
-    : { project: init.project || "", email: init.email || "", role: "", start: isoDate(), eta: isoDate(lastDay), hours: "8", notes: "" });
+    : { project: init.project || "", email: init.email || "", role: "", ...periodFor(init.project || ""), hours: "8", notes: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const project = projects.find((p) => p.name === f.project);
@@ -320,6 +328,8 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
     const doj = joinOf(email);
     setF((cur) => (doj && cur.start < doj ? { ...cur, email, start: doj, eta: cur.eta < doj ? doj : cur.eta } : { ...cur, email }));
   };
+  const pickProject = (name) => setF((cur) => ({ ...cur, project: name, ...periodFor(name, { joining: joinOf(cur.email) }) }));
+  const projectEnd = project?.expected_end_date || "";
 
   const booked = f.email ? active.filter((a) => a.name !== edit?.name && a.assignees.includes(f.email) && a.start <= f.eta && a.end >= f.start).reduce((s, a) => s + a.hoursPerDay, 0) : 0;
 
@@ -360,7 +370,7 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
       <form onSubmit={submit} className="space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Project">
-            {edit ? <p className="py-2 text-[13px] text-[var(--color-text)]">{label}</p> : <select required className={inputCls} value={f.project} onChange={(e) => setF({ ...f, project: e.target.value })}><option value="">Select…</option>{projects.filter((p) => !["Completed", "Cancelled"].includes(p.status)).map((p) => <option key={p.name} value={p.name}>{projectLabel(p)}</option>)}</select>}
+            {edit ? <p className="py-2 text-[13px] text-[var(--color-text)]">{label}</p> : <select required className={inputCls} value={f.project} onChange={(e) => pickProject(e.target.value)}><option value="">Select…</option>{projects.filter((p) => !["Completed", "Cancelled"].includes(p.status)).map((p) => <option key={p.name} value={p.name}>{projectLabel(p)}</option>)}</select>}
           </Field>
           {/* Not a Field: that wraps its contents in a <label>, and clicking a result would refocus the search box. */}
           <div>
@@ -383,7 +393,10 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
             <DateField label="Start Date" value={f.start} onChange={(v) => setF({ ...f, start: v, eta: f.eta < v ? v : f.eta })} required />
             {joining && <p className={`mt-1 text-[11px] ${f.start < joining ? "font-medium text-[var(--color-red-hover)]" : "text-[var(--color-text-faint)]"}`}>Joins on {dmy(joining)}</p>}
           </div>
-          <DateField label="ETA (End Date)" value={f.eta} onChange={(v) => setF({ ...f, eta: v })} required />
+          <div>
+            <DateField label="ETA (End Date)" value={f.eta} onChange={(v) => setF({ ...f, eta: v })} required />
+            {projectEnd && <p className={`mt-1 text-[11px] ${f.eta > projectEnd ? "font-medium text-[var(--color-amber)]" : "text-[var(--color-text-faint)]"}`}>{f.eta > projectEnd ? `After the project ends (${dmy(projectEnd)})` : `Project ends ${dmy(projectEnd)}`}</p>}
+          </div>
           <Field label="Hours per Day"><input type="number" min="0.25" max="24" step="0.25" required className={inputCls} value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} /></Field>
         </div>
         <Field label="Notes (Optional)"><textarea rows={2} className={inputCls} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>

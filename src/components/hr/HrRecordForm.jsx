@@ -3,6 +3,7 @@ import { Loader2, X } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { errMsg } from "../../lib/employeePortal";
 import { Button, Card, DateField, Input, LinkField } from "../ui/primitives";
+import { Notice } from "../employee/EmployeeShell";
 
 /**
  * submittable: the doctype is submittable (e.g. Attendance) - new records are submitted after saving, and editing a
@@ -10,7 +11,7 @@ import { Button, Card, DateField, Input, LinkField } from "../ui/primitives";
  * validate(payload, { recordName, values }): optional; returns the payload to save (it may tidy values) or throws an
  * Error whose message is shown on the form.
  */
-export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, submittable = false, validate }) {
+export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, submittable = false, validate, defaults }) {
   const [values, setValues] = useState({});
   const [state, setState] = useState(recordName ? "loading" : "ready");
   const [error, setError] = useState("");
@@ -18,7 +19,7 @@ export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, s
   useEffect(() => {
     let cancelled = false;
     if (!recordName) {
-      setValues({});
+      setValues({ ...(defaults || {}) });
       setState("ready");
       return undefined;
     }
@@ -40,6 +41,8 @@ export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, s
     return () => {
       cancelled = true;
     };
+    // defaults only matter when the form opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doctype, recordName]);
 
   function setField(name, value) {
@@ -103,7 +106,7 @@ export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, s
               <Field key={field.name} field={field} value={values[field.name]} onChange={(value) => setField(field.name, value)} />
             ))}
           </div>
-          {error && <p className="text-[12px] leading-5 text-[var(--color-red-hover)]">{error}</p>}
+          {error && <Notice>{error}</Notice>}
           <div className="flex gap-2">
             <Button type="submit" disabled={state === "saving"}>
               {state === "saving" && <Loader2 size={14} className="animate-spin" />}

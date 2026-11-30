@@ -8,6 +8,7 @@ import { findSetupItem } from "../../lib/hrSetupConfig";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
 import { alertDialog, confirmDialog, previewDialog } from "../../components/ui/dialogs";
+import { Notice } from "../../components/employee/EmployeeShell";
 
 const DEFAULT_FIELDS = ["name", "modified", "owner"];
 const DEFAULT_COLUMNS = [
@@ -192,7 +193,7 @@ function RecordForm({ doctype, fields, onCancel, onCreated }) {
             <FieldInput key={f.name} field={f} value={values[f.name]} onChange={(v) => setField(f.name, v)} />
           ))}
         </div>
-        {error && <p className="text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+        {error && <Notice>{error}</Notice>}
         <div className="flex items-center gap-2">
           <Button type="submit" disabled={submitting}>
             {submitting && <Loader2 size={14} className="animate-spin" />}
@@ -330,7 +331,7 @@ function SingleSettings({ item }) {
                 />
               ))}
             </div>
-            {error && <p className="text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+            {error && <Notice>{error}</Notice>}
             <Button onClick={handleSave} disabled={saving || Object.keys(edits).length === 0}>
               {saving && <Loader2 size={14} className="animate-spin" />}
               Save Changes

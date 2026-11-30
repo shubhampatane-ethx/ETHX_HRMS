@@ -6,6 +6,7 @@ import { errMsg, listTry } from "../../lib/employeePortal";
 import { createTypeFields, ensureRole, EXPENSE_ROLE, LEAVE_ROLE, missingTypeFields } from "../../lib/approvals";
 import { Button, Card } from "../../components/ui/primitives";
 import { confirmDialog } from "../../components/ui/dialogs";
+import { Notice } from "../../components/employee/EmployeeShell";
 
 /**
  * Approver configuration. It edits standard ERPNext data only:
@@ -85,7 +86,7 @@ export function LeaveApproversByBU() {
           </table>
         )}
       </Card>
-      {error && <p className="mt-3 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+      {error && <Notice>{error}</Notice>}
       {edit && <ApproverEditor title={`Leave approvers - ${edit.department_name || edit.name}`} initial={edit.approvers} users={users} names={names} onClose={() => setEdit(null)} onSave={(list) => save(edit, list)} />}
     </div>
   );
@@ -125,7 +126,7 @@ function ApproverEditor({ title, initial, users, names, onClose, onSave }) {
           <select value={add} onChange={(e) => setAdd(e.target.value)} className={inputCls}><option value="">Add an approver…</option>{users.filter((u) => !list.includes(u.name)).map((u) => <option key={u.name} value={u.name}>{u.full_name || u.name} ({u.name})</option>)}</select>
           <Button variant="secondary" disabled={!add} onClick={() => { setList((l) => [...l, add]); setAdd(""); }}><Plus size={14} /> Add</Button>
         </div>
-        {err && <p className="mt-3 text-[12px] text-[var(--color-red-hover)]">{err}</p>}
+        {err && <Notice>{err}</Notice>}
         <div className="mt-5 flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
       </div>
     </div>
@@ -273,7 +274,7 @@ export function ExpenseApproversByType() {
         <Button type="submit" variant="secondary" disabled={!newType.trim() || !!busy}>{busy === "add" ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Add expense type</Button>
       </form>
       {msg && <p className="mt-3 text-[12px] text-[var(--color-green)]">{msg}</p>}
-      {error && <p className="mt-3 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+      {error && <Notice>{error}</Notice>}
     </div>
   );
 }
@@ -367,7 +368,7 @@ export function ExpenseAccounting() {
       </Card>
       {busy && <p className="mt-3 flex items-center gap-2 text-[12px] text-[var(--color-text-muted)]"><Loader2 size={13} className="animate-spin" /> Saving…</p>}
       {msg && <p className="mt-3 text-[12px] text-[var(--color-green)]">{msg}</p>}
-      {error && <p className="mt-3 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+      {error && <Notice>{error}</Notice>}
     </div>
   );
 }

@@ -18,7 +18,7 @@ const FIELDS = [
   // of birth are mandatory on Employee.
   { name: "first_name", label: "First Name", required: true },
   { name: "last_name", label: "Last Name" },
-  { name: "gender", label: "Gender", type: "link", linkDoctype: "Gender", required: true },
+  { name: "gender", label: "Gender", type: "link", linkDoctype: "Gender", required: true, linkFilters: [["name", "in", ["Male", "Female"]]] },
   { name: "date_of_birth", label: "Date of Birth", type: "date", required: true },
   { name: "date_of_joining", label: "Date of Joining", type: "date", required: true },
   { name: "status", label: "Status", type: "select", options: ["Active", "Inactive", "Suspended", "Left"] },
@@ -42,8 +42,14 @@ const FIELDS = [
   { name: "health_insurance_no", label: "Health Insurance Number" },
 ];
 
+/** The Company picker lists only the account's own companies. */
+const withCompanies = (fields, list) => (list.length ? fields.map((x) => (x.name === "company" ? { ...x, linkFilters: [["name", "in", list]] } : x)) : fields);
+
 // The New Employee form: the required details only (plus last name, part of the full name).
 const NEW_FIELDS = FIELDS.filter((x) => x.required || x.name === "last_name");
+
+/** Companies this login can see (ERPNext applies the account's company restriction to the list). */
+const myCompanies = () => frappe.getList("Company", { fields: ["name"], limit: 0, allCompanies: true }).then((r) => r.map((c) => c.name)).catch(() => []);
 
 /** Saturday or Sunday, for an ISO date. */
 const isWeekend = (iso) => { const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number); const wd = new Date(y, m - 1, d).getDay(); return y > 0 && (wd === 0 || wd === 6); };
@@ -60,6 +66,15 @@ const NAME_OK = /^[\p{L}][\p{L} .'-]*$/u;
 async function validateEmployee(payload, { recordName }) {
   const p = { ...payload };
   if (!recordName) p.status = "Active";
+  // Only the companies this account may use (the server refuses the rest with a bare permission error).
+  if (p.company) {
+    const mine = await myCompanies();
+    if (mine.length && !mine.includes(p.company)) {
+      fail(mine.length === 1
+        ? `You can only add employees to ${mine[0]}. "${p.company}" isn't a company your account works with.`
+        : `"${p.company}" isn't one of your companies. Choose one of: ${mine.join(", ")}.`);
+    }
+  }
   if (p.date_of_joining && isWeekend(p.date_of_joining)) {
     // Older records may already have a weekend date: only a new or changed date is refused.
     const before = recordName ? (await frappe.getList("Employee", { filters: [["name", "=", recordName]], fields: ["date_of_joining"], limit: 1 }).catch(() => []))[0]?.date_of_joining : null;
@@ -79,8 +94,9 @@ async function validateEmployee(payload, { recordName }) {
   for (const k of ["personal_email", "company_email"]) if (p[k] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p[k])) fail(`Enter a valid ${k === "personal_email" ? "personal" : "company"} email address.`);
   if (p.cell_number && !/^\+?[\d\s-]{10,15}$/.test(p.cell_number)) fail("Enter a valid mobile number (10 to 15 digits).");
   if (p.department) {
-    const d = await frappe.getList("Department", { filters: [["name", "=", p.department]], fields: ["is_group"], limit: 1 }).catch(() => []);
+    const d = await frappe.getList("Department", { filters: [["name", "=", p.department]], fields: ["is_group", "company"], limit: 1 }).catch(() => []);
     if (Number(d[0]?.is_group)) fail(`${p.department} is a group of departments. Choose the department the employee actually works in.`);
+    if (d[0]?.company && p.company && d[0].company !== p.company) fail(`${p.department} belongs to ${d[0].company}, not ${p.company}. Choose a department of ${p.company}, or change the company.`);
   }
   // The same person twice: same PAN, Aadhaar, personal email, or the same name and date of birth.
   const fullName = [p.first_name, p.last_name].filter(Boolean).join(" ");
@@ -238,6 +254,7 @@ export default function Employees({ contractorsOnly = false }) {
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
+  const companies = useAsync(myCompanies, []);
   const groups = useAsync(() => frappe.getList("Department", { filters: [["is_group", "=", 1]], fields: ["name"], limit: 0 }).then((r) => new Set(r.map((d) => d.name))).catch(() => new Set()), []);
   const groupSet = useMemo(() => groups.data || new Set(), [groups.data]);
   const dupes = useMemo(() => {
@@ -329,7 +346,7 @@ export default function Employees({ contractorsOnly = false }) {
         </div>
       </section>
 
-      {formOpen && <HrRecordForm doctype="Employee" fields={editing ? FIELDS : NEW_FIELDS} recordName={editing} validate={validateEmployee} onCancel={closeForm} onSaved={() => { closeForm(); load(); }} />}
+      {formOpen && companies.data && <HrRecordForm doctype="Employee" fields={withCompanies(editing ? FIELDS : NEW_FIELDS, companies.data)} recordName={editing} defaults={companies.data.length === 1 ? { company: companies.data[0] } : undefined} validate={validateEmployee} onCancel={closeForm} onSaved={() => { closeForm(); load(); }} />}
 
       <Card className="overflow-hidden p-5">
         {/* search, filters, sort (BUG-005) */}
@@ -625,7 +642,7 @@ function LoginModal({ employee, onClose, onDone }) {
               <span className="mt-1 block text-[11px] text-[var(--color-text-faint)]">At least 8 characters with a mix of letters, numbers and symbols.</span>
             </label>
             <label className="flex items-center gap-2 text-[12px] text-[var(--color-text-muted)]"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Use this as the default password on this browser</label>
-            {error && <p className="rounded-md border border-[var(--color-red-deep)] bg-[var(--color-red-wash)] px-3 py-2 text-[12px] text-[var(--color-red-hover)]">{error}</p>}
+            {error && <Notice>{error}</Notice>}
             <div className="flex justify-end gap-2 pt-1">
               {reset && <Button type="button" variant="ghost" className="mr-auto" disabled={busy} onClick={async () => {
                 if (!(await confirmDialog(`Disable ${employee.employee_name}'s portal login? They won't be able to sign in until it's enabled again.`))) return;

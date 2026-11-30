@@ -19,6 +19,7 @@ const PMDashboard = lazy(() => import("./pages/pm/PMPages").then((m) => ({ defau
 const PMProjects = lazy(() => import("./pages/pm/PMPages").then((m) => ({ default: m.PMProjects })));
 const ProjectDetail = lazy(() => import("./pages/pm/ProjectDetail"));
 const Hierarchy = lazy(() => import("./pages/hr/Hierarchy"));
+const OrgProgression = lazy(() => import("./pages/hr/OrgProgression"));
 const ProjectManagers = lazy(() => import("./pages/admin/ProjectManagers"));
 const ProjectRoles = lazy(() => import("./pages/admin/ProjectRoles"));
 const AccessControl = lazy(() => import("./pages/admin/PageAccess"));
@@ -185,6 +186,7 @@ export default function App() {
               <Route path="employees" element={<Employees />} />
               <Route path="lifecycle" element={<Lifecycle />} />
               <Route path="hierarchy" element={<Hierarchy />} />
+              <Route path="org-progression" element={<OrgProgression />} />
               <Route path="resources" element={<div className="space-y-5"><Resources /></div>} />
               <Route path="attendance" element={<Attendance />} />
               <Route path="timesheets" element={<Timesheets />} />
