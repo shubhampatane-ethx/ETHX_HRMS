@@ -147,6 +147,7 @@ export async function submitTimesheet(name) {
 /** Active projects with their readable names. Falls back gracefully on older sites / limited access. */
 export async function getProjects() {
   const tries = [
+    { filters: [["is_active", "=", "Yes"]], fields: ["name", "project_name", "customer", "custom_billing_type", "custom_approval"] },
     { filters: [["is_active", "=", "Yes"]], fields: ["name", "project_name", "customer"] },
     { filters: [["is_active", "=", "Yes"]], fields: ["name", "project_name"] },
     { filters: [], fields: ["name", "project_name"] },

@@ -15,7 +15,11 @@ import { frappe } from "../../lib/api/frappeClient";
 import { dmy, errMsg, friendlyError, getAssignedTasks, getHolidays, getTimesheets, isoDate, MONTHS, pad, parseWorkNote, useAsync, WEEKDAYS } from "../../lib/employeePortal";
 import { getMyAssignments, parseAssignment } from "../../lib/assignments";
 import { composeDescription, csvCell, csvToEntries, DAY_MINUTES, getEntriesBetween, getLeaveDays, getProjects, getTimesheetApprovers, matchTask, minutesOf, parseCsv, projectResolver, roundHours, saveCsv, slotDay, submitTimesheet, canSubmitWeek, weekEnd, weekStart, withActivityType } from "../../lib/timesheets";
-import { confirmDialog } from "../../components/ui/dialogs";
+import { confirmDialog, notify } from "../../components/ui/dialogs";
+import { getProjectRules } from "../../lib/projectFlow";
+import { getMyTasks } from "../../lib/projectTasks";
+import { getMyTime } from "../../lib/projectTime";
+import { AdjustmentModal, CapRequestModal } from "../../components/TimeRequests";
 
 /** Review state pill: Draft / Returned / Pending Review / Approved (+ ERPNext's own status when it says more). */
 export function ReviewPill({ review }) {
@@ -351,7 +355,7 @@ function TimesheetSheet({ ws, sheets, onBack, onWeek }) {
 /* ---------------------------------- the sheet grid ---------------------------------- */
 
 let rowSeq = 0;
-const newRow = (r = {}) => ({ id: `r${++rowSeq}`, project: "", task: "", notes: "", billable: true, hours: {}, keep: {}, status: "", approvedBy: [], ...r });
+const newRow = (r = {}) => ({ id: `r${++rowSeq}`, project: "", task: "", notes: "", billable: true, hours: {}, keep: {}, lines: {}, status: "", approvedBy: [], ...r });
 const rowKey = (project, task) => `${String(project || "").trim().toLowerCase()}|${String(task || "").trim().toLowerCase()}`;
 const KEEP_FIELDS = ["activity_type"];
 
@@ -369,6 +373,7 @@ function logsToRows(logs, ws) {
     else if (n.notes && !r.notes.includes(n.notes)) r.notes = [r.notes, n.notes].filter(Boolean).join("; ");
     r.hours[date] = String(roundHours((Number(r.hours[date]) || 0) + Number(l.hours || 0)));
     r.keep[date] = Object.fromEntries(KEEP_FIELDS.filter((k) => l[k] != null).map((k) => [k, l[k]]));
+    (r.lines[date] ||= []).push({ detail: l.name, hours: Number(l.hours) || 0, status: l.custom_line_status || "", date });
     if (Number(l.is_billable)) r.billable = true;
     r.statuses.push(l.custom_line_status || "");
     if (l.custom_line_approver && !r.approvedBy.includes(l.custom_line_approver)) r.approvedBy.push(l.custom_line_approver);
@@ -420,6 +425,15 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     return [...new Set(r.map((x) => parseWorkNote(x.description, { project: x.project }).project).filter(Boolean))];
   }, [recentNames.join(","), editable]);
   const assigned = useAsync(() => (editable ? getMyAssignments(employee.user_id, from, to, employee.name) : Promise.resolve([])), [emp, from, editable]);
+  // Project & time rules (daily limit, future dates, work note), my project tasks and the hours used on each.
+  const rules = useAsync(getProjectRules, []);
+  const limit = Number(rules.data?.daily_hour_limit) || 24;
+  const myTasks = useAsync(() => getMyTasks().catch(() => []), []);
+  const myTime = useAsync(() => (editable ? getMyTime() : Promise.resolve(null)), [editable]);
+  const [capIssue, setCapIssue] = useState(null);
+  const [adjusting, setAdjusting] = useState(null);
+  const allTasks = useMemo(() => [...tasks, ...(myTasks.data || []).map((a) => ({ name: a.task, subject: a.taskDoc.subject, project: a.project }))], [tasks, myTasks.data]);
+  const nonBillable = (projectId) => (projects.data || []).some((p) => p.name === projectId && p.custom_billing_type === "Non-Billable");
   const assignments = useMemo(() => (assigned.data || []).map(parseAssignment), [assigned.data]);
   const resolveProject = useMemo(() => projectResolver(projects.data || []), [projects.data]);
   const projectRow = (text) => (projects.data || []).find((p) => p.name === resolveProject(text));
@@ -481,7 +495,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
   /** Lines from the project assignments for this week, with the assigned hours per day. */
   function fillFromAssignments(auto = false) {
     if (!assignments.length) return setInfo("You have no project assignments for this week.");
-    const incoming = assignments.filter((a) => a.status !== "Cancelled").map((a) => {
+    const incoming = assignments.filter((a) => a.status !== "Cancelled" && !nonBillable(a.project)).map((a) => {
       const hours = {};
       days.filter((d) => !d.off && !(d.leave && !d.leave.half) && a.start <= d.date && d.date <= a.end).forEach((d) => { hours[d.date] = String(roundHours(d.leave?.half ? a.hoursPerDay / 2 : a.hoursPerDay)); });
       const p = (projects.data || []).find((x) => x.name === a.project);
@@ -557,13 +571,16 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     for (const r of rows) {
       const any = Object.values(r.hours).some((h) => Number(h) > 0);
       if (any && !String(r.project || "").trim()) return { error: "Choose a project on every line that has hours." };
+      if (any && nonBillable(resolveProject(r.project))) return { error: `${r.project} is a non-billable project - it doesn't take timesheet hours. Update your progress under My Tasks instead.` };
+      if (any && Number(rules.data?.require_description) && !String(r.notes || "").trim()) return { error: `Add a work note on the ${r.project} line (what you worked on).` };
       if (Object.values(r.hours).some((h) => Number(h) < 0)) return { error: "Hours can't be negative." };
     }
     for (const d of days) {
       const entries = rows.filter((r) => roundHours(r.hours[d.date]) > 0);
       if (!entries.length) continue;
       const total = entries.reduce((s, r) => s + roundHours(r.hours[d.date]), 0);
-      if (total + (d.logged?.hours || 0) > 24) return { error: `${dmy(d.date)} would have more than 24 hours${d.logged ? ` (${fmt(d.logged.hours)} h already in ${d.logged.sheets.join(", ")})` : ""}.` };
+      if (total + (d.logged?.hours || 0) > limit) return { error: `${dmy(d.date)} would have ${fmt(total + (d.logged?.hours || 0))} h, over the daily limit of ${fmt(limit)} h${d.logged ? ` (${fmt(d.logged.hours)} h already in ${d.logged.sheets.join(", ")})` : ""}.` };
+      if (rules.data && !Number(rules.data.allow_future_entries) && d.future) return { error: `${dmy(d.date)} hasn't happened yet - time can only be entered for past days and today.` };
       const slots = slotDay(d.date, entries.map((r) => r.hours[d.date]), d.logged?.end || 0);
       if (slots.error) return { error: `${dmy(d.date)}: ${slots.error}.` };
       if (d.leave && !d.leave.half) onLeave.push(dmy(d.date));
@@ -575,7 +592,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
           from_time: slots.times[i],
           hours: roundHours(r.hours[d.date]),
           project: projectId || undefined,
-          task: matchTask(tasks, r.task, projectId) || undefined,
+          task: matchTask(allTasks, r.task, projectId) || undefined,
           is_billable: r.billable ? 1 : 0,
           description: composeDescription({ project, task: (r.task || "").trim(), notes: (r.notes || "").trim() }),
         });
@@ -592,6 +609,27 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     if (!built.logs.length) return setErr("Enter hours for at least one day.");
     if (built.onLeave.length && !(await confirmDialog(`You entered hours on leave day(s): ${built.onLeave.join(", ")}. Save anyway?`))) return;
     if (submit && !submitOpen) return setErr(`You can submit this week from Saturday ${dMy(weekEnd(ws))}. Until then, save it as a draft.`);
+    setCapIssue(null);
+    if (submit && myTasks.data) {
+      const onTask = {};
+      for (const r of rows.filter((x) => rowTotal(x) > 0)) {
+        const projectId = resolveProject(r.project);
+        const mine = myTasks.data.filter((a) => a.project === projectId);
+        if (!mine.length) continue;
+        const taskId = matchTask(allTasks, r.task, projectId);
+        const a = mine.find((x) => x.task === taskId);
+        if (!a) return setErr(`On ${r.project}, choose one of your tasks in Job/Module: ${mine.filter((x) => x.status === "Active").map((x) => x.taskDoc.subject).join(", ") || "you have no active tasks there"}.`);
+        if (a.status === "Released") return setErr(`You've been released from ${a.taskDoc.subject} - its hours can't be submitted.`);
+        onTask[a.name] = { a, hours: (onTask[a.name]?.hours || 0) + rowTotal(r) };
+      }
+      for (const { a, hours } of Object.values(onTask)) {
+        const used = myTime.data?.usage?.[a.name]?.used || 0;
+        if (used + hours > Number(a.max_hours) + 0.001) {
+          setCapIssue({ a, used, need: used + hours - Number(a.max_hours) });
+          return setErr(`Over your cap on ${a.taskDoc.subject}: ${fmt(used + hours)} h of ${fmt(a.max_hours)} h (${fmt(used)} h already submitted). Lower the hours, or request a cap extension.`);
+        }
+      }
+    }
     if (submit && !(await confirmDialog(`Submit the week ${periodLabel(ws, " to ")} (${fmt(weekTotal)} h of ${fmt(expected)} h expected) for approval? You won't be able to edit it unless it's returned to you.`))) return;
     if (!submit && !(await confirmDialog(`Save the week ${periodLabel(ws, " to ")} as a draft (${fmt(weekTotal)} h)? You can still edit it before submitting.`))) return;
     remember(rows.map((r) => r.project.trim()));
@@ -633,7 +671,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     setBusy("");
   }
 
-  const known = [...new Set([...readList(storeKey), ...(recent.data || []), ...(projects.data || []).map(projectLabel)])];
+  const known = [...new Set([...readList(storeKey), ...(recent.data || []), ...(projects.data || []).filter((p) => p.custom_billing_type !== "Non-Billable").map(projectLabel)])];
   const waiting = editable && existing.loading && !existing.data;
   const returned = sheet?.review?.key === "returned";
   const remark = sheet?.review?.note || "";
@@ -670,7 +708,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
         </div>
 
         <datalist id="ts-known-projects">{known.map((p) => <option key={p} value={p} />)}</datalist>
-        <datalist id="ts-tasks">{tasks.map((t) => <option key={t.name} value={t.subject}>{t.project || ""}</option>)}</datalist>
+        <datalist id="ts-tasks">{allTasks.map((t) => <option key={`${t.name}-${t.subject}`} value={t.subject}>{t.project || ""}</option>)}</datalist>
 
         <div className="overflow-x-auto">
           {waiting ? <p className="p-4 text-[13px] text-[var(--color-text-muted)]">Checking what you've already logged…</p> : (
@@ -722,7 +760,10 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
                       <td className={td}><StatusPill status={lineStatus(r)} /></td>
                       <td className={td}><span className="block">{ap.text}</span>{ap.sub && <span className="block text-[10.5px] text-[var(--color-text-faint)]">{ap.sub}</span>}</td>
                       <td className={td}>{approverStatus(r)}</td>
-                      <td className={td}><span className="block max-w-[200px] text-[12px] text-[var(--color-text-muted)]">{returned ? remark : ""}</span></td>
+                      <td className={td}>
+                        <span className="block max-w-[200px] text-[12px] text-[var(--color-text-muted)]">{returned ? remark : ""}</span>
+                        {!editable && sheet?.docstatus === 1 && Object.values(r.lines || {}).flat().some((x) => x.status === "Approved") && <button type="button" onClick={() => setAdjusting(r)} className="text-[11.5px] font-medium text-[var(--color-red-hover)] hover:underline">Request Adjustment</button>}
+                      </td>
                       {editable && <td className="px-1 py-2 text-center"><button type="button" title="Remove line" onClick={() => removeRow(r.id)} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><X size={14} /></button></td>}
                     </tr>
                   );
@@ -752,6 +793,9 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
       {editable && assignments.length > 0 && <p className="text-[11.5px] text-[var(--color-text-muted)]">Assigned this week: {assignments.map((a) => `${labelOf(a.project)} as ${a.role} (${a.hoursPerDay} h/day, ETA ${dmy(a.eta)})`).join(" · ")}</p>}
       {info && <Notice tone="info">{info}</Notice>}
       {err && <Notice>{err}</Notice>}
+      {capIssue && <div className="flex justify-end"><Button type="button" variant="secondary" onClick={() => setCapIssue({ ...capIssue, open: true })}>Request Cap Extension</Button></div>}
+      {capIssue?.open && <CapRequestModal assignment={capIssue.a.name} subject={capIssue.a.taskDoc.subject} cap={capIssue.a.max_hours} used={capIssue.used} need={capIssue.need} onClose={() => setCapIssue({ ...capIssue, open: false })} onSaved={(m) => { setCapIssue(null); setErr(""); notify({ tone: "success", title: m }); }} />}
+      {adjusting && <AdjustmentModal timesheet={sheet.name} label={[adjusting.project, adjusting.task].filter(Boolean).join(" · ")} entries={Object.values(adjusting.lines || {}).flat().filter((x) => x.status === "Approved" && x.detail)} onClose={() => setAdjusting(null)} onSaved={(m) => { setAdjusting(null); notify({ tone: "success", title: m }); }} />}
 
       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         {editable && savedName && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={deleteDraft}><Trash2 size={14} /> {busy === "delete" ? "Deleting…" : "Delete Draft"}</Button>}

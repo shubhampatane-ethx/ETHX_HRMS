@@ -3,8 +3,11 @@
 import { useMemo, useState } from "react";
 import { CheckCheck } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
-import { Async, chipCls, Empty, Grid, Notice, PageHeader, Panel, StatusPill } from "../../components/employee/EmployeeShell";
-import { dmy, useAsync } from "../../lib/employeePortal";
+import { Async, chipCls, Empty, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, StatusPill } from "../../components/employee/EmployeeShell";
+import { Button } from "../../components/ui/primitives";
+import { dmy, errMsg, listTry, useAsync } from "../../lib/employeePortal";
+import { decideAdjustment, decideCap, listAdjustments, listCapRequests } from "../../lib/projectTime";
+import { confirmDialog, notify } from "../../components/ui/dialogs";
 import { reviewOf } from "../../lib/timesheets";
 import { Detail } from "../hr/Timesheets";
 
@@ -58,6 +61,92 @@ export default function PMApprovals() {
         </Async>
       </Panel>
       {open && <Detail sheet={{ ...open, review: open.review }} onlyProjects={open.projects} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); q.reload(); }} />}
+      <TimeRequests />
     </>
+  );
+}
+
+const hrs = (n) => `${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })} h`;
+
+/** Cap extension and adjustment requests on the projects this person manages (HR: all projects). */
+function TimeRequests() {
+  const data = useAsync(async () => {
+    const projects = await listTry("Project", { fields: ["name", "project_name"] }, ["name"]).catch(() => []);
+    const names = projects.map((p) => p.name);
+    const [caps, adjustments] = await Promise.all([listCapRequests(names), listAdjustments(names)]);
+    const ids = [...new Set([...caps, ...adjustments].map((r) => r.task).filter(Boolean))];
+    const tasks = ids.length ? await frappe.getList("Task", { filters: [["name", "in", ids]], fields: ["name", "subject"], limit: 0 }).catch(() => []) : [];
+    return { label: Object.fromEntries(projects.map((p) => [p.name, p.project_name || p.name])), task: Object.fromEntries(tasks.map((t) => [t.name, t.subject])), caps, adjustments };
+  }, []);
+  const [show, setShow] = useState("Pending");
+  const [rejecting, setRejecting] = useState(null);
+  const d = data.data;
+  const caps = (d?.caps || []).filter((r) => show === "all" || r.status === show);
+  const adjustments = (d?.adjustments || []).filter((r) => show === "all" || r.status === show);
+  const pendingCount = (d?.caps || []).filter((r) => r.status === "Pending").length + (d?.adjustments || []).filter((r) => r.status === "Pending").length;
+
+  async function approve(kind, r) {
+    const text = kind === "cap" ? `Give ${r.employee_name} ${hrs(r.extra_hours)} more on this task (cap ${hrs(r.current_cap)} → ${hrs(Number(r.current_cap) + Number(r.extra_hours))})? If the caps then pass the task's planned hours, its plan grows too, within the project budget.` : `Change ${r.employee_name}'s approved hours on ${dmy(r.work_date)} from ${hrs(r.original_hours)} to ${hrs(r.new_hours)}? The daily limit and cap are checked again and the change is recorded on the timesheet.`;
+    if (!(await confirmDialog({ title: kind === "cap" ? "Approve Cap Extension" : "Approve Adjustment", message: text, confirmLabel: "Approve" }))) return;
+    try { await (kind === "cap" ? decideCap : decideAdjustment)(r.name, "Approved"); notify({ tone: "success", title: "Approved." }); data.reload(); } catch (e) { notify({ title: "Couldn't approve", message: errMsg(e, "The server refused it.") }); }
+  }
+
+  const actions = (kind, r) => r.status === "Pending"
+    ? <div className="flex justify-end gap-1.5"><Button variant="ghost" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setRejecting({ kind, r })}>Reject</Button><Button className="!px-2.5 !py-1 !text-[12px]" onClick={() => approve(kind, r)}>Approve</Button></div>
+    : <span className="text-[11.5px] text-[var(--color-text-muted)]">{r.status}{r.decision_note ? `: ${r.decision_note}` : ""}</span>;
+
+  return (
+    <Panel title="Time Requests" hint="Cap extensions and changes to approved hours on your projects">
+      <div className="mb-4 flex gap-2">{[["Pending", `Waiting${pendingCount ? ` (${pendingCount})` : ""}`], ["Approved", "Approved"], ["Rejected", "Rejected"], ["all", "All"]].map(([v, l]) => <button key={v} type="button" onClick={() => setShow(v)} className={chipCls(show === v)}>{l}</button>)}</div>
+      <Async state={data}>
+        {() => (
+          <div className="space-y-5">
+            <div>
+              <h4 className="mb-2 text-[12.5px] font-semibold text-[var(--color-text)]">Cap Extension Requests</h4>
+              {caps.length === 0 ? <Empty text="None here." /> : <Grid rows={caps} columns={[
+                { key: "employee_name", label: "Employee", render: (r) => <span>{r.employee_name}<span className="block text-[11px] text-[var(--color-text-faint)]">{dmy(String(r.creation).slice(0, 10))}</span></span> },
+                { key: "project", label: "Project · Task", render: (r) => <span>{d.label[r.project] || r.project}<span className="block text-[11px] text-[var(--color-text-faint)]">{d.task[r.task] || r.task}</span></span> },
+                { key: "extra_hours", label: "Asked", render: (r) => <span><b className="font-medium">+{hrs(r.extra_hours)}</b><span className="block text-[11px] text-[var(--color-text-faint)]">cap {hrs(r.current_cap)} · {hrs(r.used_hours)} used</span></span> },
+                { key: "reason", label: "Reason", render: (r) => <span className="text-[12px]">{r.reason}</span> },
+                { key: "_a", label: "", render: (r) => actions("cap", r) },
+              ]} />}
+            </div>
+            <div>
+              <h4 className="mb-2 text-[12.5px] font-semibold text-[var(--color-text)]">Adjustments to Approved Hours</h4>
+              {adjustments.length === 0 ? <Empty text="None here." /> : <Grid rows={adjustments} columns={[
+                { key: "employee_name", label: "Employee", render: (r) => <span>{r.employee_name}<span className="block text-[11px] text-[var(--color-text-faint)]">{r.timesheet}</span></span> },
+                { key: "project", label: "Project", render: (r) => d.label[r.project] || r.project || "—" },
+                { key: "work_date", label: "Day", render: (r) => dmy(r.work_date) },
+                { key: "hours", label: "Hours", render: (r) => <span>{hrs(r.original_hours)} → <b className="font-medium">{hrs(r.new_hours)}</b></span> },
+                { key: "reason", label: "Reason", render: (r) => <span className="text-[12px]">{r.reason}</span> },
+                { key: "_a", label: "", render: (r) => actions("adjustment", r) },
+              ]} />}
+            </div>
+          </div>
+        )}
+      </Async>
+      {rejecting && <RejectModal kind={rejecting.kind} r={rejecting.r} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); notify({ tone: "success", title: "Rejected." }); data.reload(); }} />}
+    </Panel>
+  );
+}
+
+function RejectModal({ kind, r, onClose, onDone }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    try { await (kind === "cap" ? decideCap : decideAdjustment)(r.name, "Rejected", note.trim()); onDone(); } catch (x) { setErr(errMsg(x, "Couldn't reject the request.")); setBusy(false); }
+  }
+  return (
+    <Modal title={`Reject · ${r.employee_name}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-[12px] text-[var(--color-text-muted)]">{kind === "cap" ? `Their cap stays at ${hrs(r.current_cap)}; they'll see your reason and can adjust their hours.` : `The approved ${hrs(r.original_hours)} on ${dmy(r.work_date)} stay as they are.`}</p>
+        <Field label="Reason"><textarea rows={3} required className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Rejecting…" : "Reject"}</Button></div>
+      </form>
+    </Modal>
   );
 }
