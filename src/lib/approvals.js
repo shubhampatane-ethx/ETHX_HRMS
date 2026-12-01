@@ -313,10 +313,7 @@ export async function createExpenseClaim({ employee, lines, approver, files, rem
     ...(remark ? { remark } : {}),
     expenses: lines.map((l) => ({ ...l, amount: Number(l.amount), sanctioned_amount: Number(l.amount) })),
   });
-  let uploaded = 0;
-  for (const file of files) {
-    try { await frappe.uploadFile(file, { doctype: "Expense Claim", docname: doc.name, isPrivate: true }); uploaded += 1; } catch { /* counted below */ }
-  }
+  const uploaded = (await frappe.uploadFiles(files, { doctype: "Expense Claim", docname: doc.name, isPrivate: true })).ok.length;
   if (!uploaded) {
     try {
       await frappe.deleteDoc("Expense Claim", doc.name);
@@ -330,10 +327,7 @@ export async function createExpenseClaim({ employee, lines, approver, files, rem
 
 /** Attach more bills to an existing (draft) claim. */
 export async function addBills(claim, files) {
-  let failed = 0;
-  for (const file of files) {
-    try { await frappe.uploadFile(file, { doctype: "Expense Claim", docname: claim, isPrivate: true }); } catch { failed += 1; }
-  }
+  const failed = (await frappe.uploadFiles(files, { doctype: "Expense Claim", docname: claim, isPrivate: true })).failed.length;
   if (failed === files.length) throw new Error("The bill couldn't be uploaded. Please try again.");
   return failed;
 }

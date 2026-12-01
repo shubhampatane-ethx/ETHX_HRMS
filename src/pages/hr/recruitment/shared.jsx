@@ -544,7 +544,8 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
       const override = f.override.trim() || (missing.length ? `Offered without interview round(s): ${missing.join(", ")}` : "");
       const saved = await saveOffer(offer, { ...f, override, applicant: applicant.name, opening: opening?.name || applicant.job_title, amended_from: amendFrom?.name });
       const offerName = saved?.name || offer?.name;
-      for (const file of files) await frappe.uploadFile(file, { doctype: "Job Offer", docname: offerName, isPrivate: true });
+      const up = await frappe.uploadFiles(files, { doctype: "Job Offer", docname: offerName, isPrivate: true });
+      if (up.failed.length) throw up.failed[0].error;
       if (!["Offer", "Hired"].includes(stageOf(applicant))) { try { await moveStage(applicant, "Offer", { note: `Offer ${saved.name} drafted` }); } catch { /* keep the offer */ } }
       onSaved(saved);
     }, "Couldn't save the offer.");
