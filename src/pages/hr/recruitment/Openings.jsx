@@ -12,6 +12,7 @@ import { Button, DateField, LinkField } from "../../../components/ui/primitives"
 import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel } from "../../../components/employee/EmployeeShell";
 import { dmy, errMsg, getMyEmployee, isoDate, money, useAsync } from "../../../lib/employeePortal";
 import { getClientScope } from "../../../lib/clientScope";
+import { isStandardDesignation } from "../../../lib/designations";
 import { commsError, generateJdWithAi, getCommsSettings, templateJd } from "../../../lib/comms";
 import { useAuth } from "../../../context/AuthContext";
 import { listApplicants, listOffers, listOpenings, listRounds, roundsOf, stageOf, vacanciesOf } from "../../../lib/recruitment";
@@ -365,7 +366,7 @@ export function OpeningModal({ opening, onClose, onSaved }) {
           <div className="grid grid-cols-2 gap-3">
             <Field label="Designation">
               <input required className={inputCls} list="opening-designations" value={f.designation} onChange={set("designation")} placeholder="e.g. Oracle Fusion Finance Consultant" />
-              <datalist id="opening-designations">{(designations.data || []).map((d) => <option key={d} value={d} />)}</datalist>
+              <datalist id="opening-designations">{(designations.data || []).filter(isStandardDesignation).map((d) => <option key={d} value={d} />)}</datalist>
             </Field>
             {!external && <LinkField label="Department" linkDoctype="Department" value={f.department} onChange={(v) => setF({ ...f, department: v })} frappe={frappe} />}
             {!external && <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />}

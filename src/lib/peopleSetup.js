@@ -4,7 +4,9 @@
 //   - Employees set their own profile photo through a server method: they can't write their User or Employee record.
 //   - Employee records get PAN, Aadhaar and Employee Group fields; PAN / Aadhaar are checked and the group's member
 //     list follows the field.
+//   - Employee records get a Career Track (the progression chart's track), set by HR under Employees › Grades & Roles.
 //   - Punch records (Employee Checkin) can't be deleted, except by the Administrator.
+import { TRACKS } from "./gradeChart";
 
 const LOGIN_BRANDING_API = `
 company = frappe.db.get_single_value("Global Defaults", "default_company")
@@ -68,7 +70,10 @@ for f in ["first_name", "middle_name", "last_name"]:
 if doc.first_name:
     doc.employee_name = " ".join([x for x in [doc.first_name, doc.get("middle_name"), doc.get("last_name")] if x])
 if doc.department and (doc.is_new() or doc.has_value_changed("department")) and frappe.db.get_value("Department", doc.department, "is_group"):
-    frappe.throw(doc.department + " is a group of departments. Choose the actual department the employee works in.")
+    # The top department ("All Departments") is allowed for the company's leadership: people with no Reports To.
+    top = not frappe.db.get_value("Department", doc.department, "parent_department")
+    if not (top and not doc.reports_to):
+        frappe.throw(doc.department + " is a group of departments. Choose the actual department the employee works in." + (" It is only for the company's leadership (no Reports To)." if top else ""))
 contractor = doc.get("custom_is_contractor") and int(doc.get("custom_is_contractor") or 0)
 if doc.date_of_joining and not contractor and (doc.is_new() or doc.has_value_changed("date_of_joining")) and frappe.utils.getdate(doc.date_of_joining).weekday() >= 5:
     frappe.throw("The date of joining can't be a Saturday or Sunday. Choose a working day.")
@@ -160,6 +165,8 @@ export const EMPLOYEE_RECORD_FIELDS = [
   { dt: "Employee", fieldname: "custom_pan_number", label: "PAN Number", fieldtype: "Data", insert_after: "cell_number" },
   { dt: "Employee", fieldname: "custom_aadhaar_number", label: "Aadhaar Number", fieldtype: "Data", insert_after: "custom_pan_number" },
   { dt: "Employee", fieldname: "custom_employee_group", label: "Employee Group", fieldtype: "Link", options: "Employee Group", insert_after: "grade" },
+  // The career track on the progression chart (gradeChart.js); with the grade it gives the employee's title.
+  { dt: "Employee", fieldname: "custom_career_track", label: "Career Track", fieldtype: "Select", options: ["", ...TRACKS].join("\n"), insert_after: "custom_employee_group" },
 ];
 
 /** PAN and Aadhaar: permission level 1, so only roles granted that level (below) can read or change them. */

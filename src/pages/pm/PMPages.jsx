@@ -16,8 +16,14 @@ import { alertDialog, confirmDialog } from "../../components/ui/dialogs";
 import { ProjectBoard } from "./ProjectBoard";
 import { RowMenu } from "../../components/ui/RowMenu";
 import { isMonday, MONDAY_START, mondayFrom, setStage, stageOf, STAGE_PATH } from "../../lib/projectLifecycle";
+import { approvalOf, approveProject, BILLING_TYPES, canApproveProjects, deleteDraft, isLive, missingForSubmit, returnToDraft, saveProject, submitForApproval } from "../../lib/projectFlow";
+import { notify } from "../../components/ui/dialogs";
 
-const loadProjects = () => listTry("Project", { fields: ["name", "project_name", "status", "expected_start_date", "expected_end_date", "percent_complete", "company", "custom_project_manager", "owner", "custom_stage", "actual_time", "actual_start_date", "priority"], orderBy: "modified desc" }, ["name", "project_name", "status", "expected_end_date", "company"]);
+const PROJECT_FIELDS = ["name", "project_name", "status", "expected_start_date", "expected_end_date", "percent_complete", "company", "custom_project_manager", "owner", "custom_stage", "actual_time", "actual_start_date", "priority"];
+// Setup & approval fields (projectFlowSetup.js); asked for first, and left out on a site where setup hasn't run yet.
+const FLOW_FIELDS = ["customer", "custom_project_code", "custom_approval", "custom_billing_type", "custom_rate", "custom_rate_currency", "custom_budget_hours", "custom_approval_note", "custom_approved_by", "custom_approved_on"];
+const loadProjects = () => listTry("Project", { fields: [...PROJECT_FIELDS, ...FLOW_FIELDS], orderBy: "modified desc" }, PROJECT_FIELDS)
+  .catch(() => listTry("Project", { fields: PROJECT_FIELDS, orderBy: "modified desc" }, ["name", "project_name", "status", "expected_end_date", "company"]));
 const loadEmployees = () => listTry("Employee", { filters: [["status", "=", "Active"]], fields: ["name", "employee_name", "user_id", "department", "designation", "company", "date_of_joining", "custom_is_contractor"], orderBy: "employee_name asc" }, ["name", "employee_name", "user_id", "company", "date_of_joining"]);
 const projectLabel = (p) => (p.project_name && p.project_name !== p.name ? p.project_name : p.name);
 const ACTIVE = ["Open", "Working", "Pending Review", "Overdue"];
@@ -46,7 +52,7 @@ export function PMDashboard() {
   const week = new Date(Date.now() + 7 * 86400000);
   const weekIso = isoDate(week);
   const ending = active.filter((a) => a.eta <= weekIso).sort((a, b) => a.eta.localeCompare(b.eta));
-  const openProjects = (projects.data || []).filter((p) => !["Completed", "Cancelled"].includes(p.status));
+  const openProjects = (projects.data || []).filter((p) => isLive(p) && !["Completed", "Cancelled"].includes(p.status));
   const busy = new Set(active.filter((a) => a.start <= today && a.end >= today).flatMap((a) => a.assignees));
   const free = (employees.data || []).filter((e) => !busy.has(e.user_id) && !busy.has(e.name)).length;
 
@@ -84,6 +90,33 @@ export function PMProjects() {
   const { projects, employees, assignments, rows } = useTeam();
   const [open, setOpen] = useState(false);
   const ended = (p) => ["Completed", "Cancelled"].includes(p.status);
+  const [editing, setEditing] = useState(null);
+  const approver = canApproveProjects(user);
+
+  // Draft -> Pending Approval -> Active (projectFlow.js). Each action reloads the list and says what happened.
+  async function act(fn, done) {
+    try { await fn(); notify({ tone: "success", title: done }); projects.reload(); } catch (e) { notify({ title: "Couldn't update the project", message: errMsg(e, "The server refused it.") }); }
+  }
+  async function flow(p, action) {
+    const name = projectLabel(p);
+    if (action === "submit") {
+      const missing = missingForSubmit(p);
+      if (missing.length) return notify({ tone: "warning", title: "Complete the project first", message: `Missing: ${missing.join(", ")}. Use Edit to fill them in.` });
+      if (!(await confirmDialog({ title: "Submit for Approval", message: `Send ${name} for approval? It can't be edited while it waits.`, confirmLabel: "Submit" }))) return;
+      return act(() => submitForApproval(p.name), `${name} sent for approval.`);
+    }
+    if (action === "approve") {
+      if (!(await confirmDialog({ title: "Approve & Activate", message: `Activate ${name}? Tasks and team allocations can then be added.`, confirmLabel: "Approve & Activate" }))) return;
+      return act(() => approveProject(p.name), `${name} approved and active.`);
+    }
+    if (action === "return") return setReturning(p);
+    if (action === "delete") {
+      if (!(await confirmDialog({ title: "Delete Draft", message: `Delete the draft project ${name}? This can't be undone.`, confirmLabel: "Delete", danger: true }))) return;
+      return act(() => deleteDraft(p.name), `Draft ${name} deleted.`);
+    }
+    if (action === "edit") return setEditing(p);
+  }
+  const [returning, setReturning] = useState(null);
 
   async function end(p) {
     try {
@@ -105,8 +138,10 @@ export function PMProjects() {
   }
   const nameOf = (key) => (employees.data || []).find((e) => e.user_id === key || e.name === key)?.employee_name || key;
   const [stageFilter, setStageFilter] = useState("live");
-  const inFilter = (p) => stageFilter === "all" || (stageFilter === "live" ? !ended(p) : stageOf(p) === stageFilter);
-  const STAGE_CHIPS = [["live", "Live"], ...STAGE_PATH.slice(0, 4).map((s) => [s, s]), ["On Hold", "On Hold"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["all", "All"]];
+  // Drafts and projects waiting for approval have their own chips; the stage chips are for Active projects.
+  const fits = (p, id) => (id === "all" ? true : id === "Draft" || id === "Pending Approval" ? approvalOf(p) === id : !isLive(p) ? false : id === "live" ? !ended(p) : stageOf(p) === id);
+  const inFilter = (p) => fits(p, stageFilter);
+  const STAGE_CHIPS = [["live", "Live"], ["Draft", "Drafts"], ["Pending Approval", "Pending Approval"], ...STAGE_PATH.slice(0, 4).map((s) => [s, s]), ["On Hold", "On Hold"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["all", "All"]];
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
   const matches = (p) => !needle || [p.project_name, p.name, p.company, nameOf(managerOf(p))].some((v) => String(v || "").toLowerCase().includes(needle));
@@ -116,51 +151,122 @@ export function PMProjects() {
     <>
       <PageHeader icon={Briefcase} title="Projects" subtitle="Every project with its team, leads, dates, hours, tasks and delays. Open one for its full timeline" actions={<Button onClick={() => setOpen(true)}><Plus size={14} /> New Project</Button>} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">{STAGE_CHIPS.map(([id, l]) => <button key={id} type="button" onClick={() => setStageFilter(id)} className={chipCls(stageFilter === id)}>{l}{projects.data && <span className="ml-1.5 text-[var(--color-text-faint)]">{projects.data.filter((p) => id === "all" || (id === "live" ? !ended(p) : stageOf(p) === id)).length}</span>}</button>)}</div>
+        <div className="flex flex-wrap gap-1.5">{STAGE_CHIPS.map(([id, l]) => <button key={id} type="button" onClick={() => setStageFilter(id)} className={chipCls(stageFilter === id)}>{l}{projects.data && <span className="ml-1.5 text-[var(--color-text-faint)]">{projects.data.filter((p) => fits(p, id)).length}</span>}</button>)}</div>
         <div className="w-full sm:w-72"><input className={inputCls} placeholder="Search project, company, manager…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
       <Async state={projects}>
-        {(list) => (ready ? <ProjectBoard all={list} list={list.filter((p) => inFilter(p) && matches(p))} assignments={rows} employees={employees.data} nameOf={nameOf} isAdmin={isAdmin} onEnd={end} /> : <Panel><p className="text-[13px] text-[var(--color-text-muted)]">Loading team and hours…</p></Panel>)}
+        {(list) => (ready ? <ProjectBoard all={list} list={list.filter((p) => inFilter(p) && matches(p))} assignments={rows} employees={employees.data} nameOf={nameOf} isAdmin={isAdmin} onEnd={end} approver={approver} me={user.email} onFlow={flow} /> : <Panel><p className="text-[13px] text-[var(--color-text-muted)]">Loading team and hours…</p></Panel>)}
       </Async>
-      {open && <ProjectModal onClose={() => setOpen(false)} onSaved={() => { setOpen(false); projects.reload(); }} />}
+      {(open || editing) && <ProjectModal project={editing} employees={employees.data || []} onClose={() => { setOpen(false); setEditing(null); }} onSaved={(msg) => { setOpen(false); setEditing(null); notify({ tone: "success", title: msg }); projects.reload(); }} />}
+      {returning && <ReturnModal project={returning} onClose={() => setReturning(null)} onSaved={() => { setReturning(null); notify({ tone: "success", title: `${projectLabel(returning)} returned to draft.` }); projects.reload(); }} />}
     </>
   );
 }
 
-function ProjectModal({ onClose, onSaved }) {
+/** Create or edit a project: Save as Draft keeps it editable; Submit for Approval sends a complete one for review. */
+function ProjectModal({ project, employees, onClose, onSaved }) {
   const { user } = useAuth();
+  const p = project || {};
   // Projects start on a Monday: today if it is one, else the coming Monday.
-  const [f, setF] = useState({ name: "", company: "", start: mondayFrom(isoDate()), end: "" });
+  const [f, setF] = useState({
+    project_name: p.project_name || "", custom_project_code: p.custom_project_code || "", customer: p.customer || "", company: p.company || "",
+    custom_project_manager: p.custom_project_manager || user.email, expected_start_date: p.expected_start_date || mondayFrom(isoDate()), expected_end_date: p.expected_end_date || "",
+    custom_budget_hours: p.custom_budget_hours || "", custom_billing_type: p.custom_billing_type || "", custom_rate: p.custom_rate || "", custom_rate_currency: p.custom_rate_currency || "INR",
+  });
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const tm = f.custom_billing_type === "Time & Material";
+  const managers = employees.filter((e) => e.user_id);
+  const returned = p.custom_approval === "Draft" && p.custom_approval_note;
+
+  async function save(submit) {
+    if (f.expected_start_date && !isMonday(f.expected_start_date)) return setErr(`${MONDAY_START} The nearest is ${dmy(mondayFrom(f.expected_start_date))}.`);
+    if (f.expected_end_date && f.expected_start_date && f.expected_end_date < f.expected_start_date) return setErr("The planned end date can't be before the start date.");
+    if (!f.project_name.trim() || !f.company) return setErr("Give the project a name and company (enough for a draft).");
+    if (submit) {
+      const missing = missingForSubmit(f);
+      if (missing.length) return setErr(`To submit for approval, fill in: ${missing.join(", ")}. Or save it as a draft for now.`);
+    }
+    setBusy(submit ? "submit" : "draft");
+    setErr("");
+    try {
+      const doc = {
+        project_name: f.project_name.trim(), custom_project_code: f.custom_project_code.trim().toUpperCase() || null, customer: f.customer || null, company: f.company,
+        custom_project_manager: f.custom_project_manager || user.email, expected_start_date: f.expected_start_date || null, expected_end_date: f.expected_end_date || null,
+        custom_budget_hours: Number(f.custom_budget_hours) || 0, custom_billing_type: f.custom_billing_type || null,
+        custom_rate: tm ? Number(f.custom_rate) || 0 : 0, custom_rate_currency: tm ? f.custom_rate_currency || null : null,
+      };
+      const name = await saveProject(p.name, doc, { submit });
+      // A manager other than the creator gets access to this project (and only this one).
+      if (doc.custom_project_manager !== (p.custom_project_manager || "") && doc.custom_project_manager !== user.email) await setProjectManager(name, doc.custom_project_manager).catch(() => {});
+      onSaved(submit ? `${doc.project_name} submitted for approval.` : `${doc.project_name} saved as a draft.`);
+    } catch (x) {
+      setErr(errMsg(x, "Couldn't save the project."));
+      setBusy("");
+    }
+  }
+
+  return (
+    <Modal title={p.name ? `Edit ${projectLabel(p)}` : "New Project"} onClose={onClose} wide>
+      <form onSubmit={(e) => { e.preventDefault(); save(true); }} className="space-y-3">
+        {returned && <Notice tone="warning">Returned to draft: {p.custom_approval_note}</Notice>}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_180px]">
+          <Field label="Project Name"><input required className={inputCls} value={f.project_name} onChange={set("project_name")} /></Field>
+          <Field label="Project Code"><input className={inputCls} value={f.custom_project_code} onChange={set("custom_project_code")} placeholder="e.g. ACC-FIN-01" /></Field>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <LinkField label={`Client${f.custom_billing_type === "Non-Billable" ? " (Optional)" : ""}`} linkDoctype="Customer" titleField="customer_name" value={f.customer} onChange={(v) => setF({ ...f, customer: v })} frappe={frappe} />
+          <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />
+          <Field label="Project Manager">
+            <select className={inputCls} value={f.custom_project_manager} onChange={set("custom_project_manager")}>
+              {!managers.some((m) => m.user_id === f.custom_project_manager) && <option value={f.custom_project_manager}>{f.custom_project_manager === user.email ? "Me" : f.custom_project_manager}</option>}
+              {managers.map((m) => <option key={m.user_id} value={m.user_id}>{m.employee_name}{m.user_id === user.email ? " (Me)" : ""}</option>)}
+            </select>
+          </Field>
+          <Field label="Billing Type">
+            <select className={inputCls} value={f.custom_billing_type} onChange={set("custom_billing_type")}><option value="">Choose…</option>{BILLING_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+          </Field>
+        </div>
+        {tm && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Hourly Rate"><input type="number" min="0" step="0.01" className={inputCls} value={f.custom_rate} onChange={set("custom_rate")} /></Field>
+            <LinkField label="Currency" linkDoctype="Currency" value={f.custom_rate_currency} onChange={(v) => setF({ ...f, custom_rate_currency: v })} frappe={frappe} />
+          </div>
+        )}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div><DateField label="Planned Start (Monday)" value={f.expected_start_date} onChange={(v) => setF({ ...f, expected_start_date: v })} />{f.expected_start_date && !isMonday(f.expected_start_date) && <p className="mt-1 text-[11px] font-medium text-[var(--color-red-hover)]">Not a Monday</p>}</div>
+          <DateField label="Planned End" value={f.expected_end_date} onChange={(v) => setF({ ...f, expected_end_date: v })} />
+          <Field label="Budget Hours"><input type="number" min="0" step="0.5" className={inputCls} value={f.custom_budget_hours} onChange={set("custom_budget_hours")} /></Field>
+        </div>
+        <p className="text-[11px] text-[var(--color-text-faint)]">{f.custom_billing_type === "Non-Billable" ? "Non-billable: tracked by tasks and deliverables, without timesheets or billing. Budget hours are for planning." : f.custom_billing_type === "Fixed Price" ? "Fixed Price: weekly timesheets; billing follows the agreed milestones." : tm ? "Time & Material: weekly timesheets; billing is approved hours × the hourly rate." : "Save as Draft keeps the project editable. Submit for Approval needs every detail; an Admin, HR Manager or Project Manager then activates it."}</p>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="secondary" disabled={Boolean(busy)} onClick={() => save(false)}>{busy === "draft" ? "Saving…" : "Save as Draft"}</Button>
+          <Button type="submit" disabled={Boolean(busy)}>{busy === "submit" ? "Submitting…" : "Submit for Approval"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Return a project waiting for approval to draft, with the reason the PM sees. */
+function ReturnModal({ project, onClose, onSaved }) {
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function submit(e) {
     e.preventDefault();
-    if (f.start && !isMonday(f.start)) return setErr(`${MONDAY_START} The nearest is ${dmy(mondayFrom(f.start))}.`);
-    if (f.end && f.end < f.start) return setErr("The ETA can't be before the start date.");
     setBusy(true);
-    setErr("");
-    try {
-      const doc = { project_name: f.name.trim(), company: f.company, status: "Open", is_active: "Yes", expected_start_date: f.start || undefined, expected_end_date: f.end || undefined };
-      // The creating PM approves timesheet hours on this project (field added by ERPNext Setup).
-      try { await frappe.createDoc("Project", { ...doc, custom_project_manager: user.email }); }
-      catch (x) { if (/custom_project_manager|Unknown column|not permitted/i.test(String(x?.response?.data?.exception || ""))) await frappe.createDoc("Project", doc); else throw x; }
-      onSaved();
-    } catch (x) {
-      setErr(errMsg(x, "Couldn't create the project."));
-      setBusy(false);
-    }
+    try { await returnToDraft(project.name, reason.trim()); onSaved(); } catch (x) { setErr(errMsg(x, "Couldn't return the project.")); setBusy(false); }
   }
   return (
-    <Modal title="New Project" onClose={onClose}>
+    <Modal title={`Return to Draft · ${projectLabel(project)}`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        <Field label="Project Name"><input required className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />
-        <div className="grid grid-cols-2 gap-3">
-          <div><DateField label="Start (Monday)" value={f.start} onChange={(v) => setF({ ...f, start: v })} />{f.start && !isMonday(f.start) && <p className="mt-1 text-[11px] font-medium text-[var(--color-red-hover)]">Not a Monday</p>}</div>
-          <DateField label="ETA (End)" value={f.end} onChange={(v) => setF({ ...f, end: v })} />
-        </div>
+        <Field label="Reason"><textarea required rows={3} className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Budget hours look low for the scope - please recheck" /></Field>
         {err && <Notice>{err}</Notice>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create Project"}</Button></div>
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Returning…" : "Return to Draft"}</Button></div>
       </form>
     </Modal>
   );
@@ -382,7 +488,7 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
       <form onSubmit={submit} className="space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Project">
-            {edit ? <p className="py-2 text-[13px] text-[var(--color-text)]">{label}</p> : <select required className={inputCls} value={f.project} onChange={(e) => pickProject(e.target.value)}><option value="">Select…</option>{projects.filter((p) => !["Completed", "Cancelled"].includes(p.status)).map((p) => <option key={p.name} value={p.name}>{projectLabel(p)}</option>)}</select>}
+            {edit ? <p className="py-2 text-[13px] text-[var(--color-text)]">{label}</p> : <select required className={inputCls} value={f.project} onChange={(e) => pickProject(e.target.value)}><option value="">Select…</option>{projects.filter((p) => isLive(p) && !["Completed", "Cancelled"].includes(p.status)).map((p) => <option key={p.name} value={p.name}>{projectLabel(p)}</option>)}</select>}
           </Field>
           {/* Not a Field: that wraps its contents in a <label>, and clicking a result would refocus the search box. */}
           <div>

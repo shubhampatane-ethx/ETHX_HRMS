@@ -30,7 +30,10 @@ if full:
             frappe.throw("This looks like a duplicate of " + ids + " (same name and same date of birth, email or mobile). Open that record instead.")
         frappe.msgprint("Another active employee has the same name: " + ids + ". Make sure this is not a duplicate.", indicator="orange", alert=True)
 if doc.department and frappe.db.get_value("Department", doc.department, "is_group"):
-    frappe.throw(doc.department + " is a group, not a department. Pick the employee's actual department.")
+    # The top department ("All Departments") is allowed for the company's leadership: people with no Reports To.
+    top = not frappe.db.get_value("Department", doc.department, "parent_department")
+    if not (top and not doc.reports_to):
+        frappe.throw(doc.department + " is a group, not a department. Pick the employee's actual department." + (" It is only for the company's leadership (no Reports To)." if top else ""))
 `;
 
 export const QA_SCRIPTS = [

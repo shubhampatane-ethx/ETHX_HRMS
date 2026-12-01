@@ -226,7 +226,7 @@ function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover, onApply 
   // People with nobody above and nobody below aren't part of any line: they go in a strip below the chart.
   // The top of the company sits under the company even with no team: the chart's top people, and leadership titles.
   const tops = new Set(ETHX_STRUCTURE.filter((p) => !p.reportsTo).map((p) => candidatesFor(p.name, d.employees.filter(active))[0]?.name).filter(Boolean));
-  const isTop = (e) => tops.has(e.name) || /\b(director|head|president|founder|owner|ceo|cto|coo|chairman)\b/i.test(e.designation || "");
+  const isTop = (e) => tops.has(e.name) || /\b(director|head|founder|owner|ceo|cto|coo|chairman)\b/i.test(e.designation || "");
   const trees = roots.filter((e) => teamOf(e).length > 0 || (e.reports_to && d.byId[e.reports_to]) || isTop(e));
   const loose = roots.filter((e) => !trees.includes(e));
 

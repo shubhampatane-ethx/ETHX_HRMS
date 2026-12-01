@@ -1,64 +1,93 @@
-// ETHX Softcon grade-wise company hierarchy: grades with minimum experience and role maturity, and the role each
-// function has at that grade. Grade hierarchy only; direct reporting lines are not specified.
+// ETHX Softcon career progression: the grade ladder, experience and role-maturity bands, and the role title each of the
+// nine career tracks has at each grade. HR uses it to set and change employees' grades and titles (Employees › Grades
+// & Roles). Experience bands are references for HR review; each person's own experience is on their profile.
 
-/** Highest to lowest, including the sub-grades used for progression within a grade. */
-export const GRADE_PROGRESSION = ["D", "C3.2", "C3.1", "C3", "C2.2", "C2.1", "C2", "C1.2", "C1.1", "C1", "B2.2", "B2.1", "B2", "B1.2", "B1.1", "B1", "A3", "A2", "A1", "A0"];
+/** The nine career tracks, in the chart's order. */
+export const TRACKS = ["Technical", "Functional", "Project Management", "DBA", "HR", "Recruitment", "Admin", "System Network", "Marketing"];
 
-/** The main grade a sub-grade belongs to ("C3.2" -> "C3"). */
+/** Lowest to highest. Decimal grades (B1.1, B1.2…) are steps within a grade; the chart has no separate titles for them. */
+export const GRADE_SEQUENCE = ["A0", "A1", "A2", "A3", "B1", "B1.1", "B1.2", "B2", "B2.1", "B2.2", "C1", "C1.1", "C1.2", "C2", "C2.1", "C2.2", "C3", "C3.1", "C3.2", "D"];
+/** Highest to lowest. */
+export const GRADE_PROGRESSION = [...GRADE_SEQUENCE].reverse();
+
+/** The main grade a step belongs to ("C3.2" -> "C3"). */
 export const bandOf = (grade) => String(grade || "").trim().toUpperCase().replace(/\.\d+$/, "");
+/** The grade written the standard way ("b1.1 " -> "B1.1"), or "" when it isn't on the ladder. */
+export const normGrade = (grade) => GRADE_SEQUENCE.find((g) => g === String(grade || "").trim().toUpperCase()) || "";
 
-// A cell is null (no role at this grade), a role name, or a list of roles. { span, roles } spans columns.
-export const GRADE_SECTIONS = [
-  {
-    id: "hr-admin",
-    title: "HR & Admin",
-    columns: ["HR", "Recruitment", "Admin", "System Network", "Marketing"],
-    rows: [
-      { grade: "D", exp: "15–19 years", maturity: "3–4 years", cells: [null, null, "Director Level", null, null] },
-      { grade: "C3", exp: "13–17 years", maturity: "3–4 years", cells: ["HR Business Partner", null, null, null, null] },
-      { grade: "C2", exp: "11–15 years", maturity: "3–4 years", cells: ["Lead HR", null, null, null, "Marketing Strategist"] },
-      { grade: "C1", exp: "9–14 years", maturity: "3–4 years", cells: ["Senior HR Manager", "Senior Talent Acquisition Manager", "Senior Admin Manager", "Senior System Admin Manager", "Senior Marketing Manager"] },
-      { grade: "B2", exp: "7–11 years", maturity: "2–3 years", cells: ["HR Manager", "Talent Acquisition Manager", "Admin Manager", "System Admin Manager", "Marketing Manager"] },
-      { grade: "B1", exp: "5–8 years", maturity: "2–3 years", cells: ["Senior HR Executive", "Senior Talent Acquisition Executive", "Senior Admin Executive", "Senior System Administrator", "Senior Marketing Executive"] },
-      { grade: "A3", exp: "3–5 years", maturity: "2–3 years", cells: ["HR Executive", "TA Specialist", "Admin Executive", "System Administrator", "Marketing Executive"] },
-      { grade: "A2", exp: "2–3 years", maturity: "2–3 years", cells: ["Senior HR Associate", "Senior Talent Acquisition Executive", "Senior Admin Associate", "Network Engineer", "Senior Sales & Marketing Executive"] },
-      { grade: "A1", exp: "1–2 years", maturity: "1–2 years", cells: ["HR Associate", "TA Executive", "Admin Associate", "Hardware Engineer", "Sales & Marketing Executive"] },
-      { grade: "A0", exp: "0–1 years", maturity: "1–2 years", cells: ["HR Associate", "Junior Recruiter", "Admin Associate", "Systems Engineer", "Junior Sales & Marketing Executive"] },
-    ],
-  },
-  {
-    id: "tech-func",
-    title: "Technical & Functional",
-    columns: ["Technical", "Functional", "Project Management", "DBA"],
-    rows: [
-      { grade: "D", exp: "15–19 years", maturity: "3–4 years", cells: [null, { span: 2, roles: ["Director Level"] }, null] },
-      { grade: "C3", exp: "13–17 years", maturity: "3–4 years", cells: ["Senior Solution Architect", ["Industry Principal Consultant", "Senior Solution Architect"], ["Senior Delivery Manager", "Senior Practice Manager"], "Senior Solution Architect - IT Systems"] },
-      { grade: "C2", exp: "11–15 years", maturity: "3–4 years", cells: ["Technical Architect", ["Senior Principal Consultant", "Solution Architect"], ["Delivery Manager", "Practice Manager"], "Solution Architect - IT Systems"] },
-      { grade: "C1", exp: "9–14 years", maturity: "3–4 years", cells: [["Technical Lead", "Technical Architect"], "Principal Consultant", "Senior Project Manager", "Senior DBA Manager"] },
-      { grade: "B2", exp: "7–11 years", maturity: "2–3 years", cells: ["Senior Technical Consultant", "Senior Consultant", "Project Manager", ["DBA Manager", "Lead DBA"]] },
-      { grade: "B1", exp: "5–8 years", maturity: "2–3 years", cells: ["Technical Consultant", "Consultant", "Project Lead", "Senior Database Administrator"] },
-      { grade: "A3", exp: "3–5 years", maturity: "2–3 years", cells: ["Programme Analyst", "Associate Consultant", null, "Database Administrator"] },
-      { grade: "A2", exp: "2–3 years", maturity: "2–3 years", cells: ["Developer", "Senior Associate Business Analyst", null, "Junior Database Administrator"] },
-      { grade: "A1", exp: "1–2 years", maturity: "1–2 years", cells: ["Junior Engineer", "Associate Business Analyst", null, "Systems Engineer"] },
-    ],
-  },
+// One row per titled grade. A title "A / B" means either title is used at that grade; "" means no title on that track.
+const ROWS = [
+  ["A0", "0–1", "1–2", ["System Engineer", "", "", "", "HR Associate", "Junior Recruiter", "Admin Associate", "Systems Engineer", "Sales & Marketing Executive"]],
+  ["A1", "1–2", "1–2", ["Junior Engineer", "Associate Business Analyst", "", "Systems Engineer", "HR Associate", "Talent Acquisition Executive", "Admin Associate", "Hardware Engineer", "Sales & Marketing Executive"]],
+  ["A2", "2–3", "2–3", ["Developer", "Senior Associate Business Analyst", "", "Junior Database Administrator", "Senior HR Associate", "Senior Talent Acquisition Executive", "Senior Admin Associate", "Network Engineer", "Senior Sales & Marketing Executive"]],
+  ["A3", "3–5", "2–3", ["Programme Analyst", "Associate Consultant", "", "Database Administrator", "HR Executive", "Talent Acquisition Specialist", "Admin Executive", "System Administrator", "Marketing Executive"]],
+  ["B1", "5–8", "2–3", ["Technical Consultant", "Consultant", "Project Lead", "Senior Database Administrator", "Senior HR Executive", "Senior Talent Acquisition Executive", "Senior Admin Executive", "Senior System Administrator", "Senior Marketing Executive"]],
+  ["B2", "7–11", "2–3", ["Senior Technical Consultant", "Senior Consultant", "Project Manager", "DBA Manager / Lead DBA", "HR Manager", "Talent Acquisition Manager", "Admin Manager", "System Admin Manager", "Marketing Manager"]],
+  ["C1", "9–14", "3–4", ["Technical Lead / Technical Architect", "Principal Consultant", "Senior Project Manager", "Senior DBA Manager", "Senior HR Manager", "Senior Talent Acquisition Manager", "Senior Admin Manager", "Senior System Admin Manager", "Senior Marketing Manager"]],
+  ["C2", "11–15", "3–4", ["Technical Architect", "Senior Principal Consultant / Solution Architect", "Delivery Manager / Practice Manager", "Solution Architect – IT Systems", "Lead HR", "", "", "", "Marketing Strategist"]],
+  ["C3", "13–17", "3–4", ["Senior Solution Architect", "Industry Principal Consultant / Senior Solution Architect", "Senior Delivery Manager / Senior Practice Manager", "Senior Solution Architect – IT Systems", "HR Business Partner", "", "", "", ""]],
+  ["D", "15–19", "3–4", ["", "Director", "", "", "", "", "Director Level", "", ""]],
 ];
 
-/** The roles in a cell as a list. */
-export const rolesIn = (cell) => (!cell ? [] : typeof cell === "string" ? [cell] : Array.isArray(cell) ? cell : cell.roles || []);
+/** The chart: grade, next grade, experience and role maturity (years), and the titles on each track. */
+export const CAREER_MATRIX = ROWS.map(([grade, exp, maturity, titles]) => ({
+  grade,
+  next: nextGrade(grade),
+  exp,
+  maturity,
+  titles: Object.fromEntries(TRACKS.map((t, i) => [t, titles[i] ? titles[i].split(" / ").map((x) => x.trim()) : []])),
+}));
 
-/** Every distinct role on the chart (for setting up designations), with the grades it appears at. */
+/** The grade after this one on the ladder ("B1" -> "B1.1", "B1.2" -> "B2"); "" at the top. */
+export function nextGrade(grade) {
+  const i = GRADE_SEQUENCE.indexOf(normGrade(grade));
+  return i >= 0 && i < GRADE_SEQUENCE.length - 1 ? GRADE_SEQUENCE[i + 1] : "";
+}
+
+/** The chart row for a grade (a step uses its main grade's row). */
+export const rowOf = (grade) => CAREER_MATRIX.find((r) => r.grade === bandOf(grade)) || null;
+
+/** The chart's title(s) for a track at a grade. */
+export const titlesFor = (track, grade) => rowOf(grade)?.titles[track] || [];
+
+/**
+ * The next title milestone on a track above a grade: the first higher main grade that has a title on the track.
+ * B1, B1.1 and B1.2 are steps under one title, so from any of them the target is the B2 title.
+ */
+export function targetOf(track, grade) {
+  const from = GRADE_SEQUENCE.indexOf(normGrade(grade));
+  if (from < 0 || !track) return null;
+  for (const r of CAREER_MATRIX) {
+    if (GRADE_SEQUENCE.indexOf(r.grade) <= from || bandOf(grade) === r.grade) continue;
+    if (r.titles[track]?.length) return { grade: r.grade, titles: r.titles[track] };
+  }
+  return null;
+}
+
+/** The track(s) and grade(s) where a title appears on the chart. */
+export function placesOf(title) {
+  const k = normRole(title);
+  const out = [];
+  if (!k) return out;
+  for (const r of CAREER_MATRIX) for (const t of TRACKS) if (r.titles[t].some((x) => normRole(x) === k)) out.push({ track: t, grade: r.grade });
+  return out;
+}
+
+/** The likeliest track for an employee without one: the track their current title belongs to. */
+export function guessTrack(title, grade) {
+  const places = placesOf(title);
+  return (places.find((p) => p.grade === bandOf(grade)) || places[0])?.track || "";
+}
+
+/** Every distinct title on the chart, with the grades it appears at. */
 export function allRoles() {
   const map = new Map();
-  for (const sec of GRADE_SECTIONS) {
-    for (const row of sec.rows) {
-      for (const cell of row.cells) {
-        for (const role of rolesIn(cell)) {
-          if (role === "Director Level") continue;
-          const k = normRole(role);
-          if (!map.has(k)) map.set(k, { role, grades: [] });
-          if (!map.get(k).grades.includes(row.grade)) map.get(k).grades.push(row.grade);
-        }
+  for (const r of CAREER_MATRIX) {
+    for (const t of TRACKS) {
+      for (const role of r.titles[t]) {
+        const k = normRole(role);
+        if (!map.has(k)) map.set(k, { role, grades: [] });
+        if (!map.get(k).grades.includes(r.grade)) map.get(k).grades.push(r.grade);
       }
     }
   }
@@ -69,5 +98,5 @@ export function allRoles() {
 export function normRole(name) {
   return String(name || "").toLowerCase()
     .replace(/\bsr\b\.?/g, "senior").replace(/\bassoc\b\.?/g, "associate").replace(/\bmktg\b/g, "marketing")
-    .replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
+    .replace(/\bprogram\b/g, "programme").replace(/&/g, "and").replace(/[^a-z0-9]/g, "");
 }

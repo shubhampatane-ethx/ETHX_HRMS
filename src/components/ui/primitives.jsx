@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays } from "lucide-react";
+import { isStandardDesignation } from "../../lib/designations";
 
 export function Card({ children, className = "" }) {
   return (
@@ -110,7 +111,8 @@ const TITLE_FIELDS = {
  * and Frappe validates the link server-side on save.
  */
 /** `filters` narrows the choices, e.g. [["is_group", "=", 0]] so group departments can't be picked. */
-export function LinkField({ label, linkDoctype, value, onChange, required, frappe, titleField, onCreate, filters }) {
+/** `include` lists records offered even though `filters` leaves them out, e.g. ["All Departments"]. */
+export function LinkField({ label, linkDoctype, value, onChange, required, frappe, titleField, onCreate, filters, include }) {
   const title = titleField || TITLE_FIELDS[linkDoctype] || "name";
   const [options, setOptions] = useState([]);
   const [open, setOpen] = useState(false);
@@ -139,11 +141,18 @@ export function LinkField({ label, linkDoctype, value, onChange, required, frapp
     const fetchWith = (fields) => frappe.getList(linkDoctype, { fields, limit: 500, orderBy: "modified desc", ...(filters ? { filters } : {}) });
     fetchWith(Array.from(new Set(["name", title])))
       .catch(() => fetchWith(["name"])) // title field not available/permitted -> IDs only
+      // Designations: only ETHX's own titles are offered (not ERPNext's built-in defaults), plus the current value.
+      .then((rows) => (linkDoctype === "Designation" ? rows.filter((r) => r.name === value || isStandardDesignation(r.name)) : rows))
+      .then(async (rows) => {
+        if (!include?.length) return rows;
+        const extra = await frappe.getList(linkDoctype, { fields: ["name"], filters: [["name", "in", include]], limit: include.length }).catch(() => []);
+        return [...extra.filter((x) => !rows.some((r) => r.name === x.name)), ...rows];
+      })
       .then((rows) => { if (!cancelled) setOptions(rows.map((r) => ({ id: r.name, title: r[title] && r[title] !== r.name ? r[title] : "" }))); })
       .catch(() => { if (!cancelled) setOptions([]); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkDoctype, title, frappe, JSON.stringify(filters || [])]);
+  }, [linkDoctype, title, frappe, JSON.stringify(filters || []), JSON.stringify(include || [])]);
 
   const selected = options.find((o) => o.id === value);
   const shown = open ? query : selected ? selected.title || selected.id : value ?? "";

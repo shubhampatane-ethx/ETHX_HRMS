@@ -195,7 +195,7 @@ function Field({ field, value, onChange }) {
     return <div><Input label={field.label} type={field.type || "text"} required={field.required} value={value ?? ""} onChange={(event) => onChange(event.target.value)} /><span className="mt-1 block text-[11px] text-[var(--color-text-faint)]">{field.hint}</span></div>;
   }
   if (field.type === "link") {
-    return <LinkField label={field.label} linkDoctype={field.linkDoctype} value={value} onChange={onChange} required={field.required} frappe={frappe} onCreate={CREATABLE[field.linkDoctype]} filters={field.linkFilters} />;
+    return <LinkField label={field.label} linkDoctype={field.linkDoctype} value={value} onChange={onChange} required={field.required} frappe={frappe} onCreate={CREATABLE[field.linkDoctype]} filters={field.linkFilters} include={field.linkInclude} />;
   }
   if (field.type === "date") {
     return <DateField label={field.label} value={value} onChange={onChange} required={field.required} />;

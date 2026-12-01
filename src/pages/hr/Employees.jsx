@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Check, Copy, Edit3, HardHat, KeyRound, Plus, RefreshCw, Search, Trash2, UserCheck, Users, UserX, X } from "lucide-react";
+import { AlertTriangle, Check, Copy, Edit3, HardHat, KeyRound, Plus, RefreshCw, Search, Trash2, TrendingUp, UserCheck, Users, UserX, X } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { dmy, dmyHm, errMsg, getMyDocuments, isoDate, useAsync } from "../../lib/employeePortal";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
 import { HrRecordForm } from "../../components/hr/HrRecordForm";
 import { Button, Card, DateField, LinkField } from "../../components/ui/primitives";
-import { Field, Grid, inputCls, Modal, Notice } from "../../components/employee/EmployeeShell";
+import { Field, Grid, inputCls, Modal, Notice, Tabs } from "../../components/employee/EmployeeShell";
+import { TRACKS } from "../../lib/gradeChart";
+import CareerGrades, { CareerModal } from "./CareerGrades";
+import { standingOf } from "../../lib/careerProgress";
 import { createContractor } from "../../lib/contractors";
 import { listAssignments, parseAssignment } from "../../lib/assignments";
 import { assetLabel, assetsHeldBy } from "../../lib/assetTracking";
 import { alertDialog, confirmDialog, notify } from "../../components/ui/dialogs";
+
+const ALL_DEPARTMENTS = "All Departments";
 
 const FIELDS = [
   // ERPNext builds the full name (employee_name) from first / middle / last name; these three plus gender and date
@@ -26,10 +31,13 @@ const FIELDS = [
   // The office decides the employee's holiday list (set automatically by the Office Locations rule).
   { name: "branch", label: "Office Location", type: "link", linkDoctype: "Branch" },
   { name: "employee_number", label: "Employee Code", type: "text" },
-  { name: "department", label: "Department", type: "link", linkDoctype: "Department", required: true, linkFilters: [["is_group", "=", 0]] },
+  // "All Departments" (ERPNext's top department) is for the company's leadership - people with no Reports To.
+  { name: "department", label: "Department", type: "link", linkDoctype: "Department", required: true, linkFilters: [["is_group", "=", 0]], linkInclude: [ALL_DEPARTMENTS] },
   { name: "designation", label: "Designation", type: "link", linkDoctype: "Designation", required: true },
   { name: "employment_type", label: "Employment Type", type: "link", linkDoctype: "Employment Type" },
   { name: "grade", label: "Employee Grade", type: "link", linkDoctype: "Employee Grade" },
+  // With the grade, the career track gives the employee's title on the progression chart (Employees › Grades & Roles).
+  { name: "custom_career_track", label: "Career Track", type: "select", options: TRACKS },
   // The employee is added to this group's member list (server rule; see peopleSetup.js).
   { name: "custom_employee_group", label: "Employee Group", type: "link", linkDoctype: "Employee Group" },
   { name: "cell_number", label: "Mobile Number", type: "tel" },
@@ -106,8 +114,10 @@ async function validateEmployee(payload, { recordName, values = {} }) {
   for (const k of ["personal_email", "company_email"]) if (p[k] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p[k])) fail(`Enter a valid ${k === "personal_email" ? "personal" : "company"} email address.`);
   if (p.cell_number && !/^\+?[\d\s-]{10,15}$/.test(p.cell_number)) fail("Enter a valid mobile number (10 to 15 digits).");
   if (p.department) {
-    const d = await frappe.getList("Department", { filters: [["name", "=", p.department]], fields: ["is_group", "company"], limit: 1 }).catch(() => []);
-    if (Number(d[0]?.is_group)) fail(`${p.department} is a group of departments. Choose the department the employee actually works in.`);
+    const d = await frappe.getList("Department", { filters: [["name", "=", p.department]], fields: ["is_group", "company", "parent_department"], limit: 1 }).catch(() => []);
+    const top = Number(d[0]?.is_group) && !d[0]?.parent_department;
+    if (top && (p.reports_to || values.reports_to)) fail(`${p.department} is for the company's leadership (people with no Reports To). Choose the department this employee works in.`);
+    if (Number(d[0]?.is_group) && !top) fail(`${p.department} is a group of departments. Choose the department the employee actually works in.`);
     if (d[0]?.company && p.company && d[0].company !== p.company) fail(`${p.department} belongs to ${d[0].company}, not ${p.company}. Choose a department of ${p.company}, or change the company.`);
   }
   // The same person twice: same PAN, Aadhaar, personal email, or the same name and date of birth.
@@ -282,7 +292,7 @@ export default function Employees({ contractorsOnly = false }) {
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
   const companies = useAsync(myCompanies, []);
-  const groups = useAsync(() => frappe.getList("Department", { filters: [["is_group", "=", 1]], fields: ["name"], limit: 0 }).then((r) => new Set(r.map((d) => d.name))).catch(() => new Set()), []);
+  const groups = useAsync(() => frappe.getList("Department", { filters: [["is_group", "=", 1]], fields: ["name", "parent_department"], limit: 0 }).then((r) => new Set(r.filter((d) => d.parent_department).map((d) => d.name))).catch(() => new Set()), []);
   const groupSet = useMemo(() => groups.data || new Set(), [groups.data]);
   const dupes = useMemo(() => {
     const seen = {};
@@ -333,6 +343,7 @@ export default function Employees({ contractorsOnly = false }) {
   // ?open=EMP-0001 (from the app-wide search) opens that person's details once the list has loaded.
   const [params, setParams] = useSearchParams();
   const openId = params.get("open");
+  const view = !contractorsOnly && params.get("view") === "grades" ? "grades" : "list";
   useEffect(() => {
     if (!openId || !employees.length) return;
     const row = employees.find((e) => e.name === openId);
@@ -373,9 +384,12 @@ export default function Employees({ contractorsOnly = false }) {
         </div>
       </section>
 
+      {!contractorsOnly && <Tabs value={view} onChange={(v) => setParams((p) => { const next = new URLSearchParams(p); if (v === "list") next.delete("view"); else next.set("view", v); return next; })} tabs={[{ id: "list", label: "Employees" }, { id: "grades", label: "Grades & Roles" }]} />}
+      {view === "grades" && <CareerGrades />}
+
       {formOpen && companies.data && <HrRecordForm modal title={editing ? `Edit Employee · ${employees.find((r) => r.name === editing)?.employee_name || editing}` : "New Employee"} doctype="Employee" fields={withCompanies(editing ? FIELDS : NEW_FIELDS, companies.data)} recordName={editing} defaults={companies.data.length === 1 ? { company: companies.data[0] } : undefined} validate={validateEmployee} preview={!editing} afterSave={editing ? undefined : createLoginAfterSave} onCancel={closeForm} onSaved={(saved, extra) => { closeForm(); load(); reportLogin(saved, extra); }} />}
 
-      <Card className="overflow-hidden p-5">
+      {view === "list" && <Card className="overflow-hidden p-5">
         {/* search, filters, sort (BUG-005) */}
         <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(220px,2fr)_repeat(5,minmax(0,1fr))]">
           <div className="relative"><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" /><input aria-label="Search employees" className={`${inputCls} pl-8`} placeholder="Search name, code, email, role…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
@@ -429,9 +443,9 @@ export default function Employees({ contractorsOnly = false }) {
             </div>
           </div>
         )}
-      </Card>
+      </Card>}
 
-      {detail && <EmployeeDetail employee={detail} onClose={() => setDetail(null)} onEdit={() => { setEditing(detail.name); setFormOpen(true); setDetail(null); }} onLogin={() => { setLoginFor(detail); setDetail(null); }} />}
+      {detail && <EmployeeDetail employee={detail} onChanged={load} onClose={() => setDetail(null)} onEdit={() => { setEditing(detail.name); setFormOpen(true); setDetail(null); }} onLogin={() => { setLoginFor(detail); setDetail(null); }} />}
       {loginFor && <LoginModal employee={loginFor} onClose={() => setLoginFor(null)} onDone={load} />}
       {leaver?.kind === "rejoin" && <RejoinModal employee={leaver.row} onClose={() => setLeaver(null)} onDone={(text, ok) => { setLeaver(null); load(); alertDialog({ tone: ok ? "info" : "error", title: ok ? "Employee Rejoined" : "Rejoined, With Problems", message: text }); }} />}
       {leaver?.kind === "remove" && <RemoveModal employee={leaver.row} onClose={() => setLeaver(null)} onDone={(text) => { setLeaver(null); load(); alertDialog({ tone: "info", title: "Employee Removed", message: text }); }} />}
@@ -707,15 +721,47 @@ function show(v) {
 }
 const filled = (v) => v !== null && v !== undefined && v !== "" && v !== 0 && v !== "0" && typeof v !== "object";
 
-function EmployeeDetail({ employee, onClose, onEdit, onLogin }) {
+/** Grade, track, time in grade and next step; Promote appears once the employee is due (crossed the stage). */
+function CareerSection({ c, onPromote }) {
+  const yrs = (n) => (n == null ? "—" : n < 1 ? `${Math.round(n * 12)} month${Math.round(n * 12) === 1 ? "" : "s"}` : `${n.toFixed(1)} years`);
+  const rows = [
+    ["Grade", c.grade || "Not set"],
+    ["Career Track", c.track || (c.suggestedTrack ? `${c.suggestedTrack} (suggested)` : "Not set")],
+    ["Time in Grade", c.grade ? `${yrs(c.inGrade)}${c.lastPromotion ? ` (since promotion on ${dmy(c.lastPromotion)})` : " (since joining)"}` : "—"],
+    ["Next Grade · Target", c.next ? `${c.next}${c.target ? ` · ${c.target.titles.join(" / ")}` : ""}` : c.onLadder ? "Highest grade" : "—"],
+  ];
+  return (
+    <section>
+      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">Career</h3>
+      <dl className="grid grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2">
+        {rows.map(([k, v]) => <div key={k}><dt className="text-[11px] text-[var(--color-text-faint)]">{k}</dt><dd className="text-[13px] text-[var(--color-text)]">{v}</dd></div>)}
+      </dl>
+      {c.due ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--color-green)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-green)_8%,transparent)] px-3 py-2.5">
+          <p className="text-[12.5px] text-[var(--color-text)]"><b className="font-semibold text-[var(--color-green)]">Due for promotion.</b> {yrs(c.inGrade)} in {c.grade}; the minimum for this grade is {c.minYears} year{c.minYears === 1 ? "" : "s"}.</p>
+          <Button onClick={onPromote}><TrendingUp size={14} /> Promote to {c.next}</Button>
+        </div>
+      ) : c.next && c.dueFrom ? (
+        <p className="mt-2 text-[12px] text-[var(--color-text-muted)]">Due for promotion from {dmy(c.dueFrom)} ({c.minYears} year{c.minYears === 1 ? "" : "s"} in {c.grade}).</p>
+      ) : !c.onLadder ? (
+        <p className="mt-2 text-[12px] text-[var(--color-text-muted)]">Set a grade under Employees › Grades &amp; Roles to track promotions.</p>
+      ) : null}
+    </section>
+  );
+}
+
+function EmployeeDetail({ employee, onClose, onEdit, onLogin, onChanged }) {
+  const [promoting, setPromoting] = useState(false);
   const q = useAsync(async () => {
     const doc = await frappe.getDoc("Employee", employee.name);
+    const career = await standingOf(doc).catch(() => null);
     let login = null;
     if (doc.user_id) { try { login = await frappe.getDoc("User", doc.user_id); } catch { /* HR may not be allowed to read users */ } }
     const groups = await frappe.getList("Employee Group Table", { parent: "Employee Group", filters: [["employee", "=", doc.name]], fields: ["parent"], limit: 0 }).then((rows) => rows.map((r) => r.parent)).catch(() => null);
     const assets = await assetsHeldBy(doc.name).catch(() => null);
-    return { doc, login, groups, assets };
+    return { doc, login, groups, assets, career };
   }, [employee.name]);
+  const career = q.data?.career;
   const doc = q.data?.doc;
   const login = q.data?.login;
 
@@ -745,6 +791,7 @@ function EmployeeDetail({ employee, onClose, onEdit, onLogin }) {
 
         {doc && (
           <div className="space-y-5">
+            {career && doc.status === "Active" && !Number(doc.custom_is_contractor) && <CareerSection c={career} onPromote={() => setPromoting(true)} />}
             {[["Contact & ID", keyRows], ...groups, ...(other.length ? [["Other details", other]] : [])].filter(([, rows]) => rows.length).map(([title, rows]) => (
               <section key={title}>
                 <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{title}</h3>
@@ -804,6 +851,7 @@ function EmployeeDetail({ employee, onClose, onEdit, onLogin }) {
         )}
 
         <EmployeeFiles employee={employee} />
+        {promoting && career && <CareerModal mode="promote" emp={career} onClose={() => setPromoting(false)} onSaved={(msg) => { setPromoting(false); notify({ tone: "success", title: msg }); q.reload(); onChanged?.(); }} />}
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="secondary" onClick={onLogin}><KeyRound size={14} /> {employee.user_id ? "Reset Password" : "Create Login"}</Button>
           <Button onClick={onEdit}><Edit3 size={14} /> Edit Employee</Button>

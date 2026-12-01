@@ -4,6 +4,7 @@ import { useAuth } from "../../context/AuthContext";
 import { HR_SETUP_SECTIONS, slugify } from "../../lib/hrSetupConfig";
 import { Card } from "../../components/ui/primitives";
 import BrandStudio from "./BrandStudio";
+import ProjectRules from "./ProjectRules";
 import { isPageBlocked } from "../../permissions/pageAccess";
 
 const PLATFORM = [
@@ -49,6 +50,8 @@ export default function Settings() {
         <h3 className="mb-3 text-[13px] font-semibold text-[var(--color-text)]">Platform</h3>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{PLATFORM.filter((t) => !isPageBlocked(user, t.to)).map((t) => <Tile key={t.to} {...t} />)}</div>
       </section>
+
+      <ProjectRules />
 
       <BrandStudio />
 
