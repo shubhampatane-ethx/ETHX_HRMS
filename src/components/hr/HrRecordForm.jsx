@@ -3,7 +3,7 @@ import { Eye, EyeOff, Loader2, X } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { dmy, errMsg } from "../../lib/employeePortal";
 import { Button, Card, DateField, Input, LinkField } from "../ui/primitives";
-import { Notice } from "../employee/EmployeeShell";
+import { Modal, Notice } from "../employee/EmployeeShell";
 
 /**
  * submittable: the doctype is submittable (e.g. Attendance) - new records are submitted after saving, and editing a
@@ -15,9 +15,11 @@ import { Notice } from "../employee/EmployeeShell";
  * Optional extras:
  *  - a field with `virtual: true` isn't saved on the record (e.g. a login to create alongside it);
  *  - afterSave(saved, values): runs once the record is saved; whatever it returns is passed to onSaved as the second argument;
- *  - preview: a Details / Preview switch, Preview showing the record as it will be saved.
+ *  - preview: a Details / Preview switch, Preview showing the record as it will be saved;
+ *  - modal: show the form in a pop-up instead of on the page;
+ *  - title: the heading (defaults to "New <doctype>" / "Edit <doctype>").
  */
-export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, submittable = false, validate, defaults, afterSave, preview = false }) {
+export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, submittable = false, validate, defaults, afterSave, preview = false, modal = false, title }) {
   const [view, setView] = useState("details");
   const [values, setValues] = useState({});
   const [state, setState] = useState(recordName ? "loading" : "ready");
@@ -89,23 +91,8 @@ export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, s
     }
   }
 
-  return (
-    <Card className="border-[var(--color-border-strong)] p-5">
-      <div className="mb-5 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--color-red-hover)]">
-            HRMS record
-          </p>
-          <h2 className="mt-1 text-[16px] font-semibold text-[var(--color-text)]">
-            {recordName ? `Edit ${doctype}` : `New ${doctype}`}
-          </h2>
-        </div>
-        <button type="button" onClick={onCancel} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]" aria-label="Close form">
-          <X size={17} />
-        </button>
-      </div>
-
-      {state === "loading" ? (
+  const heading = title || (recordName ? `Edit ${doctype}` : `New ${doctype}`);
+  const body = state === "loading" ? (
         <div className="flex h-28 items-center justify-center text-[13px] text-[var(--color-text-muted)]">Loading record...</div>
       ) : state === "error" ? (
         <p className="text-[13px] text-[var(--color-red-hover)]">{error}</p>
@@ -126,15 +113,33 @@ export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, s
           </div>
           {preview && view === "preview" && <Preview fields={fields} values={values} />}
           {error && <Notice>{error}</Notice>}
-          <div className="flex gap-2">
+          <div className={`flex gap-2 ${modal ? "justify-end border-t border-[var(--color-border)] pt-4" : ""}`}>
+            {modal && <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>}
             <Button type="submit" disabled={state === "saving"}>
               {state === "saving" && <Loader2 size={14} className="animate-spin" />}
               {recordName ? "Save Changes" : "Create Record"}
             </Button>
-            <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+            {!modal && <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>}
           </div>
         </form>
-      )}
+      );
+
+  if (modal) return <Modal title={heading} onClose={onCancel} wide="xl">{body}</Modal>;
+
+  return (
+    <Card className="border-[var(--color-border-strong)] p-5">
+      <div className="mb-5 flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--color-red-hover)]">
+            HRMS record
+          </p>
+          <h2 className="mt-1 text-[16px] font-semibold text-[var(--color-text)]">{heading}</h2>
+        </div>
+        <button type="button" onClick={onCancel} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]" aria-label="Close form">
+          <X size={17} />
+        </button>
+      </div>
+      {body}
     </Card>
   );
 }

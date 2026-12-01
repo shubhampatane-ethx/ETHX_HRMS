@@ -153,7 +153,8 @@ function Rounds() {
   );
 }
 
-function RoundModal({ round, onClose, onSaved }) {
+/** Create or edit an interview round. Also used inside the job opening form. onSaved gets the round's name. */
+export function RoundModal({ round, onClose, onSaved }) {
   const users = useAsync(listUsers, []);
   const [f, setF] = useState({ round_name: round?.round_name || "", designation: round?.designation || "", interview_type: round?.interview_type || "", skills: (round?.skills || []).join(", "), interviewers: round?.interviewers || [], expected: toStars(round?.expected_average_rating) || 3 });
   const [busy, setBusy] = useState(false);
@@ -167,7 +168,7 @@ function RoundModal({ round, onClose, onSaved }) {
     setErr("");
     try {
       await saveRound(round, { ...f, skills });
-      onSaved();
+      onSaved(round?.round_name || f.round_name.trim());
     } catch (x) {
       setErr(errMsg(x, "Couldn't save the round."));
       setBusy(false);

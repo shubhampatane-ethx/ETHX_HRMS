@@ -1,4 +1,5 @@
-// Recruitment setup (Administrator) and candidate data retention (HR).
+// Recruitment setup and candidate data retention (Administrator). Retention runs automatically every night (a rule
+// installed by the Administrator's setup); this page shows who is due and can run it now.
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2, Settings2, ShieldOff } from "lucide-react";
@@ -16,8 +17,8 @@ export default function RecruitmentSetup() {
   const isAdmin = user?.email === "Administrator";
   return (
     <div className="space-y-5">
-      <PageHeader icon={Settings2} title="Recruitment Setup" subtitle="One-time setup, and how long rejected candidates' data is kept before it is anonymised" />
-      {isAdmin ? <><Notice tone="info">Setup runs automatically when you sign in; re-run it from <Link to="/admin/roles" className="underline">Admin › Roles &amp; Permissions</Link>.</Notice><SetupIssues /></> : <Notice tone="info">The one-time setup is done by the Administrator. Data retention is below.</Notice>}
+      <PageHeader icon={Settings2} title="Recruitment Setup" subtitle="One-time setup, and the rule for how long rejected candidates' data is kept" />
+      {isAdmin ? <><Notice tone="info">Setup runs automatically when you sign in; re-run it from <Link to="/admin/roles" className="underline">Admin › Roles &amp; Permissions</Link>.</Notice><SetupIssues /></> : <Notice tone="info">The setup and the retention rule are managed by the Administrator.</Notice>}
       <Retention />
     </div>
   );
@@ -42,7 +43,7 @@ function Retention() {
     due.reload();
   }
   return (
-    <Panel title="Data Retention" hint={`Rejected, withdrawn and on-hold candidates are kept for ${RETENTION_MONTHS} months from when they left the process, then anonymised. Candidates who never gave consent should be anonymised sooner.`} action={<Button variant="secondary" onClick={runAll} disabled={busy || !(due.data || []).length}>{busy ? <Loader2 size={14} className="animate-spin" /> : <ShieldOff size={14} />} Anonymise all due</Button>}>
+    <Panel title="Data Retention" hint={`Rule: rejected, withdrawn and on-hold candidates are kept for ${RETENTION_MONTHS} months from when they left the process, then anonymised automatically every night. Anyone listed here is anonymised at the next nightly run.`} action={<Button variant="secondary" onClick={runAll} disabled={busy || !(due.data || []).length}>{busy ? <Loader2 size={14} className="animate-spin" /> : <ShieldOff size={14} />} Anonymise Now</Button>}>
       {msg && <div className="mb-3"><Notice tone={msg.ok ? "info" : "error"}>{msg.text}</Notice></div>}
       <Async state={due}>
         {(list) => <Grid rows={list} empty="No candidates are due for anonymisation." columns={[

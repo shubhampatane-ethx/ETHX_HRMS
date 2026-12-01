@@ -66,7 +66,6 @@ export function hrSections({ myProjects = false } = {}) {
       { to: "/hr/recruitment/interviews", label: "Interviews", icon: CalendarClock },
       { to: "/hr/recruitment/offers", label: "Offers", icon: FileSignature },
       { to: "/hr/onboarding", label: "Onboarding", icon: UserPlus },
-      { to: "/hr/recruitment/setup", label: "Setup & Candidate Data", icon: Settings2 },
     ]),
     moduleSection("projects", [
       myProjects && MY_PROJECTS,

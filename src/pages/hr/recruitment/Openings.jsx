@@ -4,18 +4,21 @@
 // Job posting (careers page, job portals, agencies: share links, ready-to-paste post text, where it's been posted)
 // and AI-written descriptions.
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { ArrowDown, ArrowUp, Briefcase, Copy, ExternalLink, Globe, KanbanSquare, Megaphone, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { frappe } from "../../../lib/api/frappeClient";
 import { Button, DateField, LinkField } from "../../../components/ui/primitives";
 import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel } from "../../../components/employee/EmployeeShell";
-import { dmy, errMsg, isoDate, money, useAsync } from "../../../lib/employeePortal";
+import { dmy, errMsg, getMyEmployee, isoDate, money, useAsync } from "../../../lib/employeePortal";
+import { getClientScope } from "../../../lib/clientScope";
 import { commsError, generateJdWithAi, getCommsSettings, templateJd } from "../../../lib/comms";
 import { useAuth } from "../../../context/AuthContext";
 import { listApplicants, listOffers, listOpenings, listRounds, roundsOf, stageOf, vacanciesOf } from "../../../lib/recruitment";
 import { enc, HiringTypeBadge, SetupHint } from "./shared";
 import { HIRING_TYPES } from "../../../lib/recruitmentFlow";
 import { alertDialog, confirmDialog } from "../../../components/ui/dialogs";
+import { RoundModal } from "./Interviews";
 
 export function useOpeningStats(openings) {
   return useAsync(async () => {
@@ -222,6 +225,17 @@ function PostJobModal({ opening, onClose, onChanged }) {
 /** Ordered list of interview rounds for an opening: add, remove, reorder. */
 export function RoundsPicker({ value, onChange, designation }) {
   const rounds = useAsync(listRounds, []);
+  // New and edited rounds open on top of the opening form, so nothing typed there is lost.
+  const [roundModal, setRoundModal] = useState(null);
+  async function roundSaved(roundName) {
+    const editing = roundModal?.round;
+    setRoundModal(null);
+    const list = await listRounds().catch(() => null);
+    rounds.reload();
+    if (editing || !list) return;
+    const made = list.find((r) => r.round_name === roundName || r.name === roundName);
+    if (made && !value.includes(made.name)) onChange([...value, made.name]);
+  }
   const options = useMemo(() => (rounds.data || []).filter((r) => !value.includes(r.name) && (!r.designation || !designation || r.designation === designation)), [rounds.data, value, designation]);
   const move = (i, d) => { const v = [...value]; [v[i], v[i + d]] = [v[i + d], v[i]]; onChange(v); };
   return (
@@ -232,6 +246,7 @@ export function RoundsPicker({ value, onChange, designation }) {
           <li key={r} className="flex items-center gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-1.5 text-[12.5px] text-[var(--color-text)]">
             <span className="w-5 text-[11px] text-[var(--color-text-faint)]">{i + 1}.</span>
             <span className="flex-1">{r}{(() => { const d = (rounds.data || []).find((x) => x.name === r); return d?.skills?.length ? <span className="ml-2 text-[11px] text-[var(--color-text-faint)]">{d.skills.join(", ")}</span> : null; })()}</span>
+            {(() => { const d = (rounds.data || []).find((x) => x.name === r); return d ? <button type="button" title="Edit round" onClick={() => setRoundModal({ round: d })} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Pencil size={13} /></button> : null; })()}
             <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="text-[var(--color-text-muted)] disabled:opacity-30"><ArrowUp size={13} /></button>
             <button type="button" disabled={i === value.length - 1} onClick={() => move(i, 1)} className="text-[var(--color-text-muted)] disabled:opacity-30"><ArrowDown size={13} /></button>
             <button type="button" onClick={() => onChange(value.filter((x) => x !== r))} className="text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><X size={13} /></button>
@@ -243,14 +258,20 @@ export function RoundsPicker({ value, onChange, designation }) {
           <option value="">+ Add a round…</option>
           {options.map((r) => <option key={r.name} value={r.name}>{r.round_name}{r.designation ? ` (${r.designation})` : ""}</option>)}
         </select>
-        <Link to="/hr/recruitment/interviews?tab=rounds" className="text-[11px] text-[var(--color-red-hover)] hover:underline" target="_blank">Manage Rounds</Link>
+        <button type="button" onClick={() => setRoundModal({})} className="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--color-red-hover)] hover:underline"><Plus size={13} /> New Round</button>
       </div>
+      {roundModal && createPortal(<div onSubmit={(e) => e.stopPropagation()}><RoundModal round={roundModal.round} onClose={() => setRoundModal(null)} onSaved={roundSaved} /></div>, document.body)}
     </div>
   );
 }
 
 export function OpeningModal({ opening, onClose, onSaved }) {
   const o = opening || {};
+  const { user } = useAuth();
+  // Designations are typed (there are many); existing ones are suggested and a new one is added on save.
+  const designations = useAsync(() => frappe.getList("Designation", { fields: ["name"], limit: 0 }).then((r) => r.map((d) => d.name)).catch(() => []), []);
+  // External (client) openings don't ask for a company or department; the opening is kept under the HR user's company.
+  const homeCompany = useAsync(async () => getClientScope() || (await getMyEmployee(user.email).catch(() => null))?.company || (await frappe.getList("Company", { fields: ["name"], limit: 1 }).catch(() => []))[0]?.name || "", [user.email]);
   const [f, setF] = useState({
     job_title: o.job_title || "", designation: o.designation || "", department: o.department || "", company: o.company || "", location: o.location || "", employment_type: o.employment_type || "",
     vacancies: o.vacancies || o.planned_vacancies || 1, closes_on: o.closes_on || "", currency: o.currency || "INR", lower_range: o.lower_range || "", upper_range: o.upper_range || "", salary_per: o.salary_per || "Year",
@@ -290,14 +311,33 @@ export function OpeningModal({ opening, onClose, onSaved }) {
     setWriting(false);
   }
 
+  const external = f.custom_hiring_type.startsWith("External");
+
+  /** The typed designation as an existing one (ignoring case and spaces), or added as a new designation. */
+  async function designationFor(typed) {
+    const t = typed.trim().replace(/\s+/g, " ");
+    const found = (designations.data || []).find((d) => d.toLowerCase() === t.toLowerCase());
+    if (found) return found;
+    try {
+      await frappe.createDoc("Designation", { designation_name: t });
+    } catch (x) {
+      throw new Error(`Couldn't add the new designation "${t}": ${errMsg(x, "permission denied")}`);
+    }
+    return t;
+  }
+
   async function submit(e) {
     e.preventDefault();
     if (f.lower_range && f.upper_range && Number(f.upper_range) < Number(f.lower_range)) return setErr("The upper salary can't be below the lower one.");
+    const company = external ? f.company || homeCompany.data : f.company;
+    if (!f.designation.trim()) return setErr("Type the designation.");
+    if (!company) return setErr(external ? "Couldn't work out which company to keep this opening under. Link your login to your employee record, or switch the hiring type to Internal and pick the company." : "Choose the company.");
     setBusy(true);
     setErr("");
     try {
+      const designation = await designationFor(f.designation);
       const doc = {
-        job_title: f.job_title.trim(), designation: f.designation, department: f.department || null, company: f.company, location: f.location || null, employment_type: f.employment_type || null,
+        job_title: f.job_title.trim(), designation, department: external ? null : f.department || null, company, location: f.location || null, employment_type: f.employment_type || null,
         vacancies: Number(f.vacancies) || 0, closes_on: f.closes_on || null, currency: f.currency || null, lower_range: Number(f.lower_range) || 0, upper_range: Number(f.upper_range) || 0, salary_per: f.salary_per,
         publish_salary_range: f.publish_salary_range ? 1 : 0, publish: f.publish ? 1 : 0, custom_skills: f.custom_skills || null, custom_experience: f.custom_experience || null,
         custom_interview_rounds: JSON.stringify(f.rounds), custom_hiring_type: f.custom_hiring_type, custom_client: f.custom_hiring_type.startsWith("External") ? f.custom_client.trim() || null : null, custom_recruiter: f.custom_recruiter || null, description: desc ? desc.split("\n").map((l) => `<p>${l.replace(/</g, "&lt;")}</p>`).join("") : undefined,
@@ -307,7 +347,7 @@ export function OpeningModal({ opening, onClose, onSaved }) {
       else await frappe.createDoc("Job Opening", doc);
       onSaved();
     } catch (x) {
-      setErr(errMsg(x, "Couldn't save the opening."));
+      setErr(x instanceof Error && !x.response ? x.message : errMsg(x, "Couldn't save the opening."));
       setBusy(false);
     }
   }
@@ -323,9 +363,12 @@ export function OpeningModal({ opening, onClose, onSaved }) {
           <Field label="Job Title"><input required className={inputCls} value={f.job_title} onChange={set("job_title")} /></Field>
           <LinkField label="Recruiter" linkDoctype="User" titleField="full_name" value={f.custom_recruiter} onChange={(v) => setF({ ...f, custom_recruiter: v })} frappe={frappe} />
           <div className="grid grid-cols-2 gap-3">
-            <LinkField label="Designation" linkDoctype="Designation" value={f.designation} onChange={(v) => setF({ ...f, designation: v })} required frappe={frappe} />
-            <LinkField label="Department" linkDoctype="Department" value={f.department} onChange={(v) => setF({ ...f, department: v })} frappe={frappe} />
-            <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />
+            <Field label="Designation">
+              <input required className={inputCls} list="opening-designations" value={f.designation} onChange={set("designation")} placeholder="e.g. Oracle Fusion Finance Consultant" />
+              <datalist id="opening-designations">{(designations.data || []).map((d) => <option key={d} value={d} />)}</datalist>
+            </Field>
+            {!external && <LinkField label="Department" linkDoctype="Department" value={f.department} onChange={(v) => setF({ ...f, department: v })} frappe={frappe} />}
+            {!external && <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />}
             <LinkField label="Location (Branch)" linkDoctype="Branch" value={f.location} onChange={(v) => setF({ ...f, location: v })} frappe={frappe} />
             <LinkField label="Employment Type" linkDoctype="Employment Type" value={f.employment_type} onChange={(v) => setF({ ...f, employment_type: v })} frappe={frappe} />
             <Field label="Vacancies"><input type="number" min="1" className={inputCls} value={f.vacancies} onChange={set("vacancies")} /></Field>
