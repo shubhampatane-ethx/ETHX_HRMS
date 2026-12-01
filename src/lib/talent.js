@@ -95,7 +95,30 @@ export const splitList = (s) => String(s || "").split(/[,;\n|]/).map((x) => x.tr
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const TITLE_WORDS = /\b(consultant|engineer|developer|manager|analyst|lead|architect|specialist|administrator|designer|tester|qa|executive|associate|officer|head|director|scientist|accountant|recruiter|programmer|intern)\b/i;
-const NOT_NAME = /resume|curriculum|vitae|\bcv\b|profile|summary|objective|contact|email|phone|mobile|address|@|\d/i;
+const NOT_NAME = /resume|curriculum|vitae|\bcv\b|profile|summary|objective|contact|email|phone|mobile|address|employee|code|payslip|module|requirement|document|@|\d/i;
+// Common endings of an email domain. When text extraction glues the next word on ("gmail.comlinkedin.com"), the
+// email is cut back to the first of these that is directly followed by letters.
+const GLUED_DOMAIN = /^(.*?\.(?:com|org|net|in|io|ai|co|edu|gov|info|biz|me|us|uk|ae|sg|au|ca|de))([a-z]{3,}.*)$/i;
+
+function cleanEmail(raw) {
+  const [local, domain = ""] = String(raw || "").toLowerCase().split("@");
+  if (!local || !domain) return "";
+  const glued = GLUED_DOMAIN.exec(domain);
+  return `${local}@${glued ? glued[1] : domain}`;
+}
+
+/**
+ * Whether the text reads like a CV. Payslips, offer letters, requirement documents and the like have no contact
+ * details and none of a CV's usual sections, or say what they are near the top.
+ */
+export function looksLikeCv(text) {
+  const t = String(text || "");
+  const top = t.slice(0, 1500);
+  if (/\b(payslip|pay slip|salary slip|net pay|gross pay|offer letter|appointment letter|invoice|requirements? specification|product requirements|table of contents|release scope)\b/i.test(top)) return false;
+  const sections = ["experience", "education", "skills", "summary", "objective", "projects", "employment", "certifications", "qualification"].filter((w) => new RegExp(`\\b${w}\\b`, "i").test(t)).length;
+  const contact = EMAIL.test(t) || /(\+?\d[\d\s().-]{8,16}\d)/.test(t);
+  return contact || sections >= 2;
+}
 
 const titleCase = (s) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
@@ -104,7 +127,7 @@ function years(text) {
   const found = [];
   for (const m of text.matchAll(/(\d{1,2}(?:\.\d{1,2})?)\s*\+?\s*(?:years?|yrs?)(?:\s*(?:and\s*)?(\d{1,2})\s*(?:months?|mos?))?/gi)) {
     const around = text.slice(Math.max(0, m.index - 60), m.index + m[0].length + 40).toLowerCase();
-    if (!/experience|exp\b|career|professional|industry|working/.test(around)) continue;
+    if (!/experience|exp\b|career|professional|industry|working|delivering|\bwith\b/.test(around)) continue;
     const y = Number(m[1]) + (m[2] ? Number(m[2]) / 12 : 0);
     if (y > 0 && y < 50) found.push(y);
   }
@@ -120,7 +143,7 @@ export function parseCv(text, fileName = "") {
   const head = lines.slice(0, 40);
   const out = { name: "", email: "", phone: "", experience: null, title: "", company: "", location: "", notice: null, skills: [], confidence: {} };
 
-  out.email = (EMAIL.exec(text)?.[0] || "").toLowerCase();
+  out.email = cleanEmail(EMAIL.exec(text)?.[0]);
   out.confidence.email = out.email ? "high" : "low";
 
   const phone = [...text.matchAll(/(\+?\d[\d\s().-]{8,16}\d)/g)].map((m) => m[1]).find((p) => { const d = p.replace(/\D/g, ""); return d.length >= 10 && d.length <= 13; });
@@ -136,11 +159,14 @@ export function parseCv(text, fileName = "") {
     out.confidence.name = "low";
   }
 
-  out.experience = years(text);
+  // Job portals put the total experience in the file name, e.g. Naukri's "Name[15y_0m].pdf".
+  const fromName = /\[(\d{1,2})y_(\d{1,2})m\]/i.exec(fileName);
+  out.experience = fromName ? Math.round((Number(fromName[1]) + Number(fromName[2]) / 12) * 10) / 10 : years(text);
   out.confidence.experience = out.experience == null ? "low" : "high";
 
-  const labTitle = /^(?:current\s*)?(?:designation|title|role|position)\s*[:-]\s*(.+)$/im.exec(text)?.[1];
-  const guessTitle = head.slice(0, 12).find((l) => TITLE_WORDS.test(l) && l.length <= 70 && !EMAIL.test(l));
+  const labTitle = /^(?:current\s*)?(?:designation|title|role|position)\s*[:-]\s*(.{2,70})$/im.exec(text)?.[1];
+  // A headline often lists the title then skills: "Oracle APEX Developer | SQL & PL/SQL | REST APIs" - use the first part.
+  const guessTitle = head.slice(0, 12).map((l) => l.split(/\s*\|\s*/)[0].trim()).find((l) => TITLE_WORDS.test(l) && l.length <= 70 && !EMAIL.test(l) && !/\d{5,}/.test(l));
   out.title = (labTitle || guessTitle || "").replace(/\s*[|,].*$/, "").trim();
   out.confidence.title = labTitle ? "high" : "low";
 

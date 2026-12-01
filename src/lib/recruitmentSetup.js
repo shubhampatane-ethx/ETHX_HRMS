@@ -68,8 +68,11 @@ export const RECRUITMENT_FIELDS = [
   { dt: "Job Opening", fieldname: "custom_jd_text", label: "Job Description Text", fieldtype: "Long Text", insert_after: "custom_interview_rounds", description: "Managed from the HRMS 360 app" },
   { dt: "Job Opening", fieldname: "custom_jd_criteria", label: "JD Matching Criteria", fieldtype: "Long Text", insert_after: "custom_jd_text", description: "Managed from the HRMS 360 app" },
 
-  // Job Requisition - project and decision trail
+  // Job Requisition - what is asked for (reporting manager, experience, skills), the project, and the approval trail
   { dt: "Job Requisition", fieldname: "custom_project", label: "Project", fieldtype: "Link", options: "Project", insert_after: "department" },
+  { dt: "Job Requisition", fieldname: "custom_reporting_manager", label: "Reporting Manager", fieldtype: "Link", options: "Employee", insert_after: "custom_project" },
+  { dt: "Job Requisition", fieldname: "custom_experience", label: "Experience Required", fieldtype: "Data", insert_after: "custom_reporting_manager" },
+  { dt: "Job Requisition", fieldname: "custom_key_skills", label: "Key Skills", fieldtype: "Small Text", insert_after: "custom_experience" },
   { dt: "Job Requisition", fieldname: "custom_approved_by", label: "Decided By", fieldtype: "Link", options: "User", read_only: 1, insert_after: "completed_on" },
   { dt: "Job Requisition", fieldname: "custom_approved_on", label: "Decided On", fieldtype: "Datetime", read_only: 1, insert_after: "custom_approved_by" },
   { dt: "Job Requisition", fieldname: "custom_decision_note", label: "Decision Note", fieldtype: "Small Text", insert_after: "custom_approved_on" },
@@ -80,7 +83,7 @@ export const RECRUITMENT_FIELDS = [
   { dt: "Job Offer", fieldname: "custom_ctc", label: "Offered CTC (annual)", fieldtype: "Currency", insert_after: "custom_job_opening", permlevel: 1 },
   { dt: "Job Offer", fieldname: "custom_joining_date", label: "Expected Joining Date", fieldtype: "Date", insert_after: "custom_ctc" },
   { dt: "Job Offer", fieldname: "custom_valid_till", label: "Offer Valid Till", fieldtype: "Date", insert_after: "custom_joining_date" },
-  { dt: "Job Offer", fieldname: "custom_rounds_override", label: "Interview Rounds Override Reason", fieldtype: "Small Text", insert_after: "custom_valid_till" },
+  { dt: "Job Offer", fieldname: "custom_rounds_override", label: "Offered Without Interview Rounds", fieldtype: "Small Text", insert_after: "custom_valid_till" },
   { dt: "Job Offer", fieldname: "custom_ethx_col1", fieldtype: "Column Break", insert_after: "custom_rounds_override" },
   { dt: "Job Offer", fieldname: "custom_approval_status", label: "Approval Status", fieldtype: "Select", options: sel("Draft", "Pending Approval", "Approved", "Rejected"), default: "Draft", in_list_view: 1, insert_after: "custom_ethx_col1" },
   { dt: "Job Offer", fieldname: "custom_approved_by", label: "Approved / Rejected By", fieldtype: "Link", options: "User", read_only: 1, insert_after: "custom_approval_status" },
@@ -105,18 +108,31 @@ export const SOURCES = ["Careers Page", "LinkedIn", "Naukri", "Employee Referral
 // frappe.utils and frappe.get_all are available. Comprehensions can't see the script's local variables (only their
 // own loop variable), so filters that need another variable are written as plain loops.
 
+// A requisition is an internal request to hire: it waits for an HR Manager to approve it (never their own), and only
+// an approved one becomes a job opening. Every status change records who made it and when.
 const REQUISITION_DECISION = `
 old = doc.get_doc_before_save()
 prev = old.status if old else None
-if doc.status != prev and doc.status in ("Open & Approved", "Rejected", "On Hold"):
-    roles = frappe.get_all("Has Role", filters={"parent": frappe.session.user, "parenttype": "User"}, pluck="role")
-    if frappe.session.user != "Administrator" and not ("HR Manager" in roles or "System Manager" in roles):
-        frappe.throw("Only an HR Manager can approve, hold or reject a job requisition.")
-    requester = frappe.db.get_value("Employee", doc.requested_by, "user_id") if doc.requested_by else None
-    if requester and requester == frappe.session.user and frappe.session.user != "Administrator":
-        frappe.throw("You can't decide on your own requisition. Ask another HR Manager.")
+if not old and doc.status != "Pending":
+    doc.status = "Pending"
+if old and doc.status != prev:
+    if doc.status in ("Open & Approved", "Rejected", "On Hold"):
+        roles = frappe.get_all("Has Role", filters={"parent": frappe.session.user, "parenttype": "User"}, pluck="role")
+        if frappe.session.user != "Administrator" and not ("HR Manager" in roles or "System Manager" in roles):
+            frappe.throw("Only an HR Manager can approve, hold or reject a job requisition.")
+        requester = frappe.db.get_value("Employee", doc.requested_by, "user_id") if doc.requested_by else None
+        if requester and requester == frappe.session.user and frappe.session.user != "Administrator":
+            frappe.throw("You can't approve your own requisition. Ask another HR Manager.")
     doc.custom_approved_by = frappe.session.user
     doc.custom_approved_on = frappe.utils.now()
+`;
+
+// A job opening linked to a requisition needs that requisition to be approved.
+const OPENING_NEEDS_APPROVAL = `
+if doc.job_requisition:
+    st = frappe.db.get_value("Job Requisition", doc.job_requisition, "status")
+    if st != "Open & Approved":
+        frappe.throw("Job requisition " + doc.job_requisition + " isn't approved (" + str(st) + "). An opening can only be created from an approved requisition.")
 `;
 
 const OFFER_APPROVAL = `
@@ -178,8 +194,9 @@ missing = []
 for r in required:
     if r not in cleared:
         missing.append(r)
+# An offer can be released without an interview; the skipped rounds are noted on the offer.
 if missing and not (doc.custom_rounds_override or "").strip():
-    frappe.throw("Interview rounds not cleared yet: " + ", ".join(missing) + ". Clear them or give an override reason on the offer.")
+    doc.custom_rounds_override = "Offered without interview round(s): " + ", ".join(missing)
 `;
 
 const APPLICANT_DUPLICATE = `
@@ -238,12 +255,49 @@ frappe.rename_doc("Job Applicant", name, new, force=True)
 frappe.response["message"] = new
 `;
 
+// Every night: candidates who were rejected, withdrew or were put on hold and whose retention period has run out
+// (Retain Data Until, or 12 months since the last change when it isn't set) are anonymised the same way as above.
+const RETENTION_DAILY = `
+today = frappe.utils.nowdate()
+cutoff = frappe.utils.add_months(today, -12)
+rows = frappe.get_all("Job Applicant", filters={"custom_anonymised": ["!=", 1], "status": ["in", ["Rejected", "Hold"]]}, fields=["name", "email_id", "custom_ethx_stage", "custom_retain_until", "modified"])
+done = 0
+for app in rows:
+    due = str(app.custom_retain_until) < today if app.custom_retain_until else str(app.modified)[:10] < cutoff
+    if not due:
+        continue
+    if app.custom_ethx_stage == "Hired" or frappe.db.exists("Employee", {"job_applicant": app.name}):
+        continue
+    name = app.name
+    new = "anonymised-" + frappe.utils.generate_hash(length=8) + "@redacted.invalid"
+    for f in frappe.get_all("File", filters={"attached_to_doctype": "Job Applicant", "attached_to_name": name}, pluck="name"):
+        frappe.delete_doc("File", f, ignore_permissions=True)
+    frappe.db.set_value("Job Applicant", name, {"applicant_name": "Anonymised candidate", "email_id": new, "phone_number": None, "cover_letter": None, "resume_attachment": None, "resume_link": None,
+        "custom_current_ctc": 0, "custom_expected_ctc": 0, "custom_current_company": None, "custom_location": None, "custom_skills": None,
+        "custom_reject_reason": None, "lower_range": 0, "upper_range": 0, "custom_anonymised": 1})
+    for o in frappe.get_all("Job Offer", filters={"job_applicant": name}, pluck="name"):
+        frappe.db.set_value("Job Offer", o, {"applicant_name": "Anonymised candidate", "applicant_email": new})
+    for i in frappe.get_all("Interview", filters={"job_applicant": name}, pluck="name"):
+        frappe.db.set_value("Interview", i, {"resume_link": None})
+    for c in frappe.get_all("Communication", filters={"reference_doctype": "Job Applicant", "reference_name": name}, pluck="name"):
+        frappe.db.set_value("Communication", c, {"recipients": new, "content": "[removed - candidate anonymised]", "subject": "[removed]"})
+    if app.email_id:
+        for c in frappe.get_all("Communication", filters={"reference_doctype": "Job Offer", "recipients": ["like", "%" + app.email_id + "%"]}, pluck="name"):
+            frappe.db.set_value("Communication", c, {"recipients": new, "content": "[removed - candidate anonymised]"})
+    frappe.rename_doc("Job Applicant", name, new, force=True)
+    done += 1
+if done:
+    frappe.db.commit()
+`;
+
 export const RECRUITMENT_SCRIPTS = [
-  { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "Only HR Managers can approve / reject requisitions, never their own" },
+  { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "New requisitions wait for approval; only HR Managers approve, hold or reject them, never their own" },
+  { name: "ETHX - Opening needs approved requisition", reference_doctype: "Job Opening", doctype_event: "Before Insert", script: OPENING_NEEDS_APPROVAL, what: "An opening made from a requisition needs that requisition approved" },
   { name: "ETHX - Offer approval", reference_doctype: "Job Offer", doctype_event: "Before Save", script: OFFER_APPROVAL, what: "Offer maker-checker; editing an approved offer sends it back for approval" },
-  { name: "ETHX - Offer send gate", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_SEND_GATE, what: "Offers can't be sent unapproved or before all interview rounds are cleared (unless overridden with a reason)" },
+  { name: "ETHX - Offer send gate", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_SEND_GATE, what: "Offers can't be sent unapproved; an offer sent without all interview rounds cleared notes the skipped rounds" },
   { name: "ETHX - Applicant duplicates", reference_doctype: "Job Applicant", doctype_event: "Before Insert", script: APPLICANT_DUPLICATE, what: "Blocks the same person applying twice to one opening (email or phone)" },
   { name: "ETHX - One employee per candidate", reference_doctype: "Employee", doctype_event: "Before Insert", script: EMPLOYEE_DUPLICATE, what: "Prevents converting the same candidate into two employees" },
+  { name: "ETHX - Candidate data retention", script_type: "Scheduler Event", event_frequency: "Daily", script: RETENTION_DAILY, what: "Every night, rejected, withdrawn and on-hold candidates past their 12-month retention are anonymised automatically" },
   { name: "ETHX - Anonymise applicant", script_type: "API", api_method: "ethx_anonymise_applicant", script: ANONYMISE, what: "Anonymises a candidate completely (including sent offers, interviews and emails)" },
 ];
 

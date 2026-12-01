@@ -13,7 +13,6 @@ import { PRODUCT_NAME } from "../../lib/modules";
 // The super admin always has every module; a client sees only the sections of the modules they have.
 const EXTRA = {
   employee: [{ to: "/pm/leave-approvals", label: "Leave Approvals (PM)" }],
-  recruitment: [{ to: "/pm/requisitions", label: "Hiring Requests (PM)" }],
   projects: [
     { to: "/pm", label: "PM Dashboard", end: true },
     { to: "/pm/projects", label: "Projects" },

@@ -1,22 +1,21 @@
 // Recruitment home: what needs attention now, plus the funnel at a glance.
 import { Link } from "react-router-dom";
-import { Briefcase, CalendarClock, ClipboardList, Gavel, Handshake, Plus, UserSearch, Users } from "lucide-react";
+import { Briefcase, CalendarClock, Gavel, Handshake, Plus, UserSearch, Users } from "lucide-react";
 import { Button } from "../../../components/ui/primitives";
 import { Async, Empty, Grid, PageHeader, Panel, Stat } from "../../../components/employee/EmployeeShell";
 import { dmy, isoDate, useAsync } from "../../../lib/employeePortal";
-import { canApprove, fmtTime, listApplicants, listInterviews, listOffers, listOpenings, listRequisitions, offerStage, stageOf, STAGES } from "../../../lib/recruitment";
+import { canApprove, fmtTime, listApplicants, listInterviews, listOffers, listOpenings, offerStage, stageOf, STAGES, vacanciesOf } from "../../../lib/recruitment";
 import { useAuth } from "../../../context/AuthContext";
 import { candidateUrl, SetupHint, StageBadge } from "./shared";
 
 async function loadOverview() {
-  const [openings, apps, interviews, offers, reqs] = await Promise.all([
+  const [openings, apps, interviews, offers] = await Promise.all([
     listOpenings([["status", "=", "Open"]]),
     listApplicants(),
     listInterviews([["docstatus", "=", 0]]),
     listOffers([["docstatus", "<", 2]]),
-    listRequisitions([["status", "in", ["Pending", "On Hold"]]]).catch(() => []),
   ]);
-  return { openings, apps, interviews, offers, reqs };
+  return { openings, apps, interviews, offers };
 }
 
 export default function Overview() {
@@ -34,13 +33,12 @@ export default function Overview() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={UserSearch} title="Recruitment" subtitle="Requisition → opening → candidates → interviews → offer → onboarding" actions={<>
-        <Link to="/hr/recruitment/requisitions"><Button variant="secondary"><ClipboardList size={14} /> Requisitions</Button></Link>
+      <PageHeader icon={UserSearch} title="Recruitment" subtitle="Opening → candidates → interviews → offer → onboarding" actions={<>
         <Link to="/hr/recruitment/candidates?add=1"><Button><Plus size={14} /> Add Candidate</Button></Link>
       </>} />
       <SetupHint />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat to="/hr/recruitment/openings" icon={Briefcase} label="Open Positions" value={d ? d.openings.length : s.error ? "—" : undefined} sub={d ? `${d.reqs.filter((r) => r.status === "Pending").length} requisition(s) awaiting a decision` : ""} accent="#4f8cff" />
+        <Stat to="/hr/recruitment/openings" icon={Briefcase} label="Open Positions" value={d ? d.openings.length : s.error ? "—" : undefined} sub={d ? `${d.openings.reduce((n, o) => n + vacanciesOf(o), 0)} vacancies across open openings` : ""} accent="#4f8cff" />
         <Stat to="/hr/recruitment/candidates" icon={Users} label="Candidates in Process" value={d ? active.length : undefined} sub={d ? `${d.apps.length} in total` : ""} accent="var(--color-green)" />
         <Stat to="/hr/recruitment/interviews" icon={CalendarClock} label="Interviews Scheduled" value={d ? upcoming.length : undefined} sub={d ? `${toDecide.length} awaiting a decision` : ""} accent="var(--color-amber)" />
         <Stat to="/hr/recruitment/offers" icon={Handshake} label="Offers in Progress" value={d ? d.offers.filter((o) => ["Draft", "Pending Approval", "Approved", "Sent", "Accepted"].includes(offerStage(o))).length : undefined} sub={d ? `${pendingOffers.length} need approval` : ""} accent="var(--color-red-hover)" />

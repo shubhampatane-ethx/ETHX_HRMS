@@ -1,0 +1,63 @@
+# ETHX HRMS file storage on SeaweedFS.
+#
+# One SeaweedFS cluster (master + volume server + filer) on the HRMS server, with its data in its own storage area
+# (STORAGE_DIR, default /srv/ethx-storage). The "mount" service mounts the filer's /hrms folder (collection "hrms")
+# on the host at MOUNT_DIR (default /mnt/ethx-files). setup.sh then puts that mount under ERPNext's file folders, so
+# every CV and uploaded file is stored in SeaweedFS while ERPNext keeps checking who may open it.
+#
+# Nothing here is published to the internet: the filer UI/API is on 127.0.0.1 only.
+name: ethx-storage
+
+x-weed: &weed
+  image: chrislusf/seaweedfs:${SEAWEED_VERSION:-3.80}
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  master:
+    <<: *weed
+    command: master -mdir=/data -ip=master -ip.bind=0.0.0.0 -volumeSizeLimitMB=1024 -defaultReplication=000
+    volumes:
+      - ${STORAGE_DIR:-/srv/ethx-storage}/master:/data
+
+  volume:
+    <<: *weed
+    command: volume -dir=/data -max=0 -mserver=master:9333 -ip=volume -ip.bind=0.0.0.0 -port=8080 -index=leveldb -compactionMBps=40
+    volumes:
+      - ${STORAGE_DIR:-/srv/ethx-storage}/volume:/data
+    depends_on: [master]
+
+  filer:
+    <<: *weed
+    command: filer -master=master:9333 -ip=filer -ip.bind=0.0.0.0 -defaultStoreDir=/data -collection=hrms
+    volumes:
+      - ${STORAGE_DIR:-/srv/ethx-storage}/filer:/data
+    ports:
+      - "127.0.0.1:8888:8888"
+    depends_on: [master, volume]
+
+  # FUSE mount of the filer's /hrms folder onto the host (MOUNT_DIR). A local read cache keeps opening files fast.
+  mount:
+    <<: *weed
+    command: >
+      mount -filer=filer:8888 -filer.path=/hrms -dir=/mnt/ethx-files -collection=hrms -dirAutoCreate
+      -allowOthers -cacheDir=/cache -cacheCapacityMB=${CACHE_MB:-4096} -concurrentWriters=32 -chunkSizeLimitMB=4
+      -umask=002
+    privileged: true
+    cap_add: [SYS_ADMIN]
+    devices: ["/dev/fuse:/dev/fuse"]
+    security_opt: ["apparmor:unconfined"]
+    volumes:
+      - type: bind
+        source: ${MOUNT_DIR:-/mnt/ethx-files}
+        target: /mnt/ethx-files
+        bind: { propagation: rshared }
+      - ${STORAGE_DIR:-/srv/ethx-storage}/cache:/cache
+    depends_on: [filer]
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q ' /mnt/ethx-files fuse' /proc/mounts"]
+      interval: 10s
+      timeout: 3s
+      retries: 6

@@ -418,7 +418,7 @@ export function templateJd({ title, company, location, work_mode, employment_typ
   const role = title || "this role";
   return [
     "About the Role:",
-    `${company ? `${company} is` : "We are"} looking for a ${role}${experience ? ` with ${experience} of experience` : ""} to join our team${location ? ` in ${location}` : ""}.${notes ? ` ${notes}` : ""}`,
+    `${company ? `${company} is` : "We are"} looking for ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role}${experience ? ` with ${experience} of experience` : ""} to join our team${location ? ` in ${location}` : ""}.${notes ? ` ${notes}` : ""}`,
     "",
     "Key Responsibilities:",
     `- Deliver high-quality work as ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role}${must[0] ? `, with a focus on ${must.slice(0, 2).join(" and ")}` : ""}`,

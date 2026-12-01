@@ -696,8 +696,9 @@ function AttachedDocuments({ doctype, name, empty }) {
     if (picked.some(tooLarge)) return setErr(`Each document must be ${MAX_ATTACHMENT_MB} MB or smaller.`);
     setBusy(true);
     try {
-      for (const file of picked) await frappe.uploadFile(file, { doctype, docname: name, isPrivate: true });
+      const up = await frappe.uploadFiles(picked, { doctype, docname: name, isPrivate: true });
       files.reload();
+      if (up.failed.length) throw up.failed[0].error;
     } catch (x) {
       setErr(errMsg(x, "Couldn't upload this document."));
     }
@@ -793,8 +794,7 @@ function ExitModal({ onClose, onSaved }) {
       try { await frappe.updateDoc("Employee", f.employee, { resignation_letter_date: f.resigned, relieving_date: f.last, reason_for_leaving: f.reason || undefined }); } catch { /* not allowed - HR can set it later */ }
       const exit = await frappe.createDoc("Employee Separation", { employee: f.employee, company: emp.company, department: emp.department, designation: emp.designation, resignation_letter_date: f.resigned, boarding_begins_on: f.last, employee_separation_template: f.template || undefined, activities });
       // The exit is saved by now, so a document that fails is reported rather than undoing it.
-      let failed = 0;
-      for (const file of files) await frappe.uploadFile(file, { doctype: "Employee Separation", docname: exit.name, isPrivate: true }).catch(() => { failed += 1; });
+      let failed = (await frappe.uploadFiles(files, { doctype: "Employee Separation", docname: exit.name, isPrivate: true })).failed.length;
       for (const d of templateFiles.data || []) await frappe.createDoc("File", { file_name: d.file_name, file_url: d.file_url, is_private: d.is_private, attached_to_doctype: "Employee Separation", attached_to_name: exit.name }).catch(() => { failed += 1; });
       onSaved(failed ? `The exit was started, but ${failed} document(s) couldn't be attached. Add them from Documents on the exit.` : "");
     } catch (x) {

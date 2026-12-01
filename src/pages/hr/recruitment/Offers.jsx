@@ -69,7 +69,7 @@ export default function Offers() {
             { key: "designation", label: "Role", render: (o) => <span>{o.designation}<span className="block text-[11px] text-[var(--color-text-faint)]">{o.company}</span></span> },
             { key: "custom_ctc", label: "CTC", render: (o) => (o.custom_ctc ? money(o.custom_ctc) : "—") },
             { key: "dates", label: "Joining / Valid Till", render: (o) => <span>{dmy(o.custom_joining_date) || "—"}<span className="block text-[11px] text-[var(--color-text-faint)]">valid till {dmy(o.custom_valid_till) || "—"}</span></span> },
-            { key: "stage", label: "Status", render: (o) => <span><StatusPill status={offerStage(o)} />{o.custom_approved_by && <span className="block text-[10.5px] text-[var(--color-text-faint)]">{o.custom_approval_status} by {o.custom_approved_by}</span>}{o.custom_rounds_override && <span className="block text-[10.5px] text-[var(--color-amber)]" title={o.custom_rounds_override}>Rounds overridden</span>}</span> },
+            { key: "stage", label: "Status", render: (o) => <span><StatusPill status={offerStage(o)} />{o.custom_approved_by && <span className="block text-[10.5px] text-[var(--color-text-faint)]">{o.custom_approval_status} by {o.custom_approved_by}</span>}{o.custom_rounds_override && <span className="block text-[10.5px] text-[var(--color-amber)]" title={o.custom_rounds_override}>Without interview rounds</span>}</span> },
             { key: "_a", label: "", render: (o) => <Actions o={o} user={user} approver={approver} setModal={setModal} act={act} /> },
           ]} />}
         </Async>
@@ -192,7 +192,7 @@ function ApproveModal({ offer, approve, onClose, onSaved }) {
     <Modal title={`${approve ? "Approve" : "Reject"} Offer · ${offer.applicant_name}`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <p className="text-[12px] text-[var(--color-text-muted)]">{offer.designation} · {offer.custom_ctc ? money(offer.custom_ctc) : "CTC not set"} · joining {dmy(offer.custom_joining_date) || "—"} · drafted by {offer.owner}</p>
-        {offer.custom_rounds_override && <Notice tone="info">Interview rounds overridden: {offer.custom_rounds_override}</Notice>}
+        {offer.custom_rounds_override && <Notice tone="info">{offer.custom_rounds_override}</Notice>}
         <Field label={approve ? "Note (Optional)" : "What needs to change?"}><textarea rows={2} required={!approve} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         {err && <Notice>{err}</Notice>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : approve ? "Approve" : "Reject"}</Button></div>

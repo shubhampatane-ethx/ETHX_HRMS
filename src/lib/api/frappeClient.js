@@ -246,8 +246,34 @@ async function cancelDoc(doctype, name) {
   return res.data.message;
 }
 
+// Large photos and scans (JPEG / WebP over 1 MB) are resized to at most 2400 px and re-encoded before they are sent,
+// which usually cuts them to a fraction of the size and makes uploading and opening them much quicker. PDFs, Word files,
+// PNGs (logos, screenshots) and small images are sent as they are. If shrinking fails or doesn't help, the original goes.
+const SHRINKABLE = /^image\/(jpeg|webp)$/i;
+const SHRINK_MIN_BYTES = 1024 * 1024;
+const SHRINK_MAX_SIDE = 2400;
+
+export async function shrinkImage(file) {
+  if (!(file instanceof Blob) || !file.name || !SHRINKABLE.test(file.type) || file.size < SHRINK_MIN_BYTES || typeof createImageBitmap !== "function") return file;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, SHRINK_MAX_SIDE / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
+    canvas.getContext("2d").drawImage(bmp, 0, 0, w, h);
+    bmp.close?.();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], `${file.name.replace(/\.(jpe?g|webp)$/i, "")}.jpg`, { type: "image/jpeg", lastModified: file.lastModified });
+  } catch {
+    return file;
+  }
+}
+
 /** Upload a browser File and (optionally) attach it to a document. */
 async function uploadFile(file, { doctype, docname, isPrivate = true, folder } = {}) {
+  file = await shrinkImage(file);
   const form = new FormData();
   form.append("file", file, file.name);
   form.append("is_private", isPrivate ? "1" : "0");
@@ -258,6 +284,26 @@ async function uploadFile(file, { doctype, docname, isPrivate = true, folder } =
   }
   const res = await client.post("/method/upload_file", form, { headers: { "Content-Type": "multipart/form-data" } });
   return res.data.message;
+}
+
+/**
+ * Upload several files at the same time (a few in parallel instead of one after another). Never throws: returns
+ * { ok: [uploaded File records], failed: [{ file, error }] } so the caller decides what a failure means.
+ */
+async function uploadFiles(files, options = {}, concurrency = 3) {
+  const list = [...(files || [])];
+  const ok = [];
+  const failed = [];
+  let next = 0;
+  async function worker() {
+    while (next < list.length) {
+      const file = list[next];
+      next += 1;
+      try { ok.push(await uploadFile(file, options)); } catch (error) { failed.push({ file, error }); }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, worker));
+  return { ok, failed };
 }
 
 /**
@@ -295,6 +341,7 @@ export const frappe = {
   submitDoc,
   cancelDoc,
   uploadFile,
+  uploadFiles,
   resetPassword,
   changePassword,
 };

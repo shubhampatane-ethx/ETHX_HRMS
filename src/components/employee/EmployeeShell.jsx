@@ -153,13 +153,19 @@ export function Notice({ tone = "error", children }) {
 }
 
 export function Modal({ title, onClose, children, wide = false }) {
+  const ref = useRef(null);
   useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      const open = document.querySelectorAll("[data-modal]");
+      if (open.length && open[open.length - 1] !== ref.current) return;
+      onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={ref} data-modal="" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`max-h-[90vh] w-full overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 ${wide === "xl" ? "max-w-5xl" : wide ? "max-w-2xl" : "max-w-md"}`}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-[14px] font-semibold text-[var(--color-text)]">{title}</h2>

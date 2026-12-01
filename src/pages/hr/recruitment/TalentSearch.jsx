@@ -4,7 +4,7 @@
 // the evidence behind it and the mandatory requirements it misses.
 import { Fragment, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronRight, Download, FileSearch, Paperclip, Search, Target, Upload, UserPlus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FileSearch, Paperclip, Search, Sparkles, Target, Upload, UserPlus, X } from "lucide-react";
 import { Button } from "../../../components/ui/primitives";
 import { Async, chipCls, Field, inputCls, Modal, Notice, PageHeader, Panel } from "../../../components/employee/EmployeeShell";
 import { dmy, errMsg, nowStamp, useAsync } from "../../../lib/employeePortal";
@@ -15,6 +15,7 @@ import { CvError, readDocument } from "../../../lib/cvText";
 import { matchCandidate, parseJd, searchCandidates, splitList, yearsLabel } from "../../../lib/talent";
 import { downloadSheet } from "../../../lib/sheet";
 import { candidateUrl, StageBadge } from "./shared";
+import { generateJdWithAi, templateJd } from "../../../lib/comms";
 
 const EMPTY = { title: "", keywords: "", mode: "all", totalMin: "", totalMax: "", relMin: "", relMax: "", includeUnknown: false, cities: [], cityScope: "either", allowRemote: false, workMode: "", noticeMax: "", source: "", stage: "all", updatedSince: "" };
 const PAGE = 25;
@@ -50,7 +51,9 @@ export default function TalentSearch() {
   const titles = useMemo(() => Object.fromEntries((openings.data || []).map((o) => [o.name, o.job_title])), [openings.data]);
 
   const results = useMemo(() => {
-    let rows = searchCandidates(list, f).map((r) => ({ ...r, match: jd ? matchCandidate(r.a, jd.criteria) : null }));
+    let rows = searchCandidates(list, f);
+    if (jd?.only) rows = rows.filter((r) => jd.only.includes(r.a.name));
+    rows = rows.map((r) => ({ ...r, match: jd ? matchCandidate(r.a, jd.criteria) : null }));
     if (jd && onlyMandatory) rows = rows.filter((r) => r.match.mandatoryMet && r.match.score != null);
     const by = {
       relevance: (x, y) => (jd ? (y.match.score ?? -1) - (x.match.score ?? -1) : 0) || y.titleRank - x.titleRank || y.hits.length - x.hits.length,
@@ -117,7 +120,7 @@ export default function TalentSearch() {
           {() => (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--color-text-muted)]">
-                <span><b className="text-[var(--color-text)]">{results.length}</b> candidate(s){jd ? ` · scored against ${jd.label}${jd.version ? ` (JD v${jd.version})` : ""}` : ""}{picked.length ? ` · ${picked.length} selected` : ""}</span>
+                <span><b className="text-[var(--color-text)]">{results.length}</b> candidate(s){jd ? ` · scored against ${jd.label}${jd.version ? ` (JD v${jd.version})` : ""}${jd.only ? ` · ${jd.only.length} chosen candidate(s)` : ""}` : ""}{picked.length ? ` · ${picked.length} selected` : ""}</span>
                 <div className="flex flex-wrap items-center gap-2">
                   <select aria-label="Sort" className={`${inputCls} !w-44 !py-1`} value={sort} onChange={(e) => setSort(e.target.value)}>
                     <option value="relevance">{jd ? "Best Match" : "Relevance"}</option><option value="experience">Most Experience</option><option value="updated">Recently Updated CV</option><option value="name">Name</option>
@@ -189,7 +192,7 @@ export default function TalentSearch() {
         </Async>
       </Panel>
 
-      {jdOpen && <JdModal openings={openings.data || []} current={jd} onClose={() => setJdOpen(false)} onUse={(next) => { setJd(next); setJdOpen(false); setSort("relevance"); }} onSaved={() => openings.reload()} />}
+      {jdOpen && <JdModal openings={openings.data || []} candidates={list} preselected={picked} current={jd} onClose={() => setJdOpen(false)} onUse={(next) => { setJd(next); setJdOpen(false); setSort("relevance"); }} onSaved={() => openings.reload()} />}
       {adding && <AddToOpening openings={openings.data || []} candidates={list.filter((a) => picked.includes(a.name))} onClose={() => setAdding(false)} onDone={(text) => { setAdding(false); setPicked([]); setMsg({ ok: true, text }); apps.reload(); }} />}
     </div>
   );
@@ -197,7 +200,17 @@ export default function TalentSearch() {
 
 /* ----------------------------------- JD ----------------------------------- */
 
-function JdModal({ openings, current, onClose, onUse, onSaved }) {
+function JdModal({ openings, candidates = [], preselected = [], current, onClose, onUse, onSaved }) {
+  // Which candidates to score: everyone in the search, or the ones HR chooses.
+  const [scope, setScope] = useState(current?.only || preselected.length ? "chosen" : "all");
+  const [chosen, setChosen] = useState(() => new Set(current?.only || preselected));
+  const [who, setWho] = useState("");
+  const toggleChosen = (n) => setChosen((x) => { const y = new Set(x); if (y.has(n)) y.delete(n); else y.add(n); return y; });
+  const needle = who.trim().toLowerCase();
+  const pickable = candidates.filter((a) => !needle || [a.applicant_name, a.email_id, a.custom_current_title, a.custom_skills, a.designation].some((v) => String(v || "").toLowerCase().includes(needle))).slice(0, 60);
+  // A JD written from keywords (AI when the Administrator switched it on, else a structured draft).
+  const [gen, setGen] = useState({ title: current?.label && current.label !== "Pasted JD" ? current.label : "", keywords: "", experience: "" });
+  const [writing, setWriting] = useState(false);
   const { user } = useAuth();
   const fileRef = useRef(null);
   const [opening, setOpening] = useState(current?.opening || "");
@@ -246,6 +259,27 @@ function JdModal({ openings, current, onClose, onUse, onSaved }) {
     setBusy(false);
   }
 
+  async function generate() {
+    if (!gen.title.trim() && !gen.keywords.trim()) return setErr("Give a title or some key skills to write the JD from.");
+    setErr("");
+    setWriting(true);
+    const details = { title: gen.title.trim(), designation: gen.title.trim(), experience: gen.experience.trim(), keywords: gen.keywords };
+    let jdText = "";
+    let how = "Draft written from your keywords";
+    try {
+      jdText = (await generateJdWithAi(details)).text;
+      how = "Written by AI from your keywords";
+    } catch {
+      jdText = templateJd(details);
+    }
+    setText(jdText);
+    const parsed = toForm(parseJd(jdText));
+    // The title HR typed names the JD (the draft's first line is a heading, not a title).
+    setForm({ ...parsed, title: gen.title.trim() || (/^about the role/i.test(parsed.title || "") ? "" : parsed.title), mandatory: parsed.mandatory || gen.keywords });
+    setNote(`${how} - criteria filled in below. Check them, and edit the JD text if needed.`);
+    setWriting(false);
+  }
+
   const criteria = toCriteria(form);
   const empty = !criteria.mandatory.length && !criteria.preferred.length && !criteria.domain.length && criteria.minYears === "" && !criteria.locations.length && !criteria.workMode;
 
@@ -259,7 +293,7 @@ function JdModal({ openings, current, onClose, onUse, onSaved }) {
       if (file) await frappe.uploadFile(file, { doctype: "Job Opening", docname: opening, isPrivate: true }).catch(() => {});
       setSaved(payload);
       onSaved();
-      onUse({ criteria, label: o?.job_title || opening, opening, version });
+      onUse({ criteria, label: o?.job_title || opening, opening, version, only: scope === "chosen" ? [...chosen] : null });
     } catch (e) {
       setErr(/custom_jd/.test(String(e?.response?.data?.exception || "")) ? "Saving JD criteria isn't set up on the server yet - it's added the next time the Administrator signs in. You can still score without saving." : errMsg(e, "Couldn't save the criteria."));
     }
@@ -283,6 +317,15 @@ function JdModal({ openings, current, onClose, onUse, onSaved }) {
             </div>
           </Field>
         </div>
+        <div className="rounded-lg border border-[var(--color-border)] p-3">
+          <p className="mb-2 font-medium text-[var(--color-text)]">Or Create a JD From Keywords</p>
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_1.4fr_140px_auto] md:items-end">
+            <Field label="Title"><input className={inputCls} value={gen.title} onChange={(e) => setGen({ ...gen, title: e.target.value })} placeholder="e.g. Oracle Fusion Finance Consultant" /></Field>
+            <Field label="Key Skills"><input className={inputCls} value={gen.keywords} onChange={(e) => setGen({ ...gen, keywords: e.target.value })} placeholder="GL, AP, AR, BI Publisher, OTBI" /></Field>
+            <Field label="Experience"><input className={inputCls} value={gen.experience} onChange={(e) => setGen({ ...gen, experience: e.target.value })} placeholder="4-7 years" /></Field>
+            <Button type="button" variant="secondary" disabled={writing} onClick={generate}><Sparkles size={14} /> {writing ? "Writing…" : "Generate JD"}</Button>
+          </div>
+        </div>
         <Field label="Or Paste the JD">
           <div className="flex gap-2">
             <textarea rows={4} className={inputCls} value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the job description, then Extract Criteria" />
@@ -305,11 +348,35 @@ function JdModal({ openings, current, onClose, onUse, onSaved }) {
           </div>
           <p className="mt-2 text-[11px] text-[var(--color-text-faint)]">Score = weighted share of the criteria above that the candidate's profile or CV shows, out of the criteria the JD specifies. Relevant experience counts only when recorded on the profile. Missing mandatory skills are always flagged, whatever the score.</p>
         </div>
+        <div className="rounded-lg border border-[var(--color-border)] p-3">
+          <div className="mb-2 flex flex-wrap items-center gap-4">
+            <p className="font-medium text-[var(--color-text)]">Candidates to Match</p>
+            <label className="flex items-center gap-1.5 text-[12.5px] text-[var(--color-text-muted)]"><input type="radio" checked={scope === "all"} onChange={() => setScope("all")} /> Everyone in the search</label>
+            <label className="flex items-center gap-1.5 text-[12.5px] text-[var(--color-text-muted)]"><input type="radio" checked={scope === "chosen"} onChange={() => setScope("chosen")} /> Only the ones I choose{chosen.size ? ` (${chosen.size})` : ""}</label>
+          </div>
+          {scope === "chosen" && (
+            <div className="space-y-2">
+              <div className="relative"><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" /><input className={`${inputCls} pl-8`} value={who} onChange={(e) => setWho(e.target.value)} placeholder="Search candidates by name, title or skill" /></div>
+              <div className="max-h-48 overflow-y-auto rounded-md border border-[var(--color-border)]">
+                {pickable.length === 0 ? <p className="px-3 py-3 text-[12px] text-[var(--color-text-muted)]">No candidates match.</p> : pickable.map((a) => (
+                  <label key={a.name} className="flex cursor-pointer items-start gap-2 border-b border-[var(--color-border)] px-3 py-1.5 last:border-0 hover:bg-[var(--color-surface-2)]">
+                    <input type="checkbox" className="mt-0.5" checked={chosen.has(a.name)} onChange={() => toggleChosen(a.name)} />
+                    <span className="min-w-0"><span className="block text-[12.5px] font-medium text-[var(--color-text)]">{a.applicant_name}</span><span className="block truncate text-[11px] text-[var(--color-text-faint)]">{[a.custom_current_title || a.designation, splitList(a.custom_skills).slice(0, 4).join(", ")].filter(Boolean).join(" · ")}</span></span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex items-center justify-between text-[11.5px] text-[var(--color-text-muted)]">
+                <span>{chosen.size} chosen{needle && pickable.length === 60 ? " · showing the first 60 matches" : ""}</span>
+                <span className="flex gap-3">{pickable.length > 0 && <button type="button" className="hover:text-[var(--color-text)] hover:underline" onClick={() => setChosen((x) => new Set([...x, ...pickable.map((a) => a.name)]))}>Choose All Shown</button>}{chosen.size > 0 && <button type="button" className="hover:text-[var(--color-text)] hover:underline" onClick={() => setChosen(new Set())}>Clear</button>}</span>
+              </div>
+            </div>
+          )}
+        </div>
         {err && <Notice>{err}</Notice>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-          {opening && <Button type="button" variant="secondary" disabled={busy || empty} onClick={saveToOpening}>Save to Opening{saved ? ` (as v${(saved.version || 1) + 1})` : ""} & Score</Button>}
-          <Button type="button" disabled={busy || empty} onClick={() => onUse({ criteria, label: form.title || o?.job_title || "Pasted JD", opening, version: opening && saved ? saved.version : null })}>Score Candidates</Button>
+          {opening && <Button type="button" variant="secondary" disabled={busy || empty || (scope === "chosen" && !chosen.size)} onClick={saveToOpening}>Save to Opening{saved ? ` (as v${(saved.version || 1) + 1})` : ""} & Score</Button>}
+          <Button type="button" disabled={busy || empty || (scope === "chosen" && !chosen.size)} onClick={() => onUse({ criteria, label: form.title || o?.job_title || "Pasted JD", opening, version: opening && saved ? saved.version : null, only: scope === "chosen" ? [...chosen] : null })}>{scope === "chosen" ? `Score ${chosen.size} Candidate(s)` : "Score Candidates"}</Button>
         </div>
       </div>
     </Modal>
