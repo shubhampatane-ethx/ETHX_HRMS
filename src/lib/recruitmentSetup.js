@@ -105,16 +105,12 @@ export const SOURCES = ["Careers Page", "LinkedIn", "Naukri", "Employee Referral
 // frappe.utils and frappe.get_all are available. Comprehensions can't see the script's local variables (only their
 // own loop variable), so filters that need another variable are written as plain loops.
 
+// Requisitions have no approval step: they're open when raised, and HR holds, resumes or closes them. This only
+// records who last changed the status, and when.
 const REQUISITION_DECISION = `
 old = doc.get_doc_before_save()
 prev = old.status if old else None
-if doc.status != prev and doc.status in ("Open & Approved", "Rejected", "On Hold"):
-    roles = frappe.get_all("Has Role", filters={"parent": frappe.session.user, "parenttype": "User"}, pluck="role")
-    if frappe.session.user != "Administrator" and not ("HR Manager" in roles or "System Manager" in roles):
-        frappe.throw("Only an HR Manager can approve, hold or reject a job requisition.")
-    requester = frappe.db.get_value("Employee", doc.requested_by, "user_id") if doc.requested_by else None
-    if requester and requester == frappe.session.user and frappe.session.user != "Administrator":
-        frappe.throw("You can't decide on your own requisition. Ask another HR Manager.")
+if old and doc.status != prev:
     doc.custom_approved_by = frappe.session.user
     doc.custom_approved_on = frappe.utils.now()
 `;
@@ -239,7 +235,7 @@ frappe.response["message"] = new
 `;
 
 export const RECRUITMENT_SCRIPTS = [
-  { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "Only HR Managers can approve / reject requisitions, never their own" },
+  { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "Records who put a requisition on hold, resumed or closed it, and when (requisitions need no approval)" },
   { name: "ETHX - Offer approval", reference_doctype: "Job Offer", doctype_event: "Before Save", script: OFFER_APPROVAL, what: "Offer maker-checker; editing an approved offer sends it back for approval" },
   { name: "ETHX - Offer send gate", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_SEND_GATE, what: "Offers can't be sent unapproved or before all interview rounds are cleared (unless overridden with a reason)" },
   { name: "ETHX - Applicant duplicates", reference_doctype: "Job Applicant", doctype_event: "Before Insert", script: APPLICANT_DUPLICATE, what: "Blocks the same person applying twice to one opening (email or phone)" },
