@@ -68,8 +68,11 @@ export const RECRUITMENT_FIELDS = [
   { dt: "Job Opening", fieldname: "custom_jd_text", label: "Job Description Text", fieldtype: "Long Text", insert_after: "custom_interview_rounds", description: "Managed from the HRMS 360 app" },
   { dt: "Job Opening", fieldname: "custom_jd_criteria", label: "JD Matching Criteria", fieldtype: "Long Text", insert_after: "custom_jd_text", description: "Managed from the HRMS 360 app" },
 
-  // Job Requisition - project and decision trail
+  // Job Requisition - what is asked for (reporting manager, experience, skills), the project, and the approval trail
   { dt: "Job Requisition", fieldname: "custom_project", label: "Project", fieldtype: "Link", options: "Project", insert_after: "department" },
+  { dt: "Job Requisition", fieldname: "custom_reporting_manager", label: "Reporting Manager", fieldtype: "Link", options: "Employee", insert_after: "custom_project" },
+  { dt: "Job Requisition", fieldname: "custom_experience", label: "Experience Required", fieldtype: "Data", insert_after: "custom_reporting_manager" },
+  { dt: "Job Requisition", fieldname: "custom_key_skills", label: "Key Skills", fieldtype: "Small Text", insert_after: "custom_experience" },
   { dt: "Job Requisition", fieldname: "custom_approved_by", label: "Decided By", fieldtype: "Link", options: "User", read_only: 1, insert_after: "completed_on" },
   { dt: "Job Requisition", fieldname: "custom_approved_on", label: "Decided On", fieldtype: "Datetime", read_only: 1, insert_after: "custom_approved_by" },
   { dt: "Job Requisition", fieldname: "custom_decision_note", label: "Decision Note", fieldtype: "Small Text", insert_after: "custom_approved_on" },
@@ -105,14 +108,31 @@ export const SOURCES = ["Careers Page", "LinkedIn", "Naukri", "Employee Referral
 // frappe.utils and frappe.get_all are available. Comprehensions can't see the script's local variables (only their
 // own loop variable), so filters that need another variable are written as plain loops.
 
-// Requisitions have no approval step: they're open when raised, and HR holds, resumes or closes them. This only
-// records who last changed the status, and when.
+// A requisition is an internal request to hire: it waits for an HR Manager to approve it (never their own), and only
+// an approved one becomes a job opening. Every status change records who made it and when.
 const REQUISITION_DECISION = `
 old = doc.get_doc_before_save()
 prev = old.status if old else None
+if not old and doc.status != "Pending":
+    doc.status = "Pending"
 if old and doc.status != prev:
+    if doc.status in ("Open & Approved", "Rejected", "On Hold"):
+        roles = frappe.get_all("Has Role", filters={"parent": frappe.session.user, "parenttype": "User"}, pluck="role")
+        if frappe.session.user != "Administrator" and not ("HR Manager" in roles or "System Manager" in roles):
+            frappe.throw("Only an HR Manager can approve, hold or reject a job requisition.")
+        requester = frappe.db.get_value("Employee", doc.requested_by, "user_id") if doc.requested_by else None
+        if requester and requester == frappe.session.user and frappe.session.user != "Administrator":
+            frappe.throw("You can't approve your own requisition. Ask another HR Manager.")
     doc.custom_approved_by = frappe.session.user
     doc.custom_approved_on = frappe.utils.now()
+`;
+
+// A job opening linked to a requisition needs that requisition to be approved.
+const OPENING_NEEDS_APPROVAL = `
+if doc.job_requisition:
+    st = frappe.db.get_value("Job Requisition", doc.job_requisition, "status")
+    if st != "Open & Approved":
+        frappe.throw("Job requisition " + doc.job_requisition + " isn't approved (" + str(st) + "). An opening can only be created from an approved requisition.")
 `;
 
 const OFFER_APPROVAL = `
@@ -235,7 +255,8 @@ frappe.response["message"] = new
 `;
 
 export const RECRUITMENT_SCRIPTS = [
-  { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "Records who put a requisition on hold, resumed or closed it, and when (requisitions need no approval)" },
+  { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "New requisitions wait for approval; only HR Managers approve, hold or reject them, never their own" },
+  { name: "ETHX - Opening needs approved requisition", reference_doctype: "Job Opening", doctype_event: "Before Insert", script: OPENING_NEEDS_APPROVAL, what: "An opening made from a requisition needs that requisition approved" },
   { name: "ETHX - Offer approval", reference_doctype: "Job Offer", doctype_event: "Before Save", script: OFFER_APPROVAL, what: "Offer maker-checker; editing an approved offer sends it back for approval" },
   { name: "ETHX - Offer send gate", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_SEND_GATE, what: "Offers can't be sent unapproved or before all interview rounds are cleared (unless overridden with a reason)" },
   { name: "ETHX - Applicant duplicates", reference_doctype: "Job Applicant", doctype_event: "Before Insert", script: APPLICANT_DUPLICATE, what: "Blocks the same person applying twice to one opening (email or phone)" },

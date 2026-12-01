@@ -40,7 +40,7 @@ export default function Overview() {
       </>} />
       <SetupHint />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat to="/hr/recruitment/openings" icon={Briefcase} label="Open Positions" value={d ? d.openings.length : s.error ? "—" : undefined} sub={d ? `${d.reqs.filter((r) => r.status !== "On Hold").length} open requisition(s) · ${d.reqs.filter((r) => r.status === "On Hold").length} on hold` : ""} accent="#4f8cff" />
+        <Stat to="/hr/recruitment/openings" icon={Briefcase} label="Open Positions" value={d ? d.openings.length : s.error ? "—" : undefined} sub={d ? `${d.reqs.filter((r) => r.status === "Pending").length} requisition(s) awaiting approval · ${d.reqs.filter((r) => r.status === "Open & Approved").length} approved` : ""} accent="#4f8cff" />
         <Stat to="/hr/recruitment/candidates" icon={Users} label="Candidates in Process" value={d ? active.length : undefined} sub={d ? `${d.apps.length} in total` : ""} accent="var(--color-green)" />
         <Stat to="/hr/recruitment/interviews" icon={CalendarClock} label="Interviews Scheduled" value={d ? upcoming.length : undefined} sub={d ? `${toDecide.length} awaiting a decision` : ""} accent="var(--color-amber)" />
         <Stat to="/hr/recruitment/offers" icon={Handshake} label="Offers in Progress" value={d ? d.offers.filter((o) => ["Draft", "Pending Approval", "Approved", "Sent", "Accepted"].includes(offerStage(o))).length : undefined} sub={d ? `${pendingOffers.length} need approval` : ""} accent="var(--color-red-hover)" />

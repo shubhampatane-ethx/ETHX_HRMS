@@ -1,5 +1,7 @@
-// Job openings: role, skills, salary range, careers-page publishing, vacancies and the ordered interview rounds.
-// Job posting (share links, ready-to-paste post text, where it's been posted) and AI-written descriptions.
+// Job openings: approved vacancies that recruiters source candidates for. Each one is created from an approved job
+// requisition (the internal request to hire) and carries its role, skills, salary range, vacancies and interview rounds.
+// Job posting (careers page, job portals, agencies: share links, ready-to-paste post text, where it's been posted)
+// and AI-written descriptions.
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowDown, ArrowUp, Briefcase, Copy, ExternalLink, Globe, KanbanSquare, Megaphone, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
@@ -9,7 +11,7 @@ import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel
 import { dmy, errMsg, isoDate, money, useAsync } from "../../../lib/employeePortal";
 import { commsError, generateJdWithAi, getCommsSettings, templateJd } from "../../../lib/comms";
 import { useAuth } from "../../../context/AuthContext";
-import { listApplicants, listOffers, listOpenings, listRounds, roundsOf, stageOf, vacanciesOf } from "../../../lib/recruitment";
+import { listApplicants, listOffers, listOpenings, listRequisitions, listRounds, roundsOf, stageOf, vacanciesOf } from "../../../lib/recruitment";
 import { enc, HiringTypeBadge, SetupHint } from "./shared";
 import { HIRING_TYPES } from "../../../lib/recruitmentFlow";
 import { alertDialog, confirmDialog } from "../../../components/ui/dialogs";
@@ -62,13 +64,13 @@ export default function Openings() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={Briefcase} title="Job Openings" subtitle="Positions you're hiring for, their interview rounds and how far each one has got" actions={<Button onClick={() => setModal({})}><Plus size={14} /> New Opening</Button>} />
+      <PageHeader icon={Briefcase} title="Job Openings" subtitle="Approved vacancies recruiters are filling: publish them, source candidates and track each pipeline" actions={<Button onClick={() => setModal({ choose: true })}><Plus size={14} /> New Opening</Button>} />
       <SetupHint />
       <Panel>
         <div className="mb-4 flex flex-wrap gap-2">{[["Open", "Open"], ["Closed", "Closed"], ["all", "All"]].map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}</button>)}</div>
         <Async state={openings}>
           {() => <Grid rows={rows} empty="No openings here." columns={[
-            { key: "job_title", label: "Opening", render: (o) => <span><Link to={`/hr/recruitment/openings/${enc(o.name)}`} className="hover:underline"><b className="font-medium">{o.job_title}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{[o.designation, o.department, o.location].filter(Boolean).join(" · ")}</span></Link><span className="mt-1 block"><HiringTypeBadge rec={o} /></span></span> },
+            { key: "job_title", label: "Opening", render: (o) => <span><Link to={`/hr/recruitment/openings/${enc(o.name)}`} className="hover:underline"><b className="font-medium">{o.job_title}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{[o.designation, o.department, o.location].filter(Boolean).join(" · ")}</span></Link>{o.job_requisition && <Link to="/hr/recruitment/requisitions" className="block text-[11px] text-[var(--color-text-faint)] hover:underline">From {o.job_requisition}</Link>}<span className="mt-1 block"><HiringTypeBadge rec={o} /></span></span> },
             { key: "vac", label: "Filled", render: (o) => { const s = stats.data?.[o.name]; const v = vacanciesOf(o); return <span>{s ? s.accepted : stats.data ? 0 : "…"} / {v || "—"}</span>; } },
             { key: "pipe", label: "Candidates", render: (o) => { const s = stats.data?.[o.name]; return s ? <span>{s.active} active<span className="block text-[11px] text-[var(--color-text-faint)]">{s.total} total</span></span> : "0"; } },
             { key: "rounds", label: "Rounds", render: (o) => roundsOf(o).length ? <span className="text-[11.5px]">{roundsOf(o).join(" → ")}</span> : <span className="text-[11px] text-[var(--color-amber)]">Not set</span> },
@@ -88,9 +90,44 @@ export default function Openings() {
           ]} />}
         </Async>
       </Panel>
-      {modal && <OpeningModal opening={modal.opening} onClose={() => setModal(null)} onSaved={() => { setModal(null); openings.reload(); }} />}
+      {modal?.choose && <ChooseRequisition openings={openings.data || []} onClose={() => setModal(null)} onPick={(requisition) => setModal({ requisition })} />}
+      {modal && !modal.choose && <OpeningModal opening={modal.opening} requisition={modal.requisition} onClose={() => setModal(null)} onSaved={() => { setModal(null); openings.reload(); }} />}
       {posting && <PostJobModal opening={posting} onClose={() => setPosting(null)} onChanged={openings.reload} />}
     </div>
+  );
+}
+
+/** A new opening starts from an approved requisition that hasn't been opened yet. */
+function ChooseRequisition({ openings, onClose, onPick }) {
+  const opened = new Set(openings.map((o) => o.job_requisition).filter(Boolean));
+  const reqs = useAsync(() => listRequisitions([["status", "=", "Open & Approved"]]).then((r) => r.filter((x) => !opened.has(x.name))), []);
+  return (
+    <Modal title="New Job Opening" onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-[12px] text-[var(--color-text-muted)]">A job opening is an approved vacancy. Choose the approved requisition it comes from - its position, department, vacancies, experience and budget are filled in for you.</p>
+        <Async state={reqs}>
+          {(rows) => rows.length === 0 ? (
+            <Notice tone="info">No approved requisitions are waiting to be opened. Raise one under <Link to="/hr/recruitment/requisitions" className="font-medium underline">Job Requisitions</Link> and have an HR Manager approve it.</Notice>
+          ) : (
+            <div className="max-h-[22rem] overflow-y-auto rounded-lg border border-[var(--color-border)]">
+              {rows.map((r) => (
+                <button key={r.name} type="button" onClick={() => onPick(r)} className="flex w-full items-center justify-between gap-3 border-b border-[var(--color-border)] px-3 py-2.5 text-left last:border-0 hover:bg-[var(--color-surface-2)]">
+                  <span className="min-w-0">
+                    <span className="block text-[13px] font-medium text-[var(--color-text)]">{r.designation} × {r.no_of_positions}</span>
+                    <span className="block truncate text-[11.5px] text-[var(--color-text-faint)]">{[r.name, r.department, r.custom_experience, r.requested_by_name && `requested by ${r.requested_by_name}`, r.expected_by && `needed by ${dmy(r.expected_by)}`].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <span className="shrink-0 text-[12px] font-medium text-[var(--color-red-hover)]">Open →</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </Async>
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3">
+          <button type="button" onClick={() => onPick(null)} className="text-[11.5px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:underline">Create Without a Requisition</button>
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -236,15 +273,21 @@ export function RoundsPicker({ value, onChange, designation }) {
   );
 }
 
-export function OpeningModal({ opening, onClose, onSaved }) {
-  const o = opening || {};
+export function OpeningModal({ opening, requisition, onClose, onSaved }) {
+  // A new opening made from an approved requisition starts with what the requisition asked for.
+  const r = !opening && requisition ? requisition : null;
+  const o = opening || (r ? {
+    job_title: r.designation, designation: r.designation, department: r.department, company: r.company, vacancies: r.no_of_positions, closes_on: r.expected_by, upper_range: r.expected_compensation || "",
+    custom_skills: r.custom_key_skills, custom_experience: r.custom_experience, custom_hiring_type: r.custom_hiring_type, custom_client: r.custom_client, publish: r.custom_hiring_type?.startsWith("External") ? 0 : 1,
+  } : {});
+  const linkedReq = r?.name || o.job_requisition || "";
   const [f, setF] = useState({
     job_title: o.job_title || "", designation: o.designation || "", department: o.department || "", company: o.company || "", location: o.location || "", employment_type: o.employment_type || "",
     vacancies: o.vacancies || o.planned_vacancies || 1, closes_on: o.closes_on || "", currency: o.currency || "INR", lower_range: o.lower_range || "", upper_range: o.upper_range || "", salary_per: o.salary_per || "Year",
     publish_salary_range: Number(o.publish_salary_range) === 1, publish: Number(o.publish) === 1, custom_skills: o.custom_skills || "", custom_experience: o.custom_experience || "", description: "", rounds: roundsOf(o),
     custom_hiring_type: o.custom_hiring_type || "Internal - ETHX", custom_client: o.custom_client || "", custom_recruiter: o.custom_recruiter || "",
   });
-  const full = useAsync(() => (o.name ? frappe.getDoc("Job Opening", o.name) : Promise.resolve(null)), [o.name]);
+  const full = useAsync(() => (o.name ? frappe.getDoc("Job Opening", o.name) : r ? frappe.getDoc("Job Requisition", r.name).then((d) => ({ description: d?.description || "" })).catch(() => null) : Promise.resolve(null)), [o.name, r?.name]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }));
@@ -289,7 +332,7 @@ export function OpeningModal({ opening, onClose, onSaved }) {
         publish_salary_range: f.publish_salary_range ? 1 : 0, publish: f.publish ? 1 : 0, custom_skills: f.custom_skills || null, custom_experience: f.custom_experience || null,
         custom_interview_rounds: JSON.stringify(f.rounds), custom_hiring_type: f.custom_hiring_type, custom_client: f.custom_hiring_type.startsWith("External") ? f.custom_client.trim() || null : null, custom_recruiter: f.custom_recruiter || null, description: desc ? desc.split("\n").map((l) => `<p>${l.replace(/</g, "&lt;")}</p>`).join("") : undefined,
       };
-      if (!o.name) doc.status = "Open";
+      if (!o.name) { doc.status = "Open"; if (linkedReq) doc.job_requisition = linkedReq; }
       if (o.name) await frappe.updateDoc("Job Opening", o.name, doc);
       else await frappe.createDoc("Job Opening", doc);
       onSaved();
@@ -300,8 +343,11 @@ export function OpeningModal({ opening, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={o.name ? `Edit ${o.job_title}` : "New job opening"} onClose={onClose} wide="xl">
+    <Modal title={o.name ? `Edit ${o.job_title}` : "New Job Opening"} onClose={onClose} wide="xl">
       <form onSubmit={submit} className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {linkedReq ? (
+          <div className="lg:col-span-2"><Notice tone="info">{r ? `From approved requisition ${r.name}${r.requested_by_name ? ` (requested by ${r.requested_by_name})` : ""}. Position, vacancies, experience and budget come from the request - adjust them if needed.` : `From job requisition ${linkedReq}.`}</Notice></div>
+        ) : !o.name && <div className="lg:col-span-2"><Notice tone="warning">This opening isn't linked to an approved requisition. Use this only for a vacancy approved outside the app.</Notice></div>}
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Hiring Type"><select className={inputCls} value={f.custom_hiring_type} onChange={set("custom_hiring_type")}>{HIRING_TYPES.map((h) => <option key={h}>{h}</option>)}</select></Field>

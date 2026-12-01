@@ -121,7 +121,7 @@ const REQ_FIELDS = ["name", "designation", "department", "no_of_positions", "exp
 const REQ_BASIC = ["name", "designation", "department", "no_of_positions", "expected_compensation", "company", "status", "requested_by", "requested_by_name", "posting_date", "expected_by", "owner", "creation"];
 
 // Recruitment process fields (recruitmentFlow.js). Asked for first; sites that haven't run the setup yet fall back.
-const REQ_FLOW = ["custom_hiring_type", "custom_client"];
+const REQ_FLOW = ["custom_hiring_type", "custom_client", "custom_reporting_manager", "custom_experience", "custom_key_skills"];
 const OPEN_FLOW = ["custom_hiring_type", "custom_client", "custom_recruiter"];
 export const APP_FLOW = ["custom_follow_up_on", "custom_flow"];
 const notDenied = (e) => e?.response?.data?.exc_type !== "PermissionError";

@@ -76,7 +76,7 @@ const Payroll = lazy(() => import("./pages/hr/Payroll"));
 const Timesheets = lazy(() => import("./pages/hr/Timesheets"));
 const RecruitmentHome = lazy(() => import("./pages/hr/recruitment/Hubs").then((m) => ({ default: m.RecruitmentHome })));
 const CandidatesHub = lazy(() => import("./pages/hr/recruitment/Hubs").then((m) => ({ default: m.CandidatesHub })));
-const PositionsHub = lazy(() => import("./pages/hr/recruitment/Hubs").then((m) => ({ default: m.PositionsHub })));
+const Openings = lazy(() => import("./pages/hr/recruitment/Openings"));
 const Requisitions = lazy(() => import("./pages/hr/recruitment/Requisitions"));
 const Board = lazy(() => import("./pages/hr/recruitment/Board"));
 const CandidateProfile = lazy(() => import("./pages/hr/recruitment/CandidateProfile"));
@@ -212,8 +212,8 @@ export default function App() {
               <Route path="recruitment/reports" element={<Navigate to="/hr/recruitment?view=reports" replace />} />
               <Route path="recruitment/search" element={<Navigate to="/hr/recruitment/candidates?view=search" replace />} />
               <Route path="recruitment/my-interviews" element={<Navigate to="/hr/recruitment/interviews?tab=mine" replace />} />
-              <Route path="recruitment/requisitions" element={<Navigate to="/hr/recruitment/openings?view=requisitions" replace />} />
-              <Route path="recruitment/openings" element={<PositionsHub />} />
+              <Route path="recruitment/requisitions" element={<Requisitions />} />
+              <Route path="recruitment/openings" element={<Openings />} />
               <Route path="recruitment/openings/:opening" element={<Board />} />
               <Route path="recruitment/candidates" element={<CandidatesHub />} />
               <Route path="recruitment/candidates/:id" element={<CandidateProfile />} />
