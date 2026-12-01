@@ -83,7 +83,7 @@ export const RECRUITMENT_FIELDS = [
   { dt: "Job Offer", fieldname: "custom_ctc", label: "Offered CTC (annual)", fieldtype: "Currency", insert_after: "custom_job_opening", permlevel: 1 },
   { dt: "Job Offer", fieldname: "custom_joining_date", label: "Expected Joining Date", fieldtype: "Date", insert_after: "custom_ctc" },
   { dt: "Job Offer", fieldname: "custom_valid_till", label: "Offer Valid Till", fieldtype: "Date", insert_after: "custom_joining_date" },
-  { dt: "Job Offer", fieldname: "custom_rounds_override", label: "Interview Rounds Override Reason", fieldtype: "Small Text", insert_after: "custom_valid_till" },
+  { dt: "Job Offer", fieldname: "custom_rounds_override", label: "Offered Without Interview Rounds", fieldtype: "Small Text", insert_after: "custom_valid_till" },
   { dt: "Job Offer", fieldname: "custom_ethx_col1", fieldtype: "Column Break", insert_after: "custom_rounds_override" },
   { dt: "Job Offer", fieldname: "custom_approval_status", label: "Approval Status", fieldtype: "Select", options: sel("Draft", "Pending Approval", "Approved", "Rejected"), default: "Draft", in_list_view: 1, insert_after: "custom_ethx_col1" },
   { dt: "Job Offer", fieldname: "custom_approved_by", label: "Approved / Rejected By", fieldtype: "Link", options: "User", read_only: 1, insert_after: "custom_approval_status" },
@@ -194,8 +194,9 @@ missing = []
 for r in required:
     if r not in cleared:
         missing.append(r)
+# An offer can be released without an interview; the skipped rounds are noted on the offer.
 if missing and not (doc.custom_rounds_override or "").strip():
-    frappe.throw("Interview rounds not cleared yet: " + ", ".join(missing) + ". Clear them or give an override reason on the offer.")
+    doc.custom_rounds_override = "Offered without interview round(s): " + ", ".join(missing)
 `;
 
 const APPLICANT_DUPLICATE = `
@@ -258,7 +259,7 @@ export const RECRUITMENT_SCRIPTS = [
   { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "New requisitions wait for approval; only HR Managers approve, hold or reject them, never their own" },
   { name: "ETHX - Opening needs approved requisition", reference_doctype: "Job Opening", doctype_event: "Before Insert", script: OPENING_NEEDS_APPROVAL, what: "An opening made from a requisition needs that requisition approved" },
   { name: "ETHX - Offer approval", reference_doctype: "Job Offer", doctype_event: "Before Save", script: OFFER_APPROVAL, what: "Offer maker-checker; editing an approved offer sends it back for approval" },
-  { name: "ETHX - Offer send gate", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_SEND_GATE, what: "Offers can't be sent unapproved or before all interview rounds are cleared (unless overridden with a reason)" },
+  { name: "ETHX - Offer send gate", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_SEND_GATE, what: "Offers can't be sent unapproved; an offer sent without all interview rounds cleared notes the skipped rounds" },
   { name: "ETHX - Applicant duplicates", reference_doctype: "Job Applicant", doctype_event: "Before Insert", script: APPLICANT_DUPLICATE, what: "Blocks the same person applying twice to one opening (email or phone)" },
   { name: "ETHX - One employee per candidate", reference_doctype: "Employee", doctype_event: "Before Insert", script: EMPLOYEE_DUPLICATE, what: "Prevents converting the same candidate into two employees" },
   { name: "ETHX - Anonymise applicant", script_type: "API", api_method: "ethx_anonymise_applicant", script: ANONYMISE, what: "Anonymises a candidate completely (including sent offers, interviews and emails)" },

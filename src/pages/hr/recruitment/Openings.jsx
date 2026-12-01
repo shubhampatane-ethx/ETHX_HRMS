@@ -357,7 +357,7 @@ export function OpeningModal({ opening, onClose, onSaved }) {
             <span className="mb-1.5 block text-[12px] text-[var(--color-text-muted)]">Interview Rounds, in Order</span>
             <RoundsPicker value={f.rounds} onChange={(rounds) => setF({ ...f, rounds })} designation={f.designation} />
           </div>
-          <p className="text-[11px] text-[var(--color-text-faint)]">Offers can only be sent once every round here is Cleared, unless an HR override reason is given. Use Post Job on the openings list to share it and track where it is posted.</p>
+          <p className="text-[11px] text-[var(--color-text-faint)]">Rounds are tracked per candidate; an offer can still be released without them (the offer notes which were skipped). Use Post Job on the openings list to share it and track where it is posted.</p>
         </div>
         {err && <div className="lg:col-span-2"><Notice>{err}</Notice></div>}
         <div className="flex justify-end gap-2 lg:col-span-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : o.name ? "Save" : "Create Opening"}</Button></div>

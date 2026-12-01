@@ -514,7 +514,7 @@ export function DecideModal({ interview, applicant, onClose, onSaved }) {
 
 /* ---------------------------------- offers ---------------------------------- */
 
-/** Draft or edit an offer. Checks the opening's interview rounds and asks for an override reason if any aren't cleared. */
+/** Draft or edit an offer. An offer can be released without an interview: rounds not cleared are noted on the offer. */
 export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSaved }) {
   const rs = useAsync(() => roundsStatus(applicant, opening), [applicant.name, opening?.name]);
   const o = offer || amendFrom || {};
@@ -537,12 +537,12 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
 
   function submit(e) {
     e.preventDefault();
-    if (missing.length && !f.override.trim()) return setErr(`Rounds not cleared: ${missing.join(", ")}. Give an override reason or clear them first.`);
     if (f.valid_till && f.valid_till < f.offer_date) return setErr("The offer can't expire before the offer date.");
     if (isWeekendDay(f.joining)) return setErr(weekendMsg("The joining date"));
     if (files.some(tooBig)) return setErr("Each attachment must be 10 MB or smaller.");
     run(async () => {
-      const saved = await saveOffer(offer, { ...f, applicant: applicant.name, opening: opening?.name || applicant.job_title, amended_from: amendFrom?.name });
+      const override = f.override.trim() || (missing.length ? `Offered without interview round(s): ${missing.join(", ")}` : "");
+      const saved = await saveOffer(offer, { ...f, override, applicant: applicant.name, opening: opening?.name || applicant.job_title, amended_from: amendFrom?.name });
       const offerName = saved?.name || offer?.name;
       for (const file of files) await frappe.uploadFile(file, { doctype: "Job Offer", docname: offerName, isPrivate: true });
       if (!["Offer", "Hired"].includes(stageOf(applicant))) { try { await moveStage(applicant, "Offer", { note: `Offer ${saved.name} drafted` }); } catch { /* keep the offer */ } }
@@ -553,7 +553,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
   return (
     <Modal title={`${offer ? "Edit" : amendFrom ? "Revise" : "Draft"} Offer · ${applicant.applicant_name}`} onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-3">
-        {rs.data && rs.data.required.length > 0 && (missing.length ? <Notice tone="info">Interview rounds not cleared yet: <b>{missing.join(", ")}</b>. The offer can be drafted, but sending it needs an override reason.</Notice> : <Notice tone="info">All {rs.data.required.length} interview round(s) cleared.</Notice>)}
+        {rs.data && rs.data.required.length > 0 && (missing.length ? <Notice tone="info">Interview rounds not cleared: <b>{missing.join(", ")}</b>. You can still release the offer - the offer notes which rounds were skipped.</Notice> : <Notice tone="info">All {rs.data.required.length} interview round(s) cleared.</Notice>)}
         <Row>
           <LinkField label="Designation" linkDoctype="Designation" value={f.designation} onChange={(v) => setF({ ...f, designation: v })} required frappe={frappe} />
           <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />
@@ -578,7 +578,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
           <input type="file" multiple accept=".pdf,.doc,.docx" className={inputCls} onChange={(e) => setFiles([...e.target.files])} />
           <p className="text-[11px] text-[var(--color-text-faint)]">PDF or Word, up to 10 MB each. Attached files are emailed with the offer when it's sent.</p>
         </div>
-        {missing.length > 0 && <Field label="Override Reason (Required to Send Without All Rounds Cleared)"><input className={inputCls} value={f.override} onChange={(e) => setF({ ...f, override: e.target.value })} /></Field>}
+        {missing.length > 0 && <Field label="Why Offer Without These Rounds? (Optional)"><input className={inputCls} value={f.override} onChange={(e) => setF({ ...f, override: e.target.value })} /></Field>}
         <p className="text-[11px] text-[var(--color-text-faint)]">The offer is saved as a draft. It then needs approval by an HR Manager other than you before it can be sent.</p>
         {err && <Notice>{err}</Notice>}
         <Buttons onClose={onClose} busy={busy} label={offer ? "Save Offer" : "Save Draft"} />
