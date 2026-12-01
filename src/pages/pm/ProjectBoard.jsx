@@ -56,7 +56,7 @@ function Metric({ icon: Icon, label: l, value, sub, children }) {
 }
 
 /** Summary tiles + project cards. `list` is already filtered; `all` is every project (for the tiles). */
-export function ProjectBoard({ all, list, assignments, employees, nameOf, isAdmin, onEnd, approver, me, onFlow }) {
+export function ProjectBoard({ all, list, assignments, employees, nameOf, isAdmin, approver, me, onFlow }) {
   const insights = useAsync(() => loadProjectInsights(all, assignments, employees), [all, assignments, employees]);
   const data = insights.data;
   const live = all.filter((p) => isLive(p) && !["Completed", "Cancelled"].includes(p.status));
@@ -80,13 +80,13 @@ export function ProjectBoard({ all, list, assignments, employees, nameOf, isAdmi
         <Stat icon={AlertTriangle} label="Delayed or Overdue" value={totals?.delayed} sub="Live projects needing attention" accent="var(--color-red-hover)" />
       </div>
       {list.length === 0 ? <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]"><Empty icon={Briefcase} text="No projects here." /></div> : list.map((p) => (
-        <ProjectCard key={p.name} p={p} info={data?.[p.name]} loading={insights.loading} nameOf={nameOf} isAdmin={isAdmin} onEnd={onEnd} approver={approver} me={me} onFlow={onFlow} />
+        <ProjectCard key={p.name} p={p} info={data?.[p.name]} loading={insights.loading} nameOf={nameOf} isAdmin={isAdmin} approver={approver} me={me} onFlow={onFlow} />
       ))}
     </div>
   );
 }
 
-function ProjectCard({ p, info, loading, nameOf, isAdmin, onEnd, approver, me, onFlow }) {
+function ProjectCard({ p, info, loading, nameOf, isAdmin, approver, me, onFlow }) {
   const [open, setOpen] = useState(false);
   const ended = ["Completed", "Cancelled"].includes(p.status);
   const manager = managerOf(p);
@@ -129,7 +129,7 @@ function ProjectCard({ p, info, loading, nameOf, isAdmin, onEnd, approver, me, o
             <button type="button" onClick={() => onFlow?.(p, "approve")} className="flex items-center gap-1 rounded-md bg-[var(--color-red)] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[var(--color-red-hover)]"><CheckCircle2 size={13} /> Approve & Activate</button>
           </> : <span className="text-[12px] text-[var(--color-text-muted)]">Waiting for approval</span>)}
           {live && !ended && <Link to={`/pm/assignments?assign=${encodeURIComponent(p.name)}`} className="flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-[12px] text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"><Plus size={13} /> Assign</Link>}
-          {live && !ended && isAdmin && <button type="button" onClick={() => onEnd(p)} className="flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Flag size={13} /> End Project</button>}
+          {live && !ended && mine && <Link to={`${to}?review=1`} className="flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Flag size={13} /> Review & Close</Link>}
           {live && <Link to={to} className="flex items-center gap-1 rounded-md bg-[var(--color-red)] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[var(--color-red-hover)]">Open <ArrowRight size={13} /></Link>}
         </div>
       </div>

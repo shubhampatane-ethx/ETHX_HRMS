@@ -30,6 +30,7 @@ import { QA_PROPERTIES, QA_SCRIPTS } from "./qaFixesSetup";
 import { PROJECT_FLOW_DOCTYPES, PROJECT_FLOW_FIELDS, PROJECT_FLOW_SCRIPTS } from "./projectFlowSetup";
 import { PROJECT_WORK_DOCTYPES, PROJECT_WORK_FIELDS, PROJECT_WORK_SCRIPTS } from "./projectWorkSetup";
 import { PROJECT_TIME_DOCTYPES, PROJECT_TIME_SCRIPTS } from "./projectTimeSetup";
+import { PROJECT_CLOSE_SCRIPTS } from "./projectCloseSetup";
 
 export const MODULES = [
   // First, so later modules can add fields to doctypes created here.
@@ -57,6 +58,7 @@ export const MODULES = [
   { id: "projectFlow", label: "Project setup & approval", doctypes: PROJECT_FLOW_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROJECT_FLOW_FIELDS, scripts: PROJECT_FLOW_SCRIPTS, track: ["Project"] },
   { id: "projectWork", label: "Project tasks & allocation", doctypes: PROJECT_WORK_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROJECT_WORK_FIELDS, scripts: PROJECT_WORK_SCRIPTS, track: ["Task"] },
   { id: "projectTime", label: "Project time: caps & adjustments", doctypes: PROJECT_TIME_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: PROJECT_TIME_SCRIPTS, track: [] },
+  { id: "projectClose", label: "Project review, billing & closure", fields: [], scripts: PROJECT_CLOSE_SCRIPTS, track: [] },
   { id: "pageAccess", label: "Page access", fields: PAGE_ACCESS_FIELDS, scripts: PAGE_ACCESS_SCRIPTS, track: [] },
   { id: "contractors", label: "Contractors", records: CONTRACTOR_RECORDS, permissions: CONTRACTOR_PERMISSIONS, fields: CONTRACTOR_FIELDS, scripts: CONTRACTOR_SCRIPTS, retiredScripts: CONTRACTOR_RETIRED_SCRIPTS, track: [] },
   { id: "training", label: "Training changes", fields: [], scripts: [], track: TRAINING_TRACK, properties: TRAINING_PROPERTIES },

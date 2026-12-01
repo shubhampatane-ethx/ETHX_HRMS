@@ -13,7 +13,7 @@ import { confirmDialog, notify } from "../../components/ui/dialogs";
 const hrs = (n) => `${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 1 })} h`;
 const TA_TONE = { Active: "var(--color-green)", Completed: "#2563eb", Released: "var(--color-text-muted)" };
 
-export function ProjectTasks({ project, team, nameOf, canManage, live }) {
+export function ProjectTasks({ project, team, nameOf, canManage, live, ended = false }) {
   const tasks = useAsync(() => listProjectTasks(project.name), [project.name]);
   const assigned = useAsync(() => listTaskAssignments(project.name), [project.name]);
   const [modal, setModal] = useState(null);
@@ -34,7 +34,7 @@ export function ProjectTasks({ project, team, nameOf, canManage, live }) {
       action={canManage && live ? <Button onClick={() => setModal({ kind: "task" })}><Plus size={14} /> New Task</Button> : null}>
       {budget > 0 && <div className="mb-4 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-surface-2)]"><div className="h-full rounded-full" style={{ width: `${Math.min(100, (planned / budget) * 100)}%`, background: planned > budget ? "var(--color-red-hover)" : "#2563eb" }} /></div>}
       <Async state={tasks}>
-        {() => list.length === 0 ? <Empty icon={ListChecks} text={live ? "No tasks yet. Create the project's tasks with their planned hours." : "Tasks can be added once the project is Active."} /> : (
+        {() => list.length === 0 ? <Empty icon={ListChecks} text={ended ? "This project had no tasks." : live ? "No tasks yet. Create the project's tasks with their planned hours." : "Tasks can be added once the project is Active."} /> : (
           <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
             {list.map((t) => {
               const people = rows.filter((a) => a.task === t.name);

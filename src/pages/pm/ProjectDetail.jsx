@@ -3,7 +3,7 @@
 // and people joining or leaving. Managers move the stage and add notes; HR / the Administrator can also hand the
 // project to a new manager (e.g. when the current one leaves); only the Administrator ends it.
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Briefcase, CalendarClock, CalendarRange, Check, CircleDot, Flag, Gauge, History, MessageSquare, PauseCircle, Pencil, Plus, UserCog, UserMinus, UserPlus, Users, XCircle } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { useAuth } from "../../context/AuthContext";
@@ -19,6 +19,7 @@ import { TeamMemberSearch } from "../../components/TeamMemberSearch";
 import { confirmDialog } from "../../components/ui/dialogs";
 import { ProjectTasks } from "./ProjectTasks";
 import { approvalOf, isLive } from "../../lib/projectFlow";
+import { BudgetPanel, ReleasedTeam, ReviewCloseModal } from "./ProjectClosure";
 
 const ACTIVE = ["Open", "Working", "Pending Review", "Overdue"];
 const label = (p) => (p.project_name && p.project_name !== p.name ? p.project_name : p.name);
@@ -34,13 +35,15 @@ export default function ProjectDetail() {
   const seesAll = hasPermission(user, "dashboard.admin") || hasPermission(user, "dashboard.hr");
   const isAdmin = seesAll; // HR and the Administrator may end projects and close stages
   const project = useAsync(() => frappe.getDoc("Project", id), [id]);
-  const employees = useAsync(() => listTry("Employee", { fields: ["name", "employee_name", "user_id", "designation", "department", "status", "image"], orderBy: "employee_name asc" }, ["name", "employee_name", "user_id", "status"]), []);
+  const employees = useAsync(() => listTry("Employee", { fields: ["name", "employee_name", "user_id", "designation", "department", "status", "image", "custom_is_contractor"], orderBy: "employee_name asc" }, ["name", "employee_name", "user_id", "status"]), []);
   const tasks = useAsync(listAssignments, []);
   const byUser = useMemo(() => peopleIndex(employees.data), [employees.data]);
   const nameOf = (email) => byUser[email]?.employee_name || email;
   const team = useMemo(() => (tasks.data || []).map(parseAssignment).filter((a) => a.project === id).map((a) => ({ ...a, employee: byUser[a.assignees[0]] })), [tasks.data, id, byUser]);
   const timeline = useAsync(() => (tasks.data && employees.data ? loadProjectTimeline(id, team, nameOf) : Promise.resolve(null)), [id, tasks.data, employees.data]);
-  const [modal, setModal] = useState(null);
+  // ?review=1 (from the projects list) opens Review & Close.
+  const [params, setParams] = useSearchParams();
+  const [modal, setModal] = useState(() => (params.get("review") ? { kind: "review" } : null));
   const [msg, setMsg] = useState(null);
   const reload = (text) => { if (text) setMsg({ ok: true, text }); project.reload(); timeline.reload(); };
 
@@ -74,7 +77,8 @@ export default function ProjectDetail() {
                       <Button variant="secondary" onClick={() => setModal({ kind: "note" })}><MessageSquare size={14} /> Add Note</Button>
                       {!ended && <Button variant="secondary" onClick={() => setModal({ kind: "dates" })}><CalendarRange size={14} /> Change Dates</Button>}
                       {seesAll && !ended && <Button variant="secondary" onClick={() => setModal({ kind: "manager" })}><UserCog size={14} /> Change Manager</Button>}
-                      {!ended && <Button onClick={() => setModal({ kind: "stage" })}><ArrowRight size={14} /> Move Stage</Button>}
+                      {!ended && <Button variant={isLive(p) ? "secondary" : "primary"} onClick={() => setModal({ kind: "stage" })}><ArrowRight size={14} /> Move Stage</Button>}
+                      {!ended && isLive(p) && <Button onClick={() => setModal({ kind: "review" })}><Flag size={14} /> Review & Close</Button>}
                     </div>
                   )}
                 </div>
@@ -94,13 +98,15 @@ export default function ProjectDetail() {
               </section>
 
               {!isLive(p) && <Notice tone="info">This project is {approvalOf(p)}. Tasks and team allocations open once it is approved and Active.</Notice>}
-              <ProjectTasks project={p} team={team} nameOf={nameOf} canManage={canManage} live={isLive(p) && !ended} />
+              <ProjectTasks project={p} team={team} nameOf={nameOf} canManage={canManage} live={isLive(p) && !ended} ended={ended} />
 
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
                 <Panel title="Project Timeline" hint="Every stage move, date change, manager handover, note and team change, newest first" className="xl:col-span-2">
                   <Async state={timeline}>{(events) => (events ? <Timeline events={events} /> : null)}</Async>
                 </Panel>
                 <div className="space-y-5">
+                  <BudgetPanel project={p} />
+                  {ended && <ReleasedTeam team={past} nameOf={nameOf} />}
                   <Panel title="Current Team" action={canManage && !ended ? <Link to={`/pm/assignments?assign=${encodeURIComponent(p.name)}`} className="flex items-center gap-1 text-[12px] text-[var(--color-red-hover)] hover:underline"><Plus size={12} /> Assign</Link> : null}>
                     <Async state={tasks}>{() => (current.length === 0 ? <Empty icon={Users} text="No one is assigned right now." /> : <TeamList rows={current} today={today} nameOf={nameOf} />)}</Async>
                   </Panel>
@@ -108,6 +114,7 @@ export default function ProjectDetail() {
                 </div>
               </div>
 
+              {modal?.kind === "review" && canManage && <ReviewCloseModal project={p} isAdmin={isAdmin} team={team} onClose={() => { setModal(null); if (params.get("review")) setParams({}); }} onClosed={(t) => { setModal(null); setParams({}); tasks.reload(); reload(t); }} onExtended={(t) => { setModal(null); setParams({}); reload(t); }} />}
               {modal?.kind === "stage" && <StageModal p={p} stage={stage} isAdmin={isAdmin} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); reload(t); }} />}
               {modal?.kind === "note" && <NoteModal p={p} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); reload(t); }} />}
               {modal?.kind === "dates" && <DatesModal p={p} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); reload(t); }} />}
@@ -258,7 +265,7 @@ function StageModal({ p, stage, isAdmin, onClose, onSaved }) {
       <form onSubmit={submit} className="space-y-4">
         <div className="flex items-center gap-2 text-[12.5px] text-[var(--color-text-muted)]">Now <StagePill stage={stage} /></div>
         <div className="grid grid-cols-2 gap-2">
-          {PROJECT_STAGES.filter((s) => s !== stage).map((s) => {
+          {PROJECT_STAGES.filter((s) => s !== stage && s !== "Closed").map((s) => {
             const locked = ENDING_STAGES.includes(s) && !isAdmin;
             return (
               <button key={s} type="button" disabled={locked} title={locked ? "Only the Administrator ends a project" : undefined} onClick={() => setTo(s)} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${to === s ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}>
@@ -267,6 +274,7 @@ function StageModal({ p, stage, isAdmin, onClose, onSaved }) {
             );
           })}
         </div>
+        <p className="text-[11.5px] text-[var(--color-text-faint)]">To close the project, use Review & Close - it checks tasks, hours and billing and records the sign-off.</p>
         <Field label={needsNote ? "Reason" : "Note (Optional)"} hint="Shown on the project timeline"><textarea rows={3} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder={to === "On Hold" ? "e.g. Waiting for client sign-off" : to === "Testing" ? "e.g. Build 1.2 handed to QA" : ""} /></Field>
         {ending && <Notice tone="info">{to === "Closed" ? "Closing" : "Cancelling"} ends the project: it no longer takes timesheets, and contractors who only work on it lose their login.</Notice>}
         {err && <Notice>{err}</Notice>}

@@ -11,11 +11,10 @@ import { assigneeKey, capacityCheck, createAssignment, hoursForPct, isLoginKey, 
 import { assertManagerRuleInstalled, loadProjectRoles, managerOf, managesProject, setProjectManager } from "../../lib/projectRoles";
 import { hasPermission } from "../../permissions/roles";
 import { matchesSearch, TeamMemberSearch } from "../../components/TeamMemberSearch";
-import { endProject, previewEndProject } from "../../lib/contractors";
 import { alertDialog, confirmDialog } from "../../components/ui/dialogs";
 import { ProjectBoard } from "./ProjectBoard";
 import { RowMenu } from "../../components/ui/RowMenu";
-import { isMonday, MONDAY_START, mondayFrom, setStage, stageOf, STAGE_PATH } from "../../lib/projectLifecycle";
+import { isMonday, MONDAY_START, mondayFrom, stageOf, STAGE_PATH } from "../../lib/projectLifecycle";
 import { approvalOf, approveProject, BILLING_TYPES, canApproveProjects, deleteDraft, getProjectRules, isLive, missingForSubmit, returnToDraft, saveProject, submitForApproval } from "../../lib/projectFlow";
 import { notify } from "../../components/ui/dialogs";
 
@@ -118,24 +117,6 @@ export function PMProjects() {
   }
   const [returning, setReturning] = useState(null);
 
-  async function end(p) {
-    try {
-      const { remove, kept } = await previewEndProject(p.name);
-      const lines = [`End ${projectLabel(p)}? It is marked Completed.`];
-      if (remove.length) {
-        lines.push(`\nThese contractors' logins and details are deleted permanently. This can't be undone. Their timesheets stay, with just their name:`);
-        remove.forEach((c) => lines.push(`• ${c.name}${c.unsubmitted ? ` (${c.unsubmitted} timesheet(s) not submitted yet: they can no longer submit them)` : ""}`));
-      }
-      if (kept.length) lines.push(`\nStaying because they work on another live project: ${kept.map((c) => c.name).join(", ")}.`);
-      if (!(await confirmDialog({ title: "End Project", message: lines.join("\n"), danger: true, confirmLabel: remove.length ? "End and delete contractors" : "End project" }))) return;
-      await endProject(p.name);
-      await setStage(p.name, stageOf(p), "Closed").catch(() => {});
-      projects.reload();
-      assignments.reload();
-    } catch (e) {
-      alertDialog({ tone: "error", message: errMsg(e, "Couldn't end this project.") });
-    }
-  }
   const nameOf = (key) => (employees.data || []).find((e) => e.user_id === key || e.name === key)?.employee_name || key;
   const [stageFilter, setStageFilter] = useState("live");
   // Drafts and projects waiting for approval have their own chips; the stage chips are for Active projects.
@@ -155,7 +136,7 @@ export function PMProjects() {
         <div className="w-full sm:w-72"><input className={inputCls} placeholder="Search project, company, manager…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
       <Async state={projects}>
-        {(list) => (ready ? <ProjectBoard all={list} list={list.filter((p) => inFilter(p) && matches(p))} assignments={rows} employees={employees.data} nameOf={nameOf} isAdmin={isAdmin} onEnd={end} approver={approver} me={user.email} onFlow={flow} /> : <Panel><p className="text-[13px] text-[var(--color-text-muted)]">Loading team and hours…</p></Panel>)}
+        {(list) => (ready ? <ProjectBoard all={list} list={list.filter((p) => inFilter(p) && matches(p))} assignments={rows} employees={employees.data} nameOf={nameOf} isAdmin={isAdmin} approver={approver} me={user.email} onFlow={flow} /> : <Panel><p className="text-[13px] text-[var(--color-text-muted)]">Loading team and hours…</p></Panel>)}
       </Async>
       {(open || editing) && <ProjectModal project={editing} employees={employees.data || []} onClose={() => { setOpen(false); setEditing(null); }} onSaved={(msg) => { setOpen(false); setEditing(null); notify({ tone: "success", title: msg }); projects.reload(); }} />}
       {returning && <ReturnModal project={returning} onClose={() => setReturning(null)} onSaved={() => { setReturning(null); notify({ tone: "success", title: `${projectLabel(returning)} returned to draft.` }); projects.reload(); }} />}
