@@ -16,7 +16,7 @@ export default function RecruitmentSetup() {
   const isAdmin = user?.email === "Administrator";
   return (
     <div className="space-y-5">
-      <PageHeader icon={Settings2} title="Recruitment Setup" subtitle="One-time setup and candidate data retention" />
+      <PageHeader icon={Settings2} title="Recruitment Setup" subtitle="One-time setup, and how long rejected candidates' data is kept before it is anonymised" />
       {isAdmin ? <><Notice tone="info">Setup runs automatically when you sign in; re-run it from <Link to="/admin/roles" className="underline">Admin › Roles &amp; Permissions</Link>.</Notice><SetupIssues /></> : <Notice tone="info">The one-time setup is done by the Administrator. Data retention is below.</Notice>}
       <Retention />
     </div>

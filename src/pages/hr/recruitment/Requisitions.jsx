@@ -1,5 +1,5 @@
 // Job requisitions: a manager asks for a hire and it is open straight away (no approval step); HR can edit it, put it
-// on hold or close it (filled or no longer needed), and turns it into a job opening. Project Managers use the same
+// on hold or close it (filled or no longer needed). Openings are created under Openings & Pipeline. Project Managers use the same
 // screen in "mine" mode.
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -8,10 +8,10 @@ import { frappe } from "../../../lib/api/frappeClient";
 import { Button, DateField, LinkField } from "../../../components/ui/primitives";
 import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel } from "../../../components/employee/EmployeeShell";
 import { dmy, errMsg, getMyEmployee, isoDate, money, useAsync } from "../../../lib/employeePortal";
-import { listOpenings, listRequisitions, openingFromRequisition } from "../../../lib/recruitment";
+import { listOpenings, listRequisitions } from "../../../lib/recruitment";
 import { useAuth } from "../../../context/AuthContext";
 import { HiringTypeBadge, SetupHint } from "./shared";
-import { HIRING_TYPES, isExternal } from "../../../lib/recruitmentFlow";
+import { HIRING_TYPES } from "../../../lib/recruitmentFlow";
 import { confirmDialog } from "../../../components/ui/dialogs";
 import { generateJdWithAi, templateJd } from "../../../lib/comms";
 
@@ -62,7 +62,6 @@ export default function Requisitions({ mine = false }) {
             { key: "opening", label: "Opening", render: (r) => (byReq[r.name] || []).map((o) => <Link key={o.name} to={`/hr/recruitment/openings/${encodeURIComponent(o.name)}`} className="block text-[12px] text-[var(--color-red-hover)] hover:underline">{o.job_title} <ExternalLink size={10} className="inline" /></Link>) },
             { key: "_a", label: "", render: (r) => (
               <div className="flex justify-end gap-1.5 whitespace-nowrap">
-                {!mine && isOpen(r) && !(byReq[r.name] || []).length && <button type="button" onClick={() => setModal({ kind: "opening", req: r })} className={actBtn}><Plus size={13} /> Create Opening</button>}
                 {!isClosed(r) && <button type="button" onClick={() => setModal({ kind: "edit", req: r })} className={actBtn}><Pencil size={13} /> Edit</button>}
                 {isOpen(r) && <button type="button" onClick={() => setModal({ kind: "decide", req: r, to: "On Hold" })} className={actBtn}><PauseCircle size={13} /> Hold</button>}
                 {stateOf(r) === "On Hold" && <button type="button" onClick={() => setModal({ kind: "decide", req: r, to: "Open & Approved" })} className={actBtn}><PlayCircle size={13} /> Resume</button>}
@@ -76,7 +75,6 @@ export default function Requisitions({ mine = false }) {
       {modal?.kind === "edit" && <RequisitionModal req={modal.req} me={me.data} mine={mine} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
       {modal?.kind === "decide" && <DecideModal req={modal.req} to={modal.to} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
       {modal?.kind === "close" && <DecideModal req={modal.req} to="close" onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
-      {modal?.kind === "opening" && <CreateOpeningModal req={modal.req} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
     </div>
   );
 }
@@ -228,36 +226,3 @@ function DecideModal({ req, to, onClose, onSaved }) {
     </Modal>
   );
 }
-
-function CreateOpeningModal({ req, onClose, onSaved }) {
-  const [f, setF] = useState({ job_title: req.designation, publish: !isExternal(req), closes_on: req.expected_by || "", recruiter: "" });
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true);
-    setErr("");
-    try {
-      await openingFromRequisition(req, { job_title: f.job_title, publish: f.publish ? 1 : 0, closes_on: f.closes_on || null, company: req.company, custom_hiring_type: req.custom_hiring_type || "Internal - ETHX", custom_client: req.custom_client || null, custom_recruiter: f.recruiter || null });
-      onSaved();
-    } catch (x) {
-      setErr(errMsg(x, "Couldn't create the opening."));
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal title="Create Job Opening" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-3">
-        <p className="text-[12px] text-[var(--color-text-muted)]">Copies the role, department, positions ({req.no_of_positions}), budget and description from {req.name}. You can add skills, salary range and interview rounds on the opening afterwards.</p>
-        <p><HiringTypeBadge rec={req} /></p>
-        <Field label="Job Title"><input required className={inputCls} value={f.job_title} onChange={(e) => setF({ ...f, job_title: e.target.value })} /></Field>
-        <LinkField label="Recruiter (Sources and Links CVs)" linkDoctype="User" titleField="full_name" value={f.recruiter} onChange={(v) => setF({ ...f, recruiter: v })} frappe={frappe} />
-        <DateField label="Applications Close on (Optional)" value={f.closes_on} onChange={(v) => setF({ ...f, closes_on: v })} />
-        <label className="flex items-center gap-2 text-[12px] text-[var(--color-text-muted)]"><input type="checkbox" checked={f.publish} onChange={(e) => setF({ ...f, publish: e.target.checked })} /> Publish on the careers page</label>
-        {err && <Notice>{err}</Notice>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create Opening"}</Button></div>
-      </form>
-    </Modal>
-  );
-}
-
