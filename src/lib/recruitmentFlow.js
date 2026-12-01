@@ -125,7 +125,7 @@ export function flowState(applicant, ctx = {}) {
   rows.forEach((r) => { r.state = r.done ? "done" : r.id === current ? "current" : "upcoming"; });
   const requirement = [
     { ...REQUIREMENT_STEPS[0], state: ctx.opening ? "done" : "upcoming", data: ctx.opening ? { note: hiringTypeLabel(ctx.opening) + (ctx.opening.custom_client ? ` · ${ctx.opening.custom_client}` : "") } : null },
-    { ...REQUIREMENT_STEPS[1], state: !req || req.status === "Open & Approved" || req.status === "Filled" ? "done" : "current", data: req ? { note: `${req.name} · ${req.status}${req.custom_approved_by ? ` by ${req.custom_approved_by}` : ""}` } : { note: "Opening created directly (no requisition)" } },
+    { ...REQUIREMENT_STEPS[1], state: !req || req.status === "Open & Approved" || req.status === "Filled" ? "done" : "current", data: req ? { note: `${req.name} · ${req.status}${req.custom_approved_by ? ` by ${req.custom_approved_by}` : ""}` } : { note: "Approved project - opening created directly" } },
   ];
   return { path, flow, steps: rows, requirement, current, currentStep: rows.find((r) => r.id === current) || null, ended, onHold, offer, followUp: flow.client_decision?.follow_up || applicant?.custom_follow_up_on || null, complete: !ended && !current };
 }

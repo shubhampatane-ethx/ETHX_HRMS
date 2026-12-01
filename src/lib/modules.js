@@ -25,7 +25,7 @@ export const MODULES = [
   {
     id: "recruitment",
     label: "Recruitment Cycle",
-    hint: "Requisitions, openings and job posting, candidates and CV search, interviews, offers and onboarding of new joiners.",
+    hint: "Job openings and job posting, candidates and CV search, interviews, offers and onboarding of new joiners.",
     pages: ["/hr/recruitment", "/hr/onboarding", "/hr/setup/recruitment-analytics", "/pm/requisitions", "/pm/interviews", "/employee/interviews"],
   },
   {

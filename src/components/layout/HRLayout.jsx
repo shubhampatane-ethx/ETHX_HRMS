@@ -1,6 +1,6 @@
 import { Outlet, useLocation } from "react-router-dom";
 import { PageLoading } from "../PageLoading";
-import { ArrowLeft, Briefcase, ClipboardList, HeartHandshake, Layers, Cake, CalendarCheck, CalendarClock, Contact, FileBarChart2, FileSignature, FileText, Gauge, GraduationCap, Inbox, Kanban, Laptop, LayoutDashboard, LayoutGrid, Megaphone, Network, Repeat, Settings2, SlidersHorizontal, Timer, TrendingUp, UserPlus, UserRound, Users, Wallet } from "lucide-react";
+import { ArrowLeft, Briefcase, HeartHandshake, Layers, Cake, CalendarCheck, CalendarClock, Contact, FileBarChart2, FileSignature, FileText, Gauge, GraduationCap, Inbox, Kanban, Laptop, LayoutDashboard, LayoutGrid, Megaphone, Network, Repeat, Settings2, SlidersHorizontal, Timer, TrendingUp, UserPlus, UserRound, Users, Wallet } from "lucide-react";
 import { useMemo, Suspense } from "react";
 import { Sidebar } from "./Sidebar";
 import { useAuth } from "../../context/AuthContext";
@@ -61,7 +61,6 @@ export function hrSections({ myProjects = false } = {}) {
     moduleSection("recruitment", [
       // In the order of the hiring flow: requirement -> opening -> candidates -> interviews -> offer -> joining.
       { to: "/hr/recruitment", label: "Overview & Reports", icon: LayoutGrid, end: true },
-      { to: "/hr/recruitment/requisitions", label: "Job Requisitions", icon: ClipboardList },
       { to: "/hr/recruitment/openings", label: "Job Openings", icon: Kanban },
       { to: "/hr/recruitment/candidates", label: "Candidates & CV Search", icon: Contact },
       { to: "/hr/recruitment/interviews", label: "Interviews", icon: CalendarClock },

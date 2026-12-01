@@ -4,12 +4,12 @@ import { BarChart3, Download } from "lucide-react";
 import { Button } from "../../../components/ui/primitives";
 import { Async, Grid, inputCls, PageHeader, Panel, Stat } from "../../../components/employee/EmployeeShell";
 import { daysBetween, dmy, isoDate, useAsync } from "../../../lib/employeePortal";
-import { addMonths, ALL_STAGES, downloadCsv, listApplicants, listOffers, listOpenings, listRequisitions, offerStage, stageOf, vacanciesOf } from "../../../lib/recruitment";
+import { addMonths, ALL_STAGES, downloadCsv, listApplicants, listOffers, listOpenings, offerStage, stageOf, vacanciesOf } from "../../../lib/recruitment";
 import { Activity, Clock, Handshake, Percent } from "lucide-react";
 
 async function load() {
-  const [openings, apps, offers, reqs] = await Promise.all([listOpenings(), listApplicants(), listOffers([["docstatus", "<", 2]]), listRequisitions().catch(() => [])]);
-  return { openings, apps, offers, reqs };
+  const [openings, apps, offers] = await Promise.all([listOpenings(), listApplicants(), listOffers([["docstatus", "<", 2]])]);
+  return { openings, apps, offers };
 }
 
 const median = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2); };
@@ -21,7 +21,7 @@ export default function RecruitmentReports() {
 
   const r = useMemo(() => {
     if (!s.data) return null;
-    const { openings, apps: allApps, offers: allOffers, reqs } = s.data;
+    const { openings, apps: allApps, offers: allOffers } = s.data;
     const apps = allApps.filter((a) => String(a.creation).slice(0, 10) >= since);
     const appById = Object.fromEntries(allApps.map((a) => [a.name, a]));
     const offers = allOffers.filter((o) => String(o.creation).slice(0, 10) >= since);
@@ -30,8 +30,8 @@ export default function RecruitmentReports() {
     const accepted = sent.filter((o) => o.status === "Accepted");
     // Time to hire: application created -> offer accepted (candidate response date).
     const tth = accepted.map((o) => (appById[o.job_applicant] && o.custom_response_on ? daysBetween(String(appById[o.job_applicant].creation).slice(0, 10), o.custom_response_on) - 1 : null)).filter((x) => x != null && x >= 0);
-    const filledReqs = reqs.filter((q) => q.status === "Filled" && q.completed_on && q.posting_date);
-    const ttf = filledReqs.map((q) => daysBetween(q.posting_date, q.completed_on) - 1);
+    const closedOpenings = openings.filter((o) => o.status === "Closed" && o.closed_on && (o.posted_on || o.creation));
+    const ttf = closedOpenings.map((o) => daysBetween(String(o.posted_on || o.creation).slice(0, 10), o.closed_on) - 1);
 
     const bySource = {};
     apps.forEach((a) => {
@@ -65,7 +65,7 @@ export default function RecruitmentReports() {
       ...r.stageCounts.map((x) => ["Candidates per stage", x.stage, x.n, "", "", "", ""]),
       ...r.bySource.map((b) => ["Source", b.source, `applied ${b.total}`, `shortlisted ${b.shortlisted}`, `interviewed ${b.interviewed}`, `offered ${b.offered}`, `hired ${b.hired}`]),
       ["Offers", "Sent", r.sent.length, "", "", "", ""], ["Offers", "Accepted", r.accepted.length, "", "", "", ""], ["Offers", "Acceptance rate", pct(r.accepted.length, r.answered.length), "", "", "", ""],
-      ["Time to hire (days)", "Median", median(r.tth) ?? "", "", "", "", ""], ["Time to fill requisition (days)", "Median", median(r.ttf) ?? "", "", "", "", ""],
+      ["Time to hire (days)", "Median", median(r.tth) ?? "", "", "", "", ""], ["Time to fill opening (days)", "Median", median(r.ttf) ?? "", "", "", "", ""],
     ]);
   }
 
@@ -106,7 +106,7 @@ export default function RecruitmentReports() {
               </Panel>
               <Panel title="Candidates per Stage" hint="Applications created in the period, by where they are now">
                 <Grid rows={r.stageCounts} rowKey={(x) => x.stage} columns={[{ key: "stage", label: "Stage" }, { key: "n", label: "Candidates" }]} />
-                <p className="mt-3 text-[11px] text-[var(--color-text-faint)]">Median time to fill a requisition (raised → filled): {median(r.ttf) != null ? `${median(r.ttf)} days` : "no filled requisitions yet"}. Offer statuses: {Object.entries(r.offers.reduce((m, o) => { const k = offerStage(o); m[k] = (m[k] || 0) + 1; return m; }, {})).map(([k, v]) => `${k} ${v}`).join(" · ") || "none"}.</p>
+                <p className="mt-3 text-[11px] text-[var(--color-text-faint)]">Median time to fill an opening (opened → closed): {median(r.ttf) != null ? `${median(r.ttf)} days` : "no closed openings yet"}. Offer statuses: {Object.entries(r.offers.reduce((m, o) => { const k = offerStage(o); m[k] = (m[k] || 0) + 1; return m; }, {})).map(([k, v]) => `${k} ${v}`).join(" · ") || "none"}.</p>
               </Panel>
             </div>
           </>
