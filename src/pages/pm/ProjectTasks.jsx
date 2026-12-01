@@ -1,0 +1,233 @@
+// Project Details › Tasks: the project's work tasks (planned hours, dates, priority, milestone / parent, billable) and
+// who works on each with their hour cap. A task is assigned through the person's allocation to the project; the caps
+// on a task stay within its planned hours, and the planned hours of all tasks within the project's budget hours.
+import { useMemo, useState } from "react";
+import { CheckCheck, Flag, Gauge, ListChecks, Plus, UserMinus, UserPlus } from "lucide-react";
+import { Button, DateField } from "../../components/ui/primitives";
+import { Async, Empty, Field, inputCls, Modal, Notice, Panel } from "../../components/employee/EmployeeShell";
+import { dmy, errMsg, useAsync } from "../../lib/employeePortal";
+import { assignTask, cappedHours, listProjectTasks, listTaskAssignments, PRIORITIES, saveTask, updateTaskAssignment } from "../../lib/projectTasks";
+import { RowMenu } from "../../components/ui/RowMenu";
+import { confirmDialog, notify } from "../../components/ui/dialogs";
+
+const hrs = (n) => `${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 1 })} h`;
+const TA_TONE = { Active: "var(--color-green)", Completed: "#2563eb", Released: "var(--color-text-muted)" };
+
+export function ProjectTasks({ project, team, nameOf, canManage, live }) {
+  const tasks = useAsync(() => listProjectTasks(project.name), [project.name]);
+  const assigned = useAsync(() => listTaskAssignments(project.name), [project.name]);
+  const [modal, setModal] = useState(null);
+  const reload = () => { tasks.reload(); assigned.reload(); };
+  const list = tasks.data || [];
+  const rows = assigned.data || [];
+  const budget = Number(project.custom_budget_hours) || 0;
+  const planned = list.filter((t) => !Number(t.is_group) && t.status !== "Cancelled").reduce((n, t) => n + (Number(t.expected_time) || 0), 0);
+  const nonBillable = project.custom_billing_type === "Non-Billable";
+
+  async function act(a, status, text, done) {
+    if (!(await confirmDialog({ title: status === "Released" ? "Release From Task" : "Complete", message: text, confirmLabel: status === "Released" ? "Release" : "Complete" }))) return;
+    try { await updateTaskAssignment(a.name, { status, ...(status === "Completed" ? { progress: 100 } : {}) }); notify({ tone: "success", title: done }); reload(); } catch (e) { notify({ title: "Couldn't update", message: errMsg(e, "The server refused it.") }); }
+  }
+
+  return (
+    <Panel title="Tasks" hint={budget ? `${hrs(planned)} of ${hrs(budget)} budget planned across tasks` : "Planned hours, dates and who works on each task"}
+      action={canManage && live ? <Button onClick={() => setModal({ kind: "task" })}><Plus size={14} /> New Task</Button> : null}>
+      {budget > 0 && <div className="mb-4 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-surface-2)]"><div className="h-full rounded-full" style={{ width: `${Math.min(100, (planned / budget) * 100)}%`, background: planned > budget ? "var(--color-red-hover)" : "#2563eb" }} /></div>}
+      <Async state={tasks}>
+        {() => list.length === 0 ? <Empty icon={ListChecks} text={live ? "No tasks yet. Create the project's tasks with their planned hours." : "Tasks can be added once the project is Active."} /> : (
+          <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
+            {list.map((t) => {
+              const people = rows.filter((a) => a.task === t.name);
+              const capped = cappedHours(rows, t.name);
+              const plan = Number(t.expected_time) || 0;
+              const parent = list.find((x) => x.name === t.parent_task);
+              return (
+                <div key={t.name} className="px-4 py-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className={`font-medium text-[var(--color-text)] ${t.status === "Cancelled" ? "line-through opacity-60" : ""}`}>{t.subject}</span>
+                        {Number(t.is_milestone) === 1 && <span className="inline-flex items-center gap-1 rounded bg-[color-mix(in_srgb,var(--color-amber)_15%,transparent)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--color-amber)]"><Flag size={10} /> Milestone</span>}
+                        {Number(t.is_group) === 1 && <span className="rounded border border-[var(--color-border)] px-1.5 py-px text-[10.5px] text-[var(--color-text-muted)]">Group</span>}
+                        {!nonBillable && "custom_billable" in t && !Number(t.custom_billable) && <span className="rounded border border-[var(--color-border)] px-1.5 py-px text-[10.5px] text-[var(--color-text-muted)]">Non-billable hours</span>}
+                        <span className="text-[11px] text-[var(--color-text-faint)]">{t.priority} · {t.status}</span>
+                      </div>
+                      <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{[parent && `Under ${parent.subject}`, `${dmy(t.exp_start_date) || "—"} → ${dmy(t.exp_end_date) || "—"}`, `${hrs(plan)} planned`, !Number(t.is_group) && `${hrs(capped)} given to people`, `${Math.round(Number(t.progress) || 0)}% done`].filter(Boolean).join(" · ")}</p>
+                    </div>
+                    {canManage && live && t.status !== "Cancelled" && (
+                      <div className="flex items-center gap-1.5">
+                        {!Number(t.is_group) && t.status !== "Completed" && <Button variant="secondary" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setModal({ kind: "assign", task: t })}><UserPlus size={13} /> Assign</Button>}
+                        <Button variant="ghost" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setModal({ kind: "task", task: t })}>Edit</Button>
+                      </div>
+                    )}
+                  </div>
+                  {people.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {people.map((a) => (
+                        <div key={a.name} className="flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-1.5 text-[12px]">
+                          <span className="h-1.5 w-1.5 rounded-full" style={{ background: TA_TONE[a.status] }} />
+                          <span className="font-medium text-[var(--color-text)]">{a.employee_name || nameOf(a.assignee)}</span>
+                          <span className="text-[var(--color-text-muted)]">cap {hrs(a.max_hours)} · {Math.round(Number(a.progress) || 0)}%{a.status !== "Active" ? ` · ${a.status}` : ""}</span>
+                          {canManage && live && a.status === "Active" && (
+                            <RowMenu items={[
+                              { label: "Update Cap", icon: Gauge, onClick: () => setModal({ kind: "cap", a, task: t }) },
+                              { label: "Mark Complete", icon: CheckCheck, onClick: () => act(a, "Completed", `Mark ${a.employee_name}'s part of ${t.subject} complete?`, "Marked complete.") },
+                              { label: "Release From Task", icon: UserMinus, danger: true, onClick: () => act(a, "Released", `Release ${a.employee_name} from ${t.subject}? Their unused hours go back to the task.`, "Released from the task.") },
+                            ]} />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Async>
+      {modal?.kind === "task" && <TaskModal project={project} task={modal.task} tasks={list} planned={planned} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
+      {modal?.kind === "assign" && <AssignTaskModal task={modal.task} team={team} rows={rows} nameOf={nameOf} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
+      {modal?.kind === "cap" && <CapModal a={modal.a} task={modal.task} rows={rows} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
+    </Panel>
+  );
+}
+
+/** Create or edit a task: name, parent / milestone, dates inside the project, planned hours inside the budget, priority. */
+function TaskModal({ project, task, tasks, planned, onClose, onSaved }) {
+  const t = task || {};
+  const nonBillable = project.custom_billing_type === "Non-Billable";
+  const [f, setF] = useState({
+    subject: t.subject || "", parent_task: t.parent_task || "", is_group: Number(t.is_group) === 1, is_milestone: Number(t.is_milestone) === 1,
+    start: t.exp_start_date || project.expected_start_date || "", end: t.exp_end_date || project.expected_end_date || "", hours: t.expected_time ?? "", priority: t.priority || "Medium",
+    billable: nonBillable ? false : t.custom_billable === undefined ? true : Number(t.custom_billable) === 1, description: t.name ? String(t.description || "").replace(/<[^>]+>/g, "") : "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const budget = Number(project.custom_budget_hours) || 0;
+  const others = planned - (t.name && !Number(t.is_group) ? Number(t.expected_time) || 0 : 0);
+  const parents = tasks.filter((x) => Number(x.is_group) === 1 && x.name !== t.name);
+
+  async function submit(e) {
+    e.preventDefault();
+    const hours = Number(f.hours) || 0;
+    if (f.start && project.expected_start_date && f.start < project.expected_start_date) return setErr(`The task can't start before the project (${dmy(project.expected_start_date)}).`);
+    if (f.end && project.expected_end_date && f.end > project.expected_end_date) return setErr(`The task can't end after the project (${dmy(project.expected_end_date)}).`);
+    if (f.start && f.end && f.end < f.start) return setErr("The end date can't be before the start date.");
+    if (!f.is_group && !(hours > 0)) return setErr("Enter the planned hours.");
+    if (!f.is_group && budget && others + hours > budget) return setErr(`That would plan ${hrs(others + hours)} across tasks, over the project's ${hrs(budget)} budget (${hrs(others)} already planned).`);
+    setBusy(true);
+    setErr("");
+    try {
+      await saveTask(t.name, {
+        subject: f.subject.trim(), project: project.name, parent_task: f.parent_task || null, is_group: f.is_group ? 1 : 0, is_milestone: f.is_milestone ? 1 : 0,
+        exp_start_date: f.start || null, exp_end_date: f.end || null, expected_time: f.is_group ? 0 : hours, priority: f.priority, custom_billable: f.billable ? 1 : 0, description: f.description.trim() || null,
+      });
+      onSaved(t.name ? "Task updated." : `Task ${f.subject.trim()} created.`);
+    } catch (x) {
+      setErr(errMsg(x, "Couldn't save the task."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={t.name ? `Edit ${t.subject}` : "New Task"} onClose={onClose} wide>
+      <form onSubmit={submit} className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_160px]">
+          <Field label="Task Name"><input required className={inputCls} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} placeholder="e.g. GL configuration" /></Field>
+          <Field label="Priority"><select className={inputCls} value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select></Field>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <DateField label="Start" value={f.start} onChange={(v) => setF({ ...f, start: v })} />
+          <DateField label="End" value={f.end} onChange={(v) => setF({ ...f, end: v })} />
+          <Field label="Planned Hours" hint={budget ? `${hrs(Math.max(0, budget - others))} of the budget left` : undefined}><input type="number" min="0" step="0.5" disabled={f.is_group} className={inputCls} value={f.is_group ? "" : f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} placeholder={f.is_group ? "Sum of sub-tasks" : ""} /></Field>
+        </div>
+        <Field label="Part of (Optional)"><select className={inputCls} value={f.parent_task} onChange={(e) => setF({ ...f, parent_task: e.target.value })}><option value="">No parent task</option>{parents.map((p) => <option key={p.name} value={p.name}>{p.subject}</option>)}</select></Field>
+        <div className="flex flex-wrap gap-x-6 gap-y-2 text-[12.5px] text-[var(--color-text)]">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={f.is_milestone} onChange={(e) => setF({ ...f, is_milestone: e.target.checked })} /> Milestone</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={f.is_group} onChange={(e) => setF({ ...f, is_group: e.target.checked })} /> Group task (has sub-tasks)</label>
+          <label className={`flex items-center gap-2 ${nonBillable ? "opacity-50" : ""}`}><input type="checkbox" disabled={nonBillable} checked={f.billable} onChange={(e) => setF({ ...f, billable: e.target.checked })} /> Billable hours{nonBillable ? " (project is non-billable)" : ""}</label>
+        </div>
+        <Field label="Description (Optional)"><textarea rows={2} className={inputCls} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : t.name ? "Save" : "Create Task"}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Put an allocated person on a task with their maximum hours. */
+function AssignTaskModal({ task, team, rows, nameOf, onClose, onSaved }) {
+  // People allocated to this project now, whose allocation overlaps the task's dates.
+  const choices = useMemo(() => team.filter((a) => ["Open", "Working", "Pending Review", "Overdue"].includes(a.status) && (!task.exp_start_date || (a.end || a.eta) >= task.exp_start_date) && (!task.exp_end_date || a.start <= task.exp_end_date)), [team, task]);
+  const plan = Number(task.expected_time) || 0;
+  const left = Math.max(0, plan - cappedHours(rows, task.name));
+  const [f, setF] = useState({ allocation: "", cap: String(left || ""), note: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const already = rows.find((r) => r.task === task.name && r.allocation === f.allocation && r.status === "Active");
+
+  async function submit(e) {
+    e.preventDefault();
+    const cap = Number(f.cap) || 0;
+    if (!f.allocation) return setErr("Choose who works on it.");
+    if (already) return setErr("This person is already on this task - change their cap instead.");
+    if (!(cap > 0)) return setErr("Enter their maximum hours.");
+    if (cap > left + 0.001) return setErr(`Only ${hrs(left)} of the ${hrs(plan)} planned are left to give. Lower the cap or raise the task's planned hours.`);
+    setBusy(true);
+    setErr("");
+    try {
+      await assignTask({ project: task.project, task: task.name, allocation: f.allocation, assignee: choices.find((a) => a.name === f.allocation)?.assignees[0] || "", max_hours: cap, note: f.note.trim() || null });
+      onSaved(`Assigned to ${task.subject}.`);
+    } catch (x) {
+      setErr(errMsg(x, "Couldn't assign the task."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Assign · ${task.subject}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-[12px] text-[var(--color-text-muted)]">{hrs(plan)} planned · {hrs(left)} left to give · {dmy(task.exp_start_date) || "—"} → {dmy(task.exp_end_date) || "—"}</p>
+        {choices.length === 0 ? <Notice tone="info">No one is allocated to this project for the task's dates. Allocate the person to the project first (Allocations), then assign the task.</Notice> : (
+          <Field label="Team Member (Their Allocation)">
+            <select className={inputCls} value={f.allocation} onChange={(e) => setF({ ...f, allocation: e.target.value })}>
+              <option value="">Choose…</option>
+              {choices.map((a) => <option key={a.name} value={a.name}>{a.employee?.employee_name || nameOf(a.assignees[0])} - {a.role} ({a.allocationPct}%, {dmy(a.start)} – {dmy(a.eta)})</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label="Maximum Hours on This Task"><input type="number" min="0.5" step="0.5" className={inputCls} value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })} /></Field>
+        <Field label="Note (Optional)"><input className={inputCls} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !choices.length}>{busy ? "Assigning…" : "Assign Task"}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/** Change a person's maximum hours on a task (within the task's planned hours). */
+function CapModal({ a, task, rows, onClose, onSaved }) {
+  const plan = Number(task.expected_time) || 0;
+  const others = cappedHours(rows, task.name, a.name);
+  const [cap, setCap] = useState(String(a.max_hours));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function submit(e) {
+    e.preventDefault();
+    const v = Number(cap) || 0;
+    if (!(v > 0)) return setErr("Enter the maximum hours.");
+    if (others + v > plan + 0.001) return setErr(`The caps would total ${hrs(others + v)}, over the task's ${hrs(plan)} planned hours. Raise the task's planned hours first.`);
+    setBusy(true);
+    try { await updateTaskAssignment(a.name, { max_hours: v }); onSaved(`Cap updated to ${hrs(v)}.`); } catch (x) { setErr(errMsg(x, "Couldn't update the cap.")); setBusy(false); }
+  }
+  return (
+    <Modal title={`Update Cap · ${a.employee_name}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-[12px] text-[var(--color-text-muted)]">{task.subject}: {hrs(plan)} planned, {hrs(others)} given to others.</p>
+        <Field label="Maximum Hours"><input type="number" min="0.5" step="0.5" className={inputCls} value={cap} onChange={(e) => setCap(e.target.value)} /></Field>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Update Cap"}</Button></div>
+      </form>
+    </Modal>
+  );
+}

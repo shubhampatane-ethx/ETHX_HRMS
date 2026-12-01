@@ -51,6 +51,7 @@ const EmpLeave = lazy(() => import("./pages/employee/EmployeePages").then((m) =>
 const EmpApprovals = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpApprovals })));
 const EmpCalendar = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpCalendar })));
 const EmpTimesheet = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpTimesheet })));
+const MyTasks = lazy(() => import("./pages/employee/MyTasks"));
 const EmpExpenses = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpExpenses })));
 const EmpPayslips = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpPayslips })));
 const EmpDocuments = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpDocuments })));
@@ -149,6 +150,7 @@ export default function App() {
             <Route path="/contractor" element={<ContractorLayout />}>
               <Route index element={<ContractorProjects />} />
               <Route path="timesheet" element={<EmpTimesheet />} />
+              <Route path="tasks" element={<MyTasks />} />
             </Route>
           </Route>
 
@@ -161,6 +163,7 @@ export default function App() {
               <Route path="approvals" element={<EmpApprovals />} />
               <Route path="calendar" element={<EmpCalendar />} />
               <Route path="timesheet" element={<EmpTimesheet />} />
+              <Route path="tasks" element={<MyTasks />} />
               <Route path="expenses" element={<EmpExpenses />} />
               <Route path="payslips" element={<EmpPayslips />} />
               <Route path="documents" element={<EmpDocuments />} />

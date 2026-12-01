@@ -17,6 +17,8 @@ import { endProject, previewEndProject } from "../../lib/contractors";
 import { addProjectNote, ENDING_STAGES, isMonday, loadProjectTimeline, MONDAY_START, mondayFrom, PROJECT_STAGES, setProjectDates, setStage, STAGE_PATH, STAGE_TONE, stageOf } from "../../lib/projectLifecycle";
 import { TeamMemberSearch } from "../../components/TeamMemberSearch";
 import { confirmDialog } from "../../components/ui/dialogs";
+import { ProjectTasks } from "./ProjectTasks";
+import { approvalOf, isLive } from "../../lib/projectFlow";
 
 const ACTIVE = ["Open", "Working", "Pending Review", "Overdue"];
 const label = (p) => (p.project_name && p.project_name !== p.name ? p.project_name : p.name);
@@ -90,6 +92,9 @@ export default function ProjectDetail() {
                   </div>
                 </div>
               </section>
+
+              {!isLive(p) && <Notice tone="info">This project is {approvalOf(p)}. Tasks and team allocations open once it is approved and Active.</Notice>}
+              <ProjectTasks project={p} team={team} nameOf={nameOf} canManage={canManage} live={isLive(p) && !ended} />
 
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
                 <Panel title="Project Timeline" hint="Every stage move, date change, manager handover, note and team change, newest first" className="xl:col-span-2">
