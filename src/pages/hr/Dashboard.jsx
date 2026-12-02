@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Bell, BellRing, Cake, CalendarClock, CalendarX, Clock3, LifeBuoy, Receipt, UserCheck, UserX, Users } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
-import { getCheckinsBetween, getNotifications, getUpcomingBirthdays, listTry, summariseCheckins } from "../../lib/employeePortal";
+import { getCheckinsBetween, getNotifications, getUpcomingBirthdays, isSentNotification, listTry, summariseCheckins } from "../../lib/employeePortal";
 import { getWaitingForMe } from "../../lib/approvals";
 import { isStaffEmployee } from "../../permissions/roles";
 import { isPageBlocked } from "../../permissions/pageAccess";
@@ -42,7 +42,7 @@ function NeedsAttention({ user }) {
       listTry("Attendance Request", { filters: [["docstatus", "=", 0]], fields: ["name", "custom_decision"], limit: 0 }, ["name"]).then((rows) => rows.filter((r) => r.custom_decision !== "Rejected").length).catch(() => null),
       count(frappe.getList("Issue", { filters: [["status", "in", ["Open", "In Progress"]]], fields: ["name"], limit: 0 })),
       getWaitingForMe(user.email).then((w) => w.leaves.length + w.expenses.length + (w.attendance?.length || 0)).catch(() => null),
-      getNotifications(user.email, 30).then((rows) => rows.filter((n) => !Number(n.read))).catch(() => []),
+      getNotifications(user.email, 30).then((rows) => rows.filter((n) => !Number(n.read) && !isSentNotification(n))).catch(() => []),
       getUpcomingBirthdays().then((rows) => rows.filter((b) => b.days_away <= 7)).catch(() => []),
     ]).then(([leave, expense, attendance, requests, mine, unread, birthdays]) => {
       if (live) setD({ leave, expense, attendance, requests, mine, unread, birthdays });

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, CheckCheck } from "lucide-react";
 import { frappe } from "../lib/api/frappeClient";
-import { getNotifications } from "../lib/employeePortal";
+import { getNotifications, isSentNotification } from "../lib/employeePortal";
 import { useAuth } from "../context/AuthContext";
 import { hasPermission } from "../permissions/roles";
 import { isPageBlocked } from "../permissions/pageAccess";
@@ -17,8 +17,9 @@ const ago = (stamp) => {
 
 /** Where a notification is acted on: the person's own page for their own request, the approvals page for approvers. */
 export function notificationLink(n) {
-  const own = /^your |^congratulations/i.test(clean(n.subject));
   const subject = clean(n.subject);
+  // Their own request: "Your ..." news, or a confirmation of something they sent ("You approved ..." is a decision they made).
+  const own = /^your |^congratulations/i.test(subject) || (isSentNotification(n) && !/^you /i.test(subject));
   switch (n.document_type) {
     case "Leave Application": return own ? "/employee/leave" : "/employee/approvals";
     case "Expense Claim": return own ? "/employee/expenses" : "/employee/approvals";
@@ -33,6 +34,12 @@ export function notificationLink(n) {
     case "Issue": return own ? "/employee/help" : "/hr/requests";
     case "Employee Promotion": return "/employee/profile";
     case "Event": return "/employee/calendar";
+    case "Employee Advance":
+    case "Travel Request": return own ? "/employee/expenses" : "/hr/expenses";
+    case "Employee Grievance": return "/hr/requests";
+    case "Employee Performance Feedback": return "/employee/goals";
+    case "Interview Feedback": return "/hr/recruitment/interviews";
+    case "Training Feedback": return "/hr/training";
     case "Note": return "/employee/notifications";
     default:
       if (/timesheet/i.test(subject)) return "/employee/timesheet";
@@ -46,12 +53,13 @@ export function NotificationBell() {
   const navigate = useNavigate();
   const [list, setList] = useState(null);
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState("all");
   const box = useRef(null);
 
   useEffect(() => {
     if (!user?.email) return undefined;
     let live = true;
-    const load = () => getNotifications(user.email, 20).then((r) => { if (live) setList(r); }).catch(() => { if (live) setList((l) => l || []); });
+    const load = () => getNotifications(user.email, 30).then((r) => { if (live) setList(r); }).catch(() => { if (live) setList((l) => l || []); });
     load();
     const t = setInterval(load, 60000);
     return () => { live = false; clearInterval(t); };
@@ -67,6 +75,13 @@ export function NotificationBell() {
   }, [open]);
 
   const unread = (list || []).filter((n) => !Number(n.read)).length;
+  const shown = !list ? null : tab === "sent" ? list.filter(isSentNotification) : tab === "received" ? list.filter((n) => !isSentNotification(n)) : list;
+  const count = (rows) => rows.filter((n) => !Number(n.read)).length;
+  const tabs = [
+    { id: "all", label: "All", n: unread },
+    { id: "received", label: "Received", n: count((list || []).filter((n) => !isSentNotification(n))) },
+    { id: "sent", label: "Sent", n: count((list || []).filter(isSentNotification)) },
+  ];
 
   async function openOne(n) {
     setOpen(false);
@@ -95,10 +110,18 @@ export function NotificationBell() {
             <span className="text-[13px] font-semibold text-[var(--color-text)]">Notifications</span>
             {unread > 0 && <button type="button" onClick={readAll} className="flex items-center gap-1 text-[11.5px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><CheckCheck size={13} /> Mark all read</button>}
           </div>
+          <div className="flex gap-1 border-b border-[var(--color-border)] px-3 py-1.5" role="tablist">
+            {tabs.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] font-medium transition-colors ${tab === t.id ? "bg-[var(--color-surface-2)] text-[var(--color-text)]" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}>
+                {t.label}{t.n > 0 && <span className="rounded-full bg-[var(--color-red)] px-1.5 text-[9.5px] font-semibold leading-[15px] text-white">{t.n > 9 ? "9+" : t.n}</span>}
+              </button>
+            ))}
+          </div>
           <div className="max-h-[26rem] overflow-y-auto">
-            {!list ? <p className="px-4 py-6 text-center text-[12.5px] text-[var(--color-text-muted)]">Loading…</p>
-              : list.length === 0 ? <p className="px-4 py-6 text-center text-[12.5px] text-[var(--color-text-muted)]">No notifications yet.</p>
-                : list.map((n) => (
+            {!shown ? <p className="px-4 py-6 text-center text-[12.5px] text-[var(--color-text-muted)]">Loading…</p>
+              : shown.length === 0 ? <p className="px-4 py-6 text-center text-[12.5px] text-[var(--color-text-muted)]">{tab === "sent" ? "Nothing sent yet." : tab === "received" ? "Nothing received yet." : "No notifications yet."}</p>
+                : shown.map((n) => (
                   <button key={n.name} type="button" onClick={() => openOne(n)} className={`flex w-full gap-2.5 border-b border-[var(--color-border)] px-4 py-2.5 text-left last:border-0 hover:bg-[var(--color-surface-2)] ${Number(n.read) ? "" : "bg-[color-mix(in_srgb,var(--color-red-wash)_55%,transparent)]"}`}>
                     <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${Number(n.read) ? "bg-transparent" : "bg-[var(--color-red)]"}`} />
                     <span className="min-w-0"><span className="block text-[12.5px] leading-snug text-[var(--color-text)]">{clean(n.subject)}</span><span className="mt-0.5 block text-[10.5px] text-[var(--color-text-faint)]">{ago(n.creation)}</span></span>

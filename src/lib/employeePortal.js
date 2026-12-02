@@ -386,7 +386,10 @@ export const getAnnouncements = (limit = 10) =>
   frappe.getList("Note", { filters: [["public", "=", 1]], fields: ["name", "title", "content", "creation"], orderBy: "creation desc", limit });
 
 export const getNotifications = (user, limit = 50) =>
-  frappe.getList("Notification Log", { filters: [["for_user", "=", user]], fields: ["name", "subject", "type", "read", "creation", "document_type", "document_name"], orderBy: "creation desc", limit });
+  frappe.getList("Notification Log", { filters: [["for_user", "=", user]], fields: ["name", "subject", "type", "read", "creation", "document_type", "document_name", "from_user", "for_user"], orderBy: "creation desc", limit });
+
+/** A confirmation of something the person sent or decided themselves (from_user = for_user); everything else was received. */
+export const isSentNotification = (n) => !!n.from_user && n.from_user === n.for_user;
 
 /* ----------------------- calendar, shifts, team ----------------------- */
 

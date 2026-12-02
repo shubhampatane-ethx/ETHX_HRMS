@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, BadgeCheck, Bell, Cake, CalendarCheck, CalendarClock, CalendarDays, CheckCheck, ChevronLeft, ChevronRight, ClipboardCheck, Download, ExternalLink, FileText, GraduationCap, HeartPulse, KeyRound, Laptop, LifeBuoy, LogIn, LogOut, Mail, Megaphone, Paperclip, Pencil, Phone, Plus, Receipt, Search, ShieldAlert, Target, Trash2, Undo2, Upload, UserRound, Users, Wallet } from "lucide-react";
 import { Async, ChangePasswordForm, chipCls, Empty, ErrorState, Field, Grid, inputCls, KeyValue, Loading, Modal, Notice, PageHeader, Panel, Skeleton, Stat, StatusPill, Tabs, useEmployee } from "../../components/employee/EmployeeShell";
-import { CONTACTS, createRequest, joinLeaveReason, LEAVE_REASONS, OTHER_REASON, splitLeaveReason, daysBetween, daysUntil, dmy, dmyHm, errMsg, EXPIRY_WARN_DAYS, getAcknowledged, getAnnouncements, attReqStatus, getAppraisals, getApprovals, getAttendanceHistory, getAttendanceRequests, getCheckinsBetween, getEvents, getExpenseClaims, getFeedback, getGoals, getHolidays, getLeaveApplications, getLeaveBalance, getLeaveTypes, getMyAssets, getMyBenefits, getMyDocuments, getMyIdentity, getMyLeavesBetween, getMyTraining, getNotifications, getPayslips, getPolicies, getRequests, getShiftAssignments, getTeamAvailability, getTodayAttendance, getUpcomingBirthdays, hm, punchDayStatus, hoursLabel, isoDate, LETTER_TYPES, money, MONTHS, MONTHS_LONG, nowStamp, pad, removeMyDocument, REQUEST_CATEGORIES, splitRequest, stripHtml, updateRequest, uploadMyDocument, withdrawRequest, summariseCheckins, useAsync, WEEKDAYS, isWeekendDay, weekendMsg } from "../../lib/employeePortal";
+import { CONTACTS, createRequest, joinLeaveReason, LEAVE_REASONS, OTHER_REASON, splitLeaveReason, daysBetween, daysUntil, dmy, dmyHm, errMsg, EXPIRY_WARN_DAYS, getAcknowledged, getAnnouncements, attReqStatus, getAppraisals, getApprovals, getAttendanceHistory, getAttendanceRequests, getCheckinsBetween, getEvents, getExpenseClaims, getFeedback, getGoals, getHolidays, getLeaveApplications, getLeaveBalance, getLeaveTypes, getMyAssets, getMyBenefits, getMyDocuments, getMyIdentity, getMyLeavesBetween, getMyTraining, getNotifications, isSentNotification, getPayslips, getPolicies, getRequests, getShiftAssignments, getTeamAvailability, getTodayAttendance, getUpcomingBirthdays, hm, punchDayStatus, hoursLabel, isoDate, LETTER_TYPES, money, MONTHS, MONTHS_LONG, nowStamp, pad, removeMyDocument, REQUEST_CATEGORIES, splitRequest, stripHtml, updateRequest, uploadMyDocument, withdrawRequest, summariseCheckins, useAsync, WEEKDAYS, isWeekendDay, weekendMsg } from "../../lib/employeePortal";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
 import { greetingName } from "../../lib/names";
@@ -1483,6 +1483,8 @@ export function EmpNotifications() {
   const notifs = useAsync(() => getNotifications(user.email), [user.email]);
   const news = useAsync(() => getAnnouncements(30), []);
   const unread = (notifs.data || []).filter((n) => !n.read).length;
+  const received = (notifs.data || []).filter((n) => !isSentNotification(n));
+  const sentRows = (notifs.data || []).filter(isSentNotification);
 
   async function markOne(n) {
     if (n.read) return;
@@ -1504,13 +1506,17 @@ export function EmpNotifications() {
 
   return (
     <>
-      <PageHeader icon={Bell} title="Notifications" subtitle="Approval updates, reminders and company announcements" actions={unread > 0 && tab === "all" ? <Button variant="secondary" onClick={markAll}><CheckCheck size={14} /> Mark All Read</Button> : null} />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "all", label: "Updates", count: notifs.data ? unread : undefined }, { id: "news", label: "Announcements" }]} />
+      <PageHeader icon={Bell} title="Notifications" subtitle="Approval updates, reminders and company announcements" actions={unread > 0 && tab !== "news" ? <Button variant="secondary" onClick={markAll}><CheckCheck size={14} /> Mark All Read</Button> : null} />
+      <Tabs value={tab} onChange={setTab} tabs={[
+        { id: "all", label: "Received", count: notifs.data ? received.filter((n) => !n.read).length : undefined },
+        { id: "sent", label: "Sent", count: notifs.data ? sentRows.filter((n) => !n.read).length : undefined },
+        { id: "news", label: "Announcements" },
+      ]} />
 
-      {tab === "all" && (
+      {tab !== "news" && (
         <Panel>
           <Async state={notifs}>
-            {(rows) => rows.length === 0 ? <Empty icon={Bell} text="No notifications yet." /> : (
+            {() => { const rows = tab === "sent" ? sentRows : received; return rows.length === 0 ? <Empty icon={Bell} text={tab === "sent" ? "Nothing sent yet. Requests you send and decisions you make show here." : "No notifications yet."} /> : (
               <ul className="divide-y divide-[var(--color-border)]">
                 {rows.map((n) => (
                   <li key={n.name}>
@@ -1521,7 +1527,7 @@ export function EmpNotifications() {
                   </li>
                 ))}
               </ul>
-            )}
+            ); }}
           </Async>
         </Panel>
       )}

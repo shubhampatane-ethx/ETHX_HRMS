@@ -39,8 +39,9 @@ export const PROJECT_WORK_FIELDS = [
   { dt: "Task", fieldname: "custom_billable", label: "Billable Hours", fieldtype: "Check", default: "1", insert_after: "expected_time", description: "Hours on this task count toward client billing (billable projects only)" },
 ];
 
-// Shared Python: read "Key: value" lines from an assignment description, and an allocation's % of the day. Defined as
-// functions with every value passed in (a function in the sandbox only sees globals, not the script's variables).
+// Shared Python: read "Key: value" lines from an assignment description, and an allocation's % of the day. In Frappe's
+// sandbox a function only sees globals (frappe) - not the script's variables or its other functions - so each one is
+// self-contained and gets every value passed in.
 const HELPERS = `
 def line_of(text, key):
     i = (text or "").find(key + ":")
@@ -49,12 +50,18 @@ def line_of(text, key):
     return (text[i + len(key) + 1:].split("\\n")[0].split("<")[0]).strip()
 
 def pct_of(text, limit):
-    v = line_of(text, "Allocation").replace("%", "").strip()
-    if v:
-        return frappe.utils.flt(v)
-    h = frappe.utils.flt(line_of(text, "Hours per day"))
-    if h:
-        return h * 100.0 / (limit or 8)
+    # Self-contained: a sandbox function can't call line_of().
+    t = text or ""
+    i = t.find("Allocation:")
+    if i >= 0:
+        v = t[i + 11:].split("\n")[0].split("<")[0].replace("%", "").strip()
+        if v:
+            return frappe.utils.flt(v)
+    i = t.find("Hours per day:")
+    if i >= 0:
+        h = frappe.utils.flt(t[i + 14:].split("\n")[0].split("<")[0].strip())
+        if h:
+            return h * 100.0 / (limit or 8)
     return 100.0
 `;
 

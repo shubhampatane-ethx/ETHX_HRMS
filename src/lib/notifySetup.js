@@ -1,16 +1,18 @@
 // Notifications and reminders (installed from Admin › ERPNext Setup). Every approval tells the approver when something
-// is waiting and tells the person when it's decided; daily reminders nudge approvers about anything still waiting,
+// is waiting and tells the person when it's decided; whoever sends a request or makes a decision gets a "sent"
+// confirmation of it too (from_user = for_user, shown under Sent in the bell); daily reminders nudge approvers about anything still waiting,
 // remind people to fill in their timesheet on the Admin's reminder day, and announce today's and tomorrow's events.
 // They appear in the app's notification bell (Notification Log) - and by email where the person's notification
 // settings send alerts by email.
 import { TASK_ASSIGNMENT } from "./projectWorkSetup";
 import { CAP_REQUEST, TIME_ADJUSTMENT } from "./projectTimeSetup";
 
-// Shared Python. tell() skips empty users, the system accounts and the person who did it. Functions get every value
-// passed in (in the sandbox a function only sees globals).
+// Shared Python. tell() skips empty users, Guest and the person who did it; tell_team() tells HR Managers, HR Users
+// and the Administrator. In Frappe's sandbox a function only sees globals (frappe), not the script's other functions
+// or variables, so each function here is self-contained and gets every value passed in.
 const TELL = `
 def tell(user, subject, dt, dn):
-    if not user or "@" not in user or user == frappe.session.user:
+    if not user or user == "Guest" or user == frappe.session.user or ("@" not in user and user != "Administrator"):
         return
     frappe.get_doc({"doctype": "Notification Log", "for_user": user, "from_user": frappe.session.user, "type": "Alert", "subject": subject, "document_type": dt, "document_name": dn}).insert(ignore_permissions=True)
 
@@ -28,6 +30,32 @@ def holders(role):
             out.append(u)
     return out
 
+def tell_team(skip, subject, dt, dn):
+    # Self-contained (a sandbox function can't call team() or tell()).
+    me = frappe.session.user
+    told = []
+    for role in ("Administrator", "HR Manager", "HR User"):
+        users = ["Administrator"] if role == "Administrator" else frappe.get_all("Has Role", filters={"role": role, "parenttype": "User"}, pluck="parent")
+        for u in users:
+            if u in told or u in skip or u == me or u == "Guest":
+                continue
+            if u != "Administrator" and ("@" not in u or not frappe.db.get_value("User", u, "enabled")):
+                continue
+            told.append(u)
+            frappe.get_doc({"doctype": "Notification Log", "for_user": u, "from_user": me, "type": "Alert", "subject": subject, "document_type": dt, "document_name": dn}).insert(ignore_permissions=True)
+
+def sent(subject, dt, dn):
+    # A confirmation for whoever did it (shows under Sent in the bell).
+    u = frappe.session.user
+    if not u or u == "Guest":
+        return
+    frappe.get_doc({"doctype": "Notification Log", "for_user": u, "from_user": u, "type": "Alert", "subject": subject, "document_type": dt, "document_name": dn}).insert(ignore_permissions=True)
+
+def name_of(user):
+    if not user:
+        return "the approver"
+    return frappe.db.get_value("User", user, "full_name") or user
+
 def when(a, b):
     s = frappe.utils.formatdate(a, "dd MMM")
     return s if not b or str(b) == str(a) else s + " - " + frappe.utils.formatdate(b, "dd MMM")
@@ -37,18 +65,63 @@ def when(a, b):
 const LEAVE_DECIDED = `${TELL}
 if doc.status in ("Approved", "Rejected"):
     tell(user_of(doc.employee), "Your " + (doc.leave_type or "leave") + " (" + when(doc.from_date, doc.to_date) + ") was " + doc.status.lower() + ".", "Leave Application", doc.name)
+    if user_of(doc.employee) != frappe.session.user:
+        sent("You " + doc.status.lower() + " " + (doc.employee_name or doc.employee) + "'s " + (doc.leave_type or "leave") + " (" + when(doc.from_date, doc.to_date) + ").", "Leave Application", doc.name)
 `;
 
 const EXPENSE_NEW = `${TELL}
-tell(doc.expense_approver, "Expense claim to approve: " + (doc.employee_name or doc.employee) + ", " + frappe.utils.fmt_money(doc.total_claimed_amount, currency=doc.currency), "Expense Claim", doc.name)
+what = (doc.employee_name or doc.employee) + ", " + frappe.utils.fmt_money(doc.total_claimed_amount, currency=doc.currency)
+tell(doc.expense_approver, "Expense claim to approve: " + what, "Expense Claim", doc.name)
+tell_team([doc.expense_approver], "New expense claim: " + what, "Expense Claim", doc.name)
+sent("Expense claim sent to " + name_of(doc.expense_approver) + " for approval: " + frappe.utils.fmt_money(doc.total_claimed_amount, currency=doc.currency), "Expense Claim", doc.name)
+`;
+
+// New leave: the approver is told by the leave request email rule; the HR team hears here.
+const LEAVE_NEW = `${TELL}
+tell_team([doc.get("leave_approver")], "New leave request: " + (doc.employee_name or doc.employee) + ", " + (doc.leave_type or "Leave") + ", " + when(doc.from_date, doc.to_date), "Leave Application", doc.name)
+sent("Leave request sent to " + name_of(doc.get("leave_approver")) + " for approval: " + (doc.leave_type or "Leave") + ", " + when(doc.from_date, doc.to_date), "Leave Application", doc.name)
+`;
+
+// Advances and travel are decided by HR.
+const ADVANCE_NEW = `${TELL}
+tell_team([], "New advance request: " + (doc.employee_name or doc.employee) + ", " + frappe.utils.fmt_money(doc.advance_amount, currency=doc.get("currency")) + (" - " + doc.purpose if doc.get("purpose") else ""), "Employee Advance", doc.name)
+sent("Advance request sent to HR: " + frappe.utils.fmt_money(doc.advance_amount, currency=doc.get("currency")), "Employee Advance", doc.name)
+`;
+const TRAVEL_NEW = `${TELL}
+tell_team([], "New travel request: " + (doc.get("employee_name") or doc.employee) + (" - " + doc.get("purpose_of_travel") if doc.get("purpose_of_travel") else ""), "Travel Request", doc.name)
+sent("Travel request sent to HR" + (": " + doc.get("purpose_of_travel") if doc.get("purpose_of_travel") else "."), "Travel Request", doc.name)
+`;
+const GRIEVANCE_NEW = `${TELL}
+tell_team([], "New grievance raised: " + (doc.get("subject") or doc.name), "Employee Grievance", doc.name)
+sent("Your grievance was sent to HR: " + (doc.get("subject") or doc.name), "Employee Grievance", doc.name)
+`;
+
+// Feedback: the employee hears about feedback on them; HR hears about interview and training feedback.
+const PERFORMANCE_FEEDBACK = `${TELL}
+tell(user_of(doc.employee), "New feedback from " + (doc.get("reviewer_name") or "your manager") + ".", "Employee Performance Feedback", doc.name)
+sent("Your feedback to " + (doc.get("employee_name") or doc.employee) + " was shared.", "Employee Performance Feedback", doc.name)
+`;
+const INTERVIEW_FEEDBACK = `${TELL}
+who = frappe.db.get_value("Job Applicant", doc.job_applicant, "applicant_name") if doc.get("job_applicant") else ""
+sent("Your interview feedback" + (" for " + who if who else "") + " was recorded.", "Interview Feedback", doc.name)
+tell_team([], "Interview feedback" + (" for " + who if who else "") + (": " + doc.result if doc.get("result") else "") + " (from " + (frappe.db.get_value("User", doc.interviewer, "full_name") or doc.interviewer or "the panel") + ")", "Interview Feedback", doc.name)
+`;
+const TRAINING_FEEDBACK = `${TELL}
+tell_team([], "Training feedback from " + (doc.get("employee_name") or doc.employee) + (" on " + doc.training_event if doc.get("training_event") else ""), "Training Feedback", doc.name)
+sent("Your training feedback was sent to HR.", "Training Feedback", doc.name)
 `;
 const EXPENSE_DECIDED = `${TELL}
 if doc.approval_status in ("Approved", "Rejected"):
     tell(user_of(doc.employee), "Your expense claim " + doc.name + " (" + frappe.utils.fmt_money(doc.total_claimed_amount, currency=doc.currency) + ") was " + doc.approval_status.lower() + ".", "Expense Claim", doc.name)
+    if user_of(doc.employee) != frappe.session.user:
+        sent("You " + doc.approval_status.lower() + " " + (doc.employee_name or doc.employee) + "'s expense claim (" + frappe.utils.fmt_money(doc.total_claimed_amount, currency=doc.currency) + ").", "Expense Claim", doc.name)
 `;
 
 const ATTENDANCE_NEW = `${TELL}
-tell(doc.get("custom_approver"), "Attendance request to approve: " + (doc.employee_name or doc.employee) + ", " + when(doc.from_date, doc.to_date) + " (" + (doc.reason or "request") + ")", "Attendance Request", doc.name)
+what = (doc.employee_name or doc.employee) + ", " + when(doc.from_date, doc.to_date) + " (" + (doc.reason or "request") + ")"
+tell(doc.get("custom_approver"), "Attendance request to approve: " + what, "Attendance Request", doc.name)
+tell_team([doc.get("custom_approver")], "New attendance request: " + what, "Attendance Request", doc.name)
+sent("Attendance request sent to " + name_of(doc.get("custom_approver")) + " for approval: " + when(doc.from_date, doc.to_date), "Attendance Request", doc.name)
 `;
 
 // A submitted timesheet goes to the manager of each project on it (hours without a project: the line manager).
@@ -59,6 +132,12 @@ for row in doc.time_logs:
     if who and who not in told:
         told.append(who)
         tell(who, "Timesheet to approve: " + (doc.employee_name or doc.employee) + ", week " + when(doc.start_date, doc.end_date), "Timesheet", doc.name)
+owner_user = user_of(doc.employee)
+if owner_user:
+    names = []
+    for u in told:
+        names.append(frappe.db.get_value("User", u, "full_name") or u)
+    frappe.get_doc({"doctype": "Notification Log", "for_user": owner_user, "from_user": owner_user, "type": "Alert", "subject": "Your timesheet for week " + when(doc.start_date, doc.end_date) + " was submitted" + (" to " + ", ".join(names) if names else "") + ".", "document_type": "Timesheet", "document_name": doc.name}).insert(ignore_permissions=True)
 `;
 
 // Projects: waiting for approval -> approvers; approved or returned -> the project's manager.
@@ -71,28 +150,35 @@ if old and new != prev:
     if new == "Pending Approval":
         for u in holders("HR Manager"):
             tell(u, "Project waiting for approval: " + label, "Project", doc.name)
+        sent("Project " + label + " sent for approval.", "Project", doc.name)
     elif new == "Active":
         tell(doc.custom_project_manager or doc.owner, "Your project " + label + " was approved and is active.", "Project", doc.name)
+        sent("You approved and activated the project " + label + ".", "Project", doc.name)
     elif new == "Draft" and prev == "Pending Approval":
         tell(doc.custom_project_manager or doc.owner, "Your project " + label + " was returned to draft: " + (doc.custom_approval_note or ""), "Project", doc.name)
+        sent("You returned the project " + label + " to draft.", "Project", doc.name)
 `;
 
 const CAP_NEW = `${TELL}
 tell(pm_of(doc.project), "Cap extension request: " + (doc.employee_name or doc.assignee) + " asks for " + str(doc.extra_hours) + " h more", "${CAP_REQUEST}", doc.name)
+sent("Request for " + str(doc.extra_hours) + " h more sent to " + name_of(pm_of(doc.project)) + ".", "${CAP_REQUEST}", doc.name)
 `;
 const CAP_DECIDED = `${TELL}
 old = doc.get_doc_before_save()
 if old and old.status != doc.status and doc.status in ("Approved", "Rejected"):
     tell(doc.assignee, "Your request for " + str(doc.extra_hours) + " h more was " + doc.status.lower() + (": " + doc.decision_note if doc.decision_note else "."), "${CAP_REQUEST}", doc.name)
+    sent("You " + doc.status.lower() + " " + (doc.employee_name or doc.assignee) + "'s request for " + str(doc.extra_hours) + " h more.", "${CAP_REQUEST}", doc.name)
 `;
 
 const ADJ_NEW = `${TELL}
 tell(pm_of(doc.project), "Adjustment request: " + (doc.employee_name or doc.employee) + ", " + frappe.utils.formatdate(doc.work_date, "dd MMM") + " " + str(doc.original_hours) + " h -> " + str(doc.new_hours) + " h", "${TIME_ADJUSTMENT}", doc.name)
+sent("Adjustment request (" + frappe.utils.formatdate(doc.work_date, "dd MMM") + ": " + str(doc.original_hours) + " h -> " + str(doc.new_hours) + " h) sent to " + name_of(pm_of(doc.project)) + ".", "${TIME_ADJUSTMENT}", doc.name)
 `;
 const ADJ_DECIDED = `${TELL}
 old = doc.get_doc_before_save()
 if old and old.status != doc.status and doc.status in ("Approved", "Rejected"):
     tell(user_of(doc.employee), "Your adjustment for " + frappe.utils.formatdate(doc.work_date, "dd MMM") + " was " + doc.status.lower() + (": " + doc.decision_note if doc.decision_note else "."), "${TIME_ADJUSTMENT}", doc.name)
+    sent("You " + doc.status.lower() + " " + (doc.employee_name or doc.employee) + "'s adjustment for " + frappe.utils.formatdate(doc.work_date, "dd MMM") + ".", "${TIME_ADJUSTMENT}", doc.name)
 `;
 
 // Offers: waiting for approval -> HR Managers; approved / rejected -> whoever drafted it.
@@ -105,31 +191,34 @@ if new != prev:
     if new == "Pending Approval":
         for u in holders("HR Manager"):
             tell(u, "Offer waiting for approval: " + who + (" - " + doc.designation if doc.designation else ""), "Job Offer", doc.name)
+        sent("Offer for " + who + " sent for approval.", "Job Offer", doc.name)
     elif new in ("Approved", "Rejected"):
         tell(doc.owner, "The offer for " + who + " was " + new.lower() + ".", "Job Offer", doc.name)
+        sent("You " + new.lower() + " the offer for " + who + ".", "Job Offer", doc.name)
 `;
 
 // Employee requests: new -> HR; resolved / closed -> whoever raised it.
 const ISSUE_NEW = `${TELL}
-told = []
-for u in holders("HR Manager") + holders("HR User"):
-    if u not in told:
-        told.append(u)
-        tell(u, "New employee request: " + (doc.subject or doc.name), "Issue", doc.name)
+tell_team([], "New employee request: " + (doc.subject or doc.name), "Issue", doc.name)
+sent("Your request \\"" + (doc.subject or doc.name) + "\\" was sent to HR.", "Issue", doc.name)
 `;
 const ISSUE_DONE = `${TELL}
 old = doc.get_doc_before_save()
 if old and old.status != doc.status and doc.status in ("Resolved", "Closed"):
     tell(doc.raised_by or doc.owner, "Your request \\"" + (doc.subject or doc.name) + "\\" was " + doc.status.lower() + ".", "Issue", doc.name)
+    if (doc.raised_by or doc.owner) != frappe.session.user:
+        sent("You marked the request \\"" + (doc.subject or doc.name) + "\\" " + doc.status.lower() + ".", "Issue", doc.name)
 `;
 
 const PROMOTION_DONE = `${TELL}
 tell(user_of(doc.employee), "Congratulations - your promotion effective " + frappe.utils.formatdate(doc.promotion_date) + " has been recorded.", "Employee Promotion", doc.name)
+sent("Promotion of " + (doc.get("employee_name") or doc.employee) + " recorded (effective " + frappe.utils.formatdate(doc.promotion_date) + ").", "Employee Promotion", doc.name)
 `;
 
 const TASK_ASSIGNED = `${TELL}
 subject = frappe.db.get_value("Task", doc.task, "subject") or doc.task
 tell(doc.assignee, "You've been given the task " + subject + " (up to " + str(doc.max_hours) + " h).", "${TASK_ASSIGNMENT}", doc.name)
+sent("You gave " + (doc.employee_name or doc.assignee) + " the task " + subject + " (up to " + str(doc.max_hours) + " h).", "${TASK_ASSIGNMENT}", doc.name)
 `;
 
 // Every morning: one reminder per approver listing what is still waiting for them.
@@ -225,9 +314,16 @@ if events:
 const ev = (name, doctype, event, script, what) => ({ name, script_type: "DocType Event", reference_doctype: doctype, doctype_event: event, script, what });
 export const NOTIFY_SCRIPTS = [
   ev("ETHX - Notify leave decision", "Leave Application", "Before Submit", LEAVE_DECIDED, "The employee is told when their leave is approved or rejected"),
-  ev("ETHX - Notify expense claim", "Expense Claim", "After Insert", EXPENSE_NEW, "The approver is told about a new expense claim"),
+  ev("ETHX - Notify leave request (HR)", "Leave Application", "After Insert", LEAVE_NEW, "HR and the Administrator hear about every new leave request"),
+  ev("ETHX - Notify expense claim", "Expense Claim", "After Insert", EXPENSE_NEW, "The approver, HR and the Administrator are told about a new expense claim"),
+  ev("ETHX - Notify advance request", "Employee Advance", "After Insert", ADVANCE_NEW, "HR and the Administrator hear about every new advance request"),
+  ev("ETHX - Notify travel request", "Travel Request", "After Insert", TRAVEL_NEW, "HR and the Administrator hear about every new travel request"),
+  ev("ETHX - Notify grievance", "Employee Grievance", "After Insert", GRIEVANCE_NEW, "HR and the Administrator hear about every new grievance"),
+  ev("ETHX - Notify performance feedback", "Employee Performance Feedback", "After Submit", PERFORMANCE_FEEDBACK, "The employee hears when their manager shares feedback"),
+  ev("ETHX - Notify interview feedback", "Interview Feedback", "After Insert", INTERVIEW_FEEDBACK, "HR and the Administrator hear about every interview feedback"),
+  ev("ETHX - Notify training feedback", "Training Feedback", "After Insert", TRAINING_FEEDBACK, "HR and the Administrator hear about every training feedback"),
   ev("ETHX - Notify expense decision", "Expense Claim", "Before Submit", EXPENSE_DECIDED, "The employee is told when their expense claim is approved or rejected"),
-  ev("ETHX - Notify attendance request", "Attendance Request", "After Insert", ATTENDANCE_NEW, "The approver is told about a new attendance request"),
+  ev("ETHX - Notify attendance request", "Attendance Request", "After Insert", ATTENDANCE_NEW, "The approver, HR and the Administrator are told about a new attendance request"),
   ev("ETHX - Notify timesheet submitted", "Timesheet", "After Submit", TIMESHEET_SUBMITTED, "Each project manager on a submitted timesheet is told it's waiting for them"),
   ev("ETHX - Notify project approval", "Project", "Before Save", PROJECT_APPROVAL, "HR Managers hear about projects waiting for approval; the project manager hears when it's approved or returned"),
   ev("ETHX - Notify cap request", CAP_REQUEST, "After Insert", CAP_NEW, "The project manager is told about a cap extension request"),
@@ -235,7 +331,7 @@ export const NOTIFY_SCRIPTS = [
   ev("ETHX - Notify adjustment request", TIME_ADJUSTMENT, "After Insert", ADJ_NEW, "The project manager is told about an adjustment request"),
   ev("ETHX - Notify adjustment decision", TIME_ADJUSTMENT, "Before Save", ADJ_DECIDED, "The employee is told the decision on their adjustment request"),
   ev("ETHX - Notify offer approval", "Job Offer", "Before Save", OFFER_APPROVAL, "HR Managers hear about offers waiting for approval; whoever drafted it hears the decision"),
-  ev("ETHX - Notify employee request", "Issue", "After Insert", ISSUE_NEW, "HR is told about a new employee request"),
+  ev("ETHX - Notify employee request", "Issue", "After Insert", ISSUE_NEW, "HR and the Administrator are told about a new employee request"),
   ev("ETHX - Notify request resolved", "Issue", "Before Save", ISSUE_DONE, "Whoever raised a request is told when it's resolved or closed"),
   ev("ETHX - Notify promotion", "Employee Promotion", "After Submit", PROMOTION_DONE, "The employee is told when their promotion is recorded"),
   ev("ETHX - Notify task assigned", TASK_ASSIGNMENT, "After Insert", TASK_ASSIGNED, "The employee is told when they're given a project task"),
