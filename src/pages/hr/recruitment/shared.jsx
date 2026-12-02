@@ -530,7 +530,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
   });
   const { busy, err, setErr, run } = useSubmit();
   const missing = rs.data?.missing || [];
-  // The offer letter HR prepared (from a company template) goes with the offer and is emailed when it's sent.
+  // Extra files (policies, annexures, or a hand-made letter) go with the offer and are emailed when it's sent.
   const attached = useAsync(() => (offer?.name ? attachedFiles("Job Offer", offer.name) : Promise.resolve([])), [offer?.name]);
   const templates = useAsync(() => offerTemplates().catch(() => []), []);
   const [files, setFiles] = useState([]);
@@ -574,7 +574,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
         <LinkField label="Offer Terms Template (Optional)" linkDoctype="Job Offer Term Template" value={f.template} onChange={(v) => setF({ ...f, template: v })} frappe={frappe} />
         <Field label="Terms / Letter Body (Optional)"><textarea rows={3} className={inputCls} value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} /></Field>
         <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
-          <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--color-text)]"><Paperclip size={13} /> Offer Letter (Optional)</p>
+          <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--color-text)]"><Paperclip size={13} /> Other Attachments (Optional)</p>
           {(templates.data || []).length > 0 && (
             <p className="text-[11.5px] text-[var(--color-text-muted)]">Company templates: {templates.data.map((t, i) => <span key={t.name}>{i ? ", " : ""}<a href={t.file_url} target="_blank" rel="noreferrer" className="text-[var(--color-red-hover)] hover:underline">{t.file_name}</a></span>)} - download one, fill it in, and attach it here.</p>
           )}
@@ -582,7 +582,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
             <p key={file.name} className="flex items-center justify-between gap-2 text-[12px]"><a href={file.file_url} target="_blank" rel="noreferrer" className="truncate text-[var(--color-text)] hover:underline">{file.file_name}</a><button type="button" onClick={() => removeAttached(file)} className="text-[11px] text-[var(--color-text-faint)] hover:text-[var(--color-red-hover)]">Remove</button></p>
           ))}
           <input type="file" multiple accept=".pdf,.doc,.docx" className={inputCls} onChange={(e) => setFiles([...e.target.files])} />
-          <p className="text-[11px] text-[var(--color-text-faint)]">PDF or Word, up to 10 MB each. Attached files are emailed with the offer when it's sent.</p>
+          <p className="text-[11px] text-[var(--color-text-faint)]">The offer letter itself is prepared from a company template after you save (Offers › Letter). Attach anything else to send with it - PDF or Word, up to 10 MB each.</p>
         </div>
         {missing.length > 0 && !roundsFirst && <Field label="Why Offer Without These Rounds? (Optional)"><input className={inputCls} value={f.override} onChange={(e) => setF({ ...f, override: e.target.value })} /></Field>}
         <p className="text-[11px] text-[var(--color-text-faint)]">The offer is saved as a draft. It then needs approval by an HR Manager other than you before it can be sent.</p>

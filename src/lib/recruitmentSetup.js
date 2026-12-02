@@ -171,6 +171,10 @@ if new != prev and new in ("Approved", "Rejected"):
 elif new != prev and new in ("Draft", "Pending Approval"):
     doc.custom_approved_by = None
     doc.custom_approved_on = None
+# The approver approves the offer together with its letter, so a letter must be ready once the company has templates.
+if new != prev and new == "Pending Approval" and doc.meta.has_field("custom_letter_html") and not frappe.utils.cstr(doc.get("custom_letter_html")).strip():
+    if frappe.db.exists("DocType", "HRMS 360 Letter Template") and frappe.db.count("HRMS 360 Letter Template"):
+        frappe.throw("Prepare the offer letter (Offers › Letter) before sending the offer for approval.")
 # "Before Save" also runs when the offer is submitted (sent); only draft edits can invalidate an approval.
 # Values are compared by meaning, not text: the browser sends 1800000 where the database holds 1800000.0.
 if old and doc.docstatus == 0 and prev == "Approved" and new == "Approved":
@@ -180,7 +184,7 @@ if old and doc.docstatus == 0 and prev == "Approved" and new == "Approved":
         b = old.get(f)
         if (str(frappe.utils.getdate(a)) if a else "") != (str(frappe.utils.getdate(b)) if b else ""):
             changed = True
-    for f in ("designation", "company", "terms"):
+    for f in ("designation", "company", "terms", "custom_letter_html"):
         if frappe.utils.cstr(doc.get(f)).strip() != frappe.utils.cstr(old.get(f)).strip():
             changed = True
     if changed:
@@ -314,7 +318,7 @@ if done:
 export const RECRUITMENT_SCRIPTS = [
   { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "New requisitions wait for approval; only HR Managers approve, hold or reject them, never their own" },
   { name: "ETHX - Opening needs approved requisition", reference_doctype: "Job Opening", doctype_event: "Before Insert", script: OPENING_NEEDS_APPROVAL, what: "An opening made from a requisition needs that requisition approved" },
-  { name: "ETHX - Offer approval", reference_doctype: "Job Offer", doctype_event: "Before Save", script: OFFER_APPROVAL, what: "Offer maker-checker; editing an approved offer sends it back for approval" },
+  { name: "ETHX - Offer approval", reference_doctype: "Job Offer", doctype_event: "Before Save", script: OFFER_APPROVAL, what: "Offer maker-checker; the letter must be ready before approval; editing an approved offer or its letter sends it back for approval" },
   { name: "ETHX - Offer send gate", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_SEND_GATE, what: "Offers can't be sent unapproved, or before every interview round is cleared where the company requires it" },
   { name: "ETHX - Applicant duplicates", reference_doctype: "Job Applicant", doctype_event: "Before Insert", script: APPLICANT_DUPLICATE, what: "Blocks the same person applying twice to one opening (email or phone)" },
   { name: "ETHX - One employee per candidate", reference_doctype: "Employee", doctype_event: "Before Insert", script: EMPLOYEE_DUPLICATE, what: "Prevents converting the same candidate into two employees" },

@@ -127,10 +127,10 @@ function Stat({ to, icon: Icon, label, people, accent, loading, of }) {
         <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: `color-mix(in srgb, ${accent} 14%, transparent)`, color: accent }}><Icon size={16} strokeWidth={1.9} /></span>
       </div>
       <div className="mt-2 flex items-end justify-between gap-2">
-        <p className="text-[28px] font-semibold leading-none tracking-tight text-[var(--color-text)]">
+        <div className="text-[28px] font-semibold leading-none tracking-tight text-[var(--color-text)]">
           {loading ? <Skeleton className="h-7 w-12" /> : n ?? "—"}
           {!loading && n != null && of > 0 && <span className="ml-1.5 text-[12px] font-normal tracking-normal text-[var(--color-text-faint)]">{Math.round((n / of) * 100)}%</span>}
-        </p>
+        </div>
         {n > 0 && <AvatarStack people={people} />}
       </div>
     </Link>

@@ -506,8 +506,13 @@ const OFFER_FIELDS = ["name", "job_applicant", "applicant_name", "applicant_emai
   "custom_ctc", "custom_joining_date", "custom_valid_till", "custom_approval_status", "custom_approved_by", "custom_approved_on", "custom_approval_note", "custom_rounds_override", "custom_joining_status", "custom_response_on", "custom_job_opening"];
 const OFFER_BASIC = ["name", "job_applicant", "applicant_name", "status", "offer_date", "designation", "company", "docstatus", "amended_from", "owner", "creation"];
 
-export function listOffers(filters = []) {
-  return listTry("Job Offer", { filters, fields: OFFER_FIELDS, orderBy: "creation desc" }, OFFER_BASIC);
+export async function listOffers(filters = []) {
+  // The letter template field comes with Offer Letters setup; until then the list reads without it.
+  try {
+    return await frappe.getList("Job Offer", { filters, fields: [...OFFER_FIELDS, "custom_letter_template"], orderBy: "creation desc", limit: 0 });
+  } catch {
+    return listTry("Job Offer", { filters, fields: OFFER_FIELDS, orderBy: "creation desc" }, OFFER_BASIC);
+  }
 }
 
 /** A single label for where an offer stands. */
@@ -576,7 +581,7 @@ export const recordJoining = (offer, joining) => frappe.updateDoc("Job Offer", o
  * Email a candidate (offer letter as a PDF of the Job Offer print format, or a plain message). Goes out from the
  * candidate mail account (Gmail) set up in Admin › Communication, else ERPNext's default outgoing account.
  */
-export async function emailDocument({ doctype, name, to, subject, message, printFormat, files = [] }) {
+export async function emailDocument({ doctype, name, to, subject, message, printFormat, letterhead = true, files = [] }) {
   const sender = await candidateSender();
   return frappe.callMethod("frappe.core.doctype.communication.email.make", {
     doctype,
@@ -588,7 +593,7 @@ export async function emailDocument({ doctype, name, to, subject, message, print
     ...(sender ? { sender } : {}),
     print_format: printFormat || "Standard",
     // Uploaded files (e.g. the offer letter HR attached) go by their File record names.
-    attachments: [...(printFormat === false ? [] : [{ print_format_attachment: 1, doctype, name, print_format: printFormat || "Standard", print_letterhead: 1 }]), ...files],
+    attachments: [...(printFormat === false ? [] : [{ print_format_attachment: 1, doctype, name, print_format: printFormat || "Standard", print_letterhead: letterhead ? 1 : 0 }]), ...files],
   });
 }
 
