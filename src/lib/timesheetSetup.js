@@ -157,6 +157,8 @@ if action == "approve":
         if (row.project or "-") not in projects:
             projects.append(row.project or "-")
     log(name, "Timesheet approved by project manager: " + ", ".join(projects) + (" - " + note if note else ""))
+    if owner_user and owner_user != user:
+        frappe.get_doc({"doctype": "Notification Log", "for_user": owner_user, "from_user": user, "type": "Alert", "subject": "Your timesheet " + name + " was " + ("approved" if new == "Approved" else "partly approved") + " (" + ", ".join(projects) + ").", "document_type": "Timesheet", "document_name": name}).insert(ignore_permissions=True)
     frappe.response["message"] = {"status": new}
 elif action == "return":
     if doc.docstatus != 1:
@@ -187,6 +189,8 @@ elif action == "return":
     frappe.db.set_value("Timesheet", name, {"custom_review_status": "Returned", "custom_reviewed_by": user, "custom_reviewed_on": now, "custom_review_note": note, "custom_review_version": version + 1})
     log(name, "Timesheet returned for correction: " + note)
     log(copy.name, "Timesheet returned for correction: " + note)
+    if owner_user and owner_user != user:
+        frappe.get_doc({"doctype": "Notification Log", "for_user": owner_user, "from_user": user, "type": "Alert", "subject": "Your timesheet was returned for correction: " + note, "document_type": "Timesheet", "document_name": copy.name}).insert(ignore_permissions=True)
     frappe.response["message"] = {"status": "Returned", "draft": copy.name}
 elif action in ("finalize", "reopen"):
     if not is_hr:

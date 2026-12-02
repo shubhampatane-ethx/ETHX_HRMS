@@ -244,6 +244,8 @@ export default function HRDashboard() {
 
   return (
     <div className="space-y-5">
+      {user && <NeedsAttention user={user} />}
+
       {/* Headline numbers */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat to="/hr/employees" icon={Users} label="Total Employees" people={employees} accent="#4f8cff" loading={!data} />
@@ -355,7 +357,6 @@ export default function HRDashboard() {
         </Card>
       </div>
 
-      {user && <NeedsAttention user={user} />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, Building2, Check, Circle, Layers, Plus, ScrollText, ShieldCheck, SlidersHorizontal, UserCog, Users } from "lucide-react";
+import { ArrowRight, Building2, Check, Circle, Layers, Plus, UserCog, Users } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { clientUsers } from "../../lib/clientPeople";
 import { SUPER_ADMIN } from "../../lib/modules";
@@ -11,14 +11,6 @@ import SuperAdminDashboard from "./SuperAdminDashboard";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-
-const QUICK_LINKS = [
-  { to: "/admin/users", label: "HR Users", hint: "Create & manage HR", icon: Users },
-  { to: "/admin/organization", label: "Organization", hint: "Companies & departments", icon: Building2 },
-  { to: "/admin/roles", label: "Roles & Permissions", hint: "Review access", icon: ShieldCheck },
-  { to: "/admin/settings", label: "Settings", hint: "Platform options", icon: SlidersHorizontal },
-  { to: "/admin/audit-logs", label: "Audit Logs", hint: "Who did what", icon: ScrollText },
-];
 
 const greeting = (h) => (h < 12 ? "Good Morning" : h < 17 ? "Good Afternoon" : "Good Evening");
 
@@ -187,19 +179,6 @@ function CompanyAdminDashboard() {
           )}
         </Card>
       </div>
-
-      {/* Quick access */}
-      <section>
-        <h2 className="mb-3 text-[13px] font-semibold text-[var(--color-text)]">Quick Access</h2>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-          {QUICK_LINKS.map(({ to, label, hint, icon: Icon }) => (
-            <Link key={to} to={to} className="group flex items-center gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5 transition-colors hover:border-[var(--color-red-deep)] hover:bg-[var(--color-surface-2)]">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--color-surface-2)] text-[var(--color-text-muted)] transition-colors group-hover:bg-[var(--color-red-wash)] group-hover:text-[var(--color-red-hover)]"><Icon size={17} strokeWidth={1.8} /></span>
-              <span className="min-w-0"><span className="block truncate text-[13px] font-medium text-[var(--color-text)]">{label}</span><span className="block truncate text-[11px] text-[var(--color-text-muted)]">{hint}</span></span>
-            </Link>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }

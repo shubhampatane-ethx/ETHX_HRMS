@@ -10,6 +10,7 @@ import { displayName, initials, ProfileAvatar } from "../ProfilePhoto";
 import { GlobalSearch } from "../search/GlobalSearch";
 import { useMaybeEmployee } from "../employee/EmployeeShell";
 import { AnnouncementAlert } from "../AnnouncementAlert";
+import { NotificationBell } from "../NotificationBell";
 
 function ThemeTile({ option, selected, onChoose }) {
   const [background, accent, foreground] = option.swatches;
@@ -149,6 +150,7 @@ export function Topbar({ roleLabel, pageTitle, search = false }) {
 
       <div className="flex min-w-0 flex-1 items-center justify-end gap-3 pl-6">
         {search && <GlobalSearch employee={employee} className="w-full max-w-md" placeholder="Search anything - pages, people, candidates, policies…" />}
+        <NotificationBell />
         <div ref={box} className="relative">
           <button
             type="button"
