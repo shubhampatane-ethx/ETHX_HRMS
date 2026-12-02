@@ -189,8 +189,28 @@ function PasswordField({ field, value, onChange }) {
   );
 }
 
+/** Free text with suggestions (`field.suggest()` returns the list). Whatever is typed is kept, even if it's new. */
+function SuggestField({ field, value, onChange }) {
+  const [options, setOptions] = useState([]);
+  const id = `suggest-${field.name}`;
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(field.suggest ? field.suggest() : []).then((list) => { if (live) setOptions(list || []); }).catch(() => {});
+    return () => { live = false; };
+  }, [field]);
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-[12px] text-[var(--color-text-muted)]">{field.label}</span>
+      <input list={id} required={field.required} value={value ?? ""} placeholder={field.placeholder} onChange={(event) => onChange(event.target.value)} className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)]" />
+      <datalist id={id}>{options.map((o) => <option key={o} value={o} />)}</datalist>
+      {field.hint && <span className="mt-1 block text-[11px] text-[var(--color-text-faint)]">{field.hint}</span>}
+    </label>
+  );
+}
+
 function Field({ field, value, onChange }) {
   if (field.type === "password") return <PasswordField field={field} value={value} onChange={onChange} />;
+  if (field.type === "suggest") return <SuggestField field={field} value={value} onChange={onChange} />;
   if (field.hint && (field.type === "email" || field.type === "text" || !field.type)) {
     return <div><Input label={field.label} type={field.type || "text"} required={field.required} value={value ?? ""} onChange={(event) => onChange(event.target.value)} /><span className="mt-1 block text-[11px] text-[var(--color-text-faint)]">{field.hint}</span></div>;
   }

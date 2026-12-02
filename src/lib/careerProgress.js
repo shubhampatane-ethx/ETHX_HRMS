@@ -75,6 +75,9 @@ export async function ensureGrade(grade) {
   return g;
 }
 
+/** New names are saved in Title Case ("oracle consultant" -> "Oracle Consultant"); capitals already typed stay. */
+const titleCase = (s) => s.replace(/(^|[\s/(-])([a-z])/g, (_, a, b) => a + b.toUpperCase());
+
 /** The title as an existing Designation (ignoring case and punctuation), or added as a new one. */
 export async function ensureDesignation(title) {
   const t = String(title || "").trim().replace(/\s+/g, " ");
@@ -82,8 +85,9 @@ export async function ensureDesignation(title) {
   const all = await frappe.getList("Designation", { fields: ["name"], limit: 0 }).catch(() => []);
   const found = all.find((d) => normRole(d.name) === normRole(t));
   if (found) return found.name;
-  await frappe.createDoc("Designation", { designation_name: t });
-  return t;
+  const name = titleCase(t);
+  await frappe.createDoc("Designation", { designation_name: name });
+  return name;
 }
 
 /**
@@ -108,6 +112,29 @@ export async function deleteDesignations(names) {
     try { await frappe.deleteDoc("Designation", name); deleted.push(name); } catch (e) { failed.push({ name, why: e?.response?.data?.exc_type === "LinkExistsError" ? "still used by another record" : "refused" }); }
   }
   return { deleted, failed };
+}
+
+/**
+ * The typed department as an existing one (its full name like "HR - ESPL", or just "HR" within the company), or a new
+ * department of the company under All Departments. Returns the department's record name.
+ */
+export async function ensureDepartment(typed, company) {
+  const t = String(typed || "").trim().replace(/\s+/g, " ");
+  if (!t) throw new Error("Type the department.");
+  const all = await frappe.getList("Department", { fields: ["name", "department_name", "company", "is_group", "parent_department"], limit: 0 }).catch(() => []);
+  const k = t.toLowerCase();
+  const exact = all.find((d) => d.name.toLowerCase() === k);
+  if (exact) return exact.name;
+  const same = all.filter((d) => String(d.department_name || "").toLowerCase() === k);
+  const mine = same.find((d) => d.company === company) || same.find((d) => !d.company);
+  if (mine) return mine.name;
+  const root = all.find((d) => Number(d.is_group) && !d.parent_department)?.name || "All Departments";
+  try {
+    const made = await frappe.createDoc("Department", { department_name: titleCase(t), company: company || undefined, parent_department: root });
+    return made.name;
+  } catch (e) {
+    throw new Error(`Couldn't add the new department "${t}": ${e?.response?.data?._server_messages ? "permission denied or a clash with an existing one" : "refused"}.`);
+  }
 }
 
 /** HR sets or corrects an employee's track, grade and title (no promotion recorded). */

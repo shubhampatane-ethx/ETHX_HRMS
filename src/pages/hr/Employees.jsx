@@ -10,13 +10,23 @@ import { Button, Card, DateField, LinkField } from "../../components/ui/primitiv
 import { Field, Grid, inputCls, Modal, Notice, Tabs } from "../../components/employee/EmployeeShell";
 import { TRACKS } from "../../lib/gradeChart";
 import CareerGrades, { CareerModal } from "./CareerGrades";
-import { standingOf } from "../../lib/careerProgress";
+import { ensureDepartment, ensureDesignation, standingOf } from "../../lib/careerProgress";
+import { isStandardDesignation, STANDARD_DESIGNATIONS } from "../../lib/designations";
 import { createContractor } from "../../lib/contractors";
 import { listAssignments, parseAssignment } from "../../lib/assignments";
 import { assetLabel, assetsHeldBy } from "../../lib/assetTracking";
 import { alertDialog, confirmDialog, notify } from "../../components/ui/dialogs";
 
 const ALL_DEPARTMENTS = "All Departments";
+
+/** Departments to suggest: the real ones, plus All Departments (for the company's leadership). */
+const suggestDepartments = () => frappe.getList("Department", { fields: ["name", "is_group", "parent_department"], limit: 0 })
+  .then((r) => [...new Set([...r.filter((d) => !Number(d.is_group)).map((d) => d.name), ...r.filter((d) => Number(d.is_group) && !d.parent_department).map((d) => d.name)])].sort())
+  .catch(() => [ALL_DEPARTMENTS]);
+/** Designations to suggest: ETHX's own, plus existing ETHX ones spelled differently. */
+const suggestDesignations = () => frappe.getList("Designation", { fields: ["name"], limit: 0 })
+  .then((r) => [...new Set([...STANDARD_DESIGNATIONS, ...r.map((d) => d.name).filter(isStandardDesignation)])].sort())
+  .catch(() => STANDARD_DESIGNATIONS);
 
 const FIELDS = [
   // ERPNext builds the full name (employee_name) from first / middle / last name; these three plus gender and date
@@ -32,8 +42,9 @@ const FIELDS = [
   { name: "branch", label: "Office Location", type: "link", linkDoctype: "Branch" },
   { name: "employee_number", label: "Employee Code", type: "text" },
   // "All Departments" (ERPNext's top department) is for the company's leadership - people with no Reports To.
-  { name: "department", label: "Department", type: "link", linkDoctype: "Department", required: true, linkFilters: [["is_group", "=", 0]], linkInclude: [ALL_DEPARTMENTS] },
-  { name: "designation", label: "Designation", type: "link", linkDoctype: "Designation", required: true },
+  // Typed, with suggestions: a department or designation that doesn't exist yet is added when the employee is saved.
+  { name: "department", label: "Department", type: "suggest", required: true, placeholder: "e.g. HR - ESPL, or type a new one", suggest: suggestDepartments },
+  { name: "designation", label: "Designation", type: "suggest", required: true, placeholder: "e.g. Technical Consultant, or type a new one", suggest: suggestDesignations },
   { name: "employment_type", label: "Employment Type", type: "link", linkDoctype: "Employment Type" },
   { name: "grade", label: "Employee Grade", type: "link", linkDoctype: "Employee Grade" },
   // With the grade, the career track gives the employee's title on the progression chart (Employees › Grades & Roles).
@@ -113,6 +124,8 @@ async function validateEmployee(payload, { recordName, values = {} }) {
   if (p.custom_aadhaar_number) { p.custom_aadhaar_number = p.custom_aadhaar_number.replace(/[\s-]/g, ""); if (!/^\d{12}$/.test(p.custom_aadhaar_number)) fail("Aadhaar must be 12 digits."); }
   for (const k of ["personal_email", "company_email"]) if (p[k] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p[k])) fail(`Enter a valid ${k === "personal_email" ? "personal" : "company"} email address.`);
   if (p.cell_number && !/^\+?[\d\s-]{10,15}$/.test(p.cell_number)) fail("Enter a valid mobile number (10 to 15 digits).");
+  if (p.department) p.department = await ensureDepartment(p.department, p.company || values.company).catch((e) => fail(e.message));
+  if (p.designation) p.designation = await ensureDesignation(p.designation).catch((e) => fail(e.message));
   if (p.department) {
     const d = await frappe.getList("Department", { filters: [["name", "=", p.department]], fields: ["is_group", "company", "parent_department"], limit: 1 }).catch(() => []);
     const top = Number(d[0]?.is_group) && !d[0]?.parent_department;
