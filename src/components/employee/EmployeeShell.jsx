@@ -1,5 +1,6 @@
 // Employee portal: shared UI pieces, employee context and the portal layout in one file.
 import { PageLoading } from "../PageLoading";
+import { PageBoundary } from "../PageBoundary";
 import { createContext, useContext, useEffect, useRef, useState, Suspense } from "react";
 import { notify } from "../ui/dialogs";
 import { Link, Outlet, useLocation } from "react-router-dom";
@@ -9,6 +10,7 @@ import { frappe } from "../../lib/api/frappeClient";
 import { Brand } from "../Brand";
 import { Button } from "../ui/primitives";
 import { useAuth } from "../../context/AuthContext";
+import { SUPER_ADMIN } from "../../lib/modules";
 import { Sidebar } from "../layout/Sidebar";
 import { Topbar } from "../layout/Topbar";
 import { hrNav, hrTitleFor } from "../layout/HRLayout";
@@ -401,10 +403,30 @@ function titleFor(pathname) {
   return match?.label ?? "Employee Portal";
 }
 
+// Pages that work for any signed-in account, with or without an employee record (the super admin has none).
+const NO_EMPLOYEE_NEEDED = ["/employee/notifications", "/employee/search"];
+
 function Gate() {
   const { employee, loading, error } = useEmployee();
   const { user } = useAuth();
+  const { pathname } = useLocation();
+  if (NO_EMPLOYEE_NEEDED.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return <PageBoundary><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageBoundary>;
   if (loading && !employee) return <Loading />;
+  if (error && user?.email !== SUPER_ADMIN) return <ErrorState error={error} />;
+  if (!employee && user?.email === SUPER_ADMIN) {
+    // The super admin is a support account, not an employee: point to where everyone's details are.
+    return (
+      <div className="mx-auto mt-16 max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 text-center">
+        <h2 className="text-[15px] font-semibold text-[var(--color-text)]">These Are an Employee's Own Pages</h2>
+        <p className="mt-2 text-[13px] text-[var(--color-text-muted)]">The super admin account isn't an employee, so it has no attendance, leave or payslips of its own. Every employee's full details, records and requests are open to you from the HR workspace.</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <Link to="/hr/employees"><Button>Open Employees</Button></Link>
+          <Link to="/hr"><Button variant="secondary">HR Dashboard</Button></Link>
+          <Link to="/admin"><Button variant="ghost">Back to Admin</Button></Link>
+        </div>
+      </div>
+    );
+  }
   if (error) return <ErrorState error={error} />;
   if (!employee) {
     return (
@@ -416,7 +438,7 @@ function Gate() {
       </div>
     );
   }
-  return <Suspense fallback={<PageLoading />}><Outlet /></Suspense>;
+  return <PageBoundary><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageBoundary>;
 }
 
 export const CONTRACTOR_NAV = [

@@ -53,8 +53,8 @@ export default function LeaveTypes() {
           {(rows) => <Grid rows={rows} empty="No leave types yet." columns={[
             { key: "name", label: "Leave Type", render: (t) => <b className="font-medium">{t.name}</b> },
             { key: "kind", label: "Behaviour", render: (t) => <span className="text-[12px]">{kind(t)}</span> },
-            { key: "max_leaves_allowed", label: "Max per period", render: (t) => (num(t.max_leaves_allowed) ? `${num(t.max_leaves_allowed)} days` : "As allocated") },
-            { key: "max_continuous_days_allowed", label: "Max in a row", render: (t) => (num(t.max_continuous_days_allowed) ? `${num(t.max_continuous_days_allowed)} days` : "—") },
+            { key: "max_leaves_allowed", label: "Max per Period", render: (t) => (num(t.max_leaves_allowed) ? `${num(t.max_leaves_allowed)} days` : "As allocated") },
+            { key: "max_continuous_days_allowed", label: "Max in a Row", render: (t) => (num(t.max_continuous_days_allowed) ? `${num(t.max_continuous_days_allowed)} days` : "—") },
             { key: "_e", label: "", render: (t) => <button type="button" title="Edit" onClick={() => setOpen({ type: t })} className="rounded p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Pencil size={14} /></button> },
           ]} />}
         </Async>
@@ -96,9 +96,9 @@ function TypeModal({ type, onClose, onSaved }) {
       <form onSubmit={submit} className="space-y-3">
         <Field label="Name"><input required disabled={Boolean(type)} className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Birthday Leave" /></Field>
         <div className="grid grid-cols-3 gap-3">
-          <Field label="Max days per period" hint="0 = as allocated"><input type="number" min="0" step="0.5" className={inputCls} value={f.max_leaves_allowed} onChange={(e) => setF({ ...f, max_leaves_allowed: e.target.value })} /></Field>
-          <Field label="Max days in a row" hint="0 = no limit"><input type="number" min="0" className={inputCls} value={f.max_continuous_days_allowed} onChange={(e) => setF({ ...f, max_continuous_days_allowed: e.target.value })} /></Field>
-          <Field label="After working days" hint="Can apply only after"><input type="number" min="0" className={inputCls} value={f.applicable_after} onChange={(e) => setF({ ...f, applicable_after: e.target.value })} /></Field>
+          <Field label="Max Days per Period" hint="0 = as allocated"><input type="number" min="0" step="0.5" className={inputCls} value={f.max_leaves_allowed} onChange={(e) => setF({ ...f, max_leaves_allowed: e.target.value })} /></Field>
+          <Field label="Max Days in a Row" hint="0 = no limit"><input type="number" min="0" className={inputCls} value={f.max_continuous_days_allowed} onChange={(e) => setF({ ...f, max_continuous_days_allowed: e.target.value })} /></Field>
+          <Field label="After Working Days" hint="Can apply only after"><input type="number" min="0" className={inputCls} value={f.applicable_after} onChange={(e) => setF({ ...f, applicable_after: e.target.value })} /></Field>
         </div>
         <div className="space-y-2">
           {FLAGS.map(([k, label, hint]) => (

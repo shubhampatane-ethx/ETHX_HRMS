@@ -126,7 +126,7 @@ export function PunchReminder() {
           <p className="text-[13px] font-semibold text-[var(--color-text)]">{action} Reminder</p>
           <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{notice.type === "IN" ? `Your shift started at ${notice.time} and you haven't punched in yet.` : `Your shift ended at ${notice.time} and you haven't punched out yet.`}</p>
         </div>
-        <button type="button" aria-label="Dismiss reminder" onClick={dismiss} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><X size={14} /></button>
+        <button type="button" aria-label="Dismiss Reminder" onClick={dismiss} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><X size={14} /></button>
       </div>
       <div className="mt-3 flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={dismiss}>Dismiss</Button>

@@ -108,7 +108,7 @@ export function NotificationBell() {
         <div className="absolute right-0 top-full z-50 mt-2 w-[22rem] overflow-hidden rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] shadow-xl">
           <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-2.5">
             <span className="text-[13px] font-semibold text-[var(--color-text)]">Notifications</span>
-            {unread > 0 && <button type="button" onClick={readAll} className="flex items-center gap-1 text-[11.5px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><CheckCheck size={13} /> Mark all read</button>}
+            {unread > 0 && <button type="button" onClick={readAll} className="flex items-center gap-1 text-[11.5px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><CheckCheck size={13} /> Mark All Read</button>}
           </div>
           <div className="flex gap-1 border-b border-[var(--color-border)] px-3 py-1.5" role="tablist">
             {tabs.map((t) => (

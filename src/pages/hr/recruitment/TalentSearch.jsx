@@ -1,9 +1,11 @@
 // Talent Search: the candidate repository's search (SRCH-01 to SRCH-05) and JD-to-CV matching (MATCH-01 to MATCH-04).
 // Works before any opening exists. Filter by title, skills / keywords (all must match) and total experience; keywords search skill tags,
 // profile fields and the CV text, with aliases and quoted phrases. With a JD, every candidate gets a match score with
-// the evidence behind it and the mandatory requirements it misses.
-import { Fragment, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+// the evidence behind it and the mandatory requirements it misses. Choosing an open position scores everyone against
+// that opening's JD straight away (its confirmed criteria, else its description, key skills, experience and work mode);
+// ?opening=<name> does the same when coming from the openings list.
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronRight, Download, FileSearch, Paperclip, Search, Sparkles, Target, Upload, UserPlus, X } from "lucide-react";
 import { Button } from "../../../components/ui/primitives";
 import { Async, chipCls, Field, inputCls, Modal, Notice, PageHeader, Panel } from "../../../components/employee/EmployeeShell";
@@ -25,6 +27,22 @@ const toCriteria = (f) => ({ title: f.title, mandatory: splitList(f.mandatory), 
 const toForm = (c) => ({ title: c.title || "", mandatory: (c.mandatory || []).join(", "), preferred: (c.preferred || []).join(", "), domain: (c.domain || []).join(", "), minYears: c.minYears ?? "", locations: (c.locations || []).join(", "), workMode: c.workMode || "" });
 const savedCriteria = (o) => { try { return o?.custom_jd_criteria ? JSON.parse(o.custom_jd_criteria) : null; } catch { return null; } };
 
+/** The JD text of an opening: what HR saved for matching, else its description and details. */
+const jdTextOf = (o) => o.custom_jd_text || [o.job_title, o.designation, (o.description || "").replace(/<[^>]+>/g, "\n"), o.custom_skills && `Key skills: ${o.custom_skills}`, o.custom_experience && `Experience: ${o.custom_experience}`, o.custom_work_mode && `Work mode: ${o.custom_work_mode}`, o.location && `Location: ${o.location}`].filter(Boolean).join("\n");
+
+/** Match criteria for an opening: the criteria HR confirmed on it, else read from its JD with its key skills as mandatory. */
+async function openingJd(name) {
+  const o = await frappe.getDoc("Job Opening", name);
+  const saved = savedCriteria(o);
+  if (saved) return { criteria: saved, label: o.job_title || name, opening: name, version: saved.version, fromOpening: true };
+  const parsed = parseJd(jdTextOf(o));
+  const skills = splitList(o.custom_skills);
+  const mandatory = [...new Set([...skills, ...parsed.mandatory.filter((s) => !skills.some((k) => k.toLowerCase() === s.toLowerCase()))])];
+  const years = /(\d+(?:\.\d+)?)/.exec(o.custom_experience || "");
+  const criteria = { ...parsed, title: o.job_title || parsed.title, mandatory, preferred: parsed.preferred.filter((p) => !mandatory.includes(p)), minYears: years ? Number(years[1]) : parsed.minYears, workMode: o.custom_work_mode || parsed.workMode };
+  return { criteria, label: o.job_title || name, opening: name, fromOpening: true };
+}
+
 function Mark({ excerpt, as }) {
   if (!as) return excerpt;
   const i = excerpt.toLowerCase().indexOf(as.toLowerCase());
@@ -45,6 +63,26 @@ export default function TalentSearch() {
   const [onlyMandatory, setOnlyMandatory] = useState(false);
   const [adding, setAdding] = useState(false);
   const [msg, setMsg] = useState(null);
+  const [params] = useSearchParams();
+  const searching = Boolean(f.title.trim() || f.keywords.trim());
+  const [scoring, setScoring] = useState(false);
+
+  // Score everyone against an open position's JD - no need to enter the JD again.
+  async function scoreAgainst(name) {
+    if (!name) { setJd(null); setOnlyMandatory(false); return; }
+    setScoring(true);
+    setMsg(null);
+    try {
+      setJd(await openingJd(name));
+      setSort("relevance");
+      setPage(0);
+    } catch (e) {
+      setMsg({ ok: false, text: errMsg(e, "Couldn't read that opening's job description.") });
+    }
+    setScoring(false);
+  }
+  const fromUrl = params.get("opening");
+  useEffect(() => { if (fromUrl) scoreAgainst(fromUrl); }, [fromUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k) => (v) => { setF((x) => ({ ...x, [k]: v })); setPage(0); };
 
   const list = useMemo(() => (apps.data || []).map((a) => ({ ...a, cv_text: a.custom_cv_text || "", _stage: stageOf(a) })), [apps.data]);
@@ -89,12 +127,21 @@ export default function TalentSearch() {
   return (
     <div className="space-y-5">
       <PageHeader icon={FileSearch} title="Talent Search" subtitle="Search every CV in the repository, and rank candidates against a job description" actions={<>
-        <Button variant={jd ? "primary" : "secondary"} onClick={() => setJdOpen(true)}><Target size={14} /> {jd ? `JD: ${jd.label}` : "Match Against JD"}</Button>
-        {jd && <Button variant="ghost" onClick={() => { setJd(null); setOnlyMandatory(false); }}><X size={14} /> Clear JD</Button>}
+        {jd && <Button variant="ghost" onClick={() => { setJd(null); setOnlyMandatory(false); }}><X size={14} /> Clear Match</Button>}
       </>} />
       {msg && <Notice tone={msg.ok ? "info" : "error"}>{msg.text}</Notice>}
 
       <Panel>
+        <div className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3">
+          <Field label="Match CVs Against an Open Position">
+            <select className={`${inputCls} !w-80 max-w-full`} value={jd?.fromOpening ? jd.opening : ""} disabled={scoring} onChange={(e) => scoreAgainst(e.target.value)}>
+              <option value="">Choose an opening…</option>
+              {(openings.data || []).filter((o) => o.status === "Open").map((o) => <option key={o.name} value={o.name}>{o.job_title}{o.custom_client ? ` · ${o.custom_client}` : ""}</option>)}
+            </select>
+          </Field>
+          <p className="min-w-[14rem] flex-1 pb-2 text-[12px] text-[var(--color-text-muted)]">{scoring ? "Reading the opening's job description…" : jd ? `Every candidate is scored against ${jd.label}${jd.fromOpening ? " using the job details already saved on the opening" : ""}. Sorted by best match.` : "Uses the job description, key skills, experience and work mode already saved on the opening - nothing to type again."}</p>
+          <Button variant="secondary" onClick={() => setJdOpen(true)}><Target size={14} /> {jd ? "Adjust Criteria" : "Use Another JD"}</Button>
+        </div>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <Field label="Position / Title"><input className={inputCls} value={f.title} onChange={(e) => set("title")(e.target.value)} placeholder="e.g. Oracle Fusion Finance Consultant" /></Field>
           <Field label="Skills / Keywords" hint='Commas separate terms; "quotes" keep a phrase together. Candidates must have all of them.'>
@@ -138,7 +185,7 @@ export default function TalentSearch() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[12.5px]">
                     <thead className="text-[11px] uppercase tracking-wide text-[var(--color-text-faint)]">
-                      <tr>{["", "Candidate", "Title / Top Skills", "Experience", "Location", "CV", ...(jd ? ["Match"] : []), ""].map((h, i) => <th key={i} className="px-2 py-2 font-medium">{h}</th>)}</tr>
+                      <tr>{["", "Candidate", "Title / Top Skills", "Experience", "Location", "CV", ...(jd ? ["Match"] : []), jd || searching ? "Details" : ""].map((h, i) => <th key={i} className="px-2 py-2 font-medium">{h}</th>)}</tr>
                     </thead>
                     <tbody>
                       {shown.map(({ a, hits, match }) => {
@@ -153,7 +200,7 @@ export default function TalentSearch() {
                               <td className="px-2 py-2">{a.custom_location || "—"}{a.custom_preferred_locations && <span className="block text-[11px] text-[var(--color-text-muted)]">Prefers {a.custom_preferred_locations}</span>}{a.custom_work_mode && <span className="block text-[11px] text-[var(--color-text-faint)]">{a.custom_work_mode}</span>}</td>
                               <td className="whitespace-nowrap px-2 py-2">{a.resume_attachment || a.resume_link ? <a href={a.resume_attachment || a.resume_link} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[var(--color-red-hover)] hover:underline"><Paperclip size={12} /> CV</a> : "—"}<span className="block text-[11px] text-[var(--color-text-faint)]">{dmy(a.custom_cv_updated_on || a.modified)}</span></td>
                               {jd && <td className="whitespace-nowrap px-2 py-2">{match.score == null ? <span className="text-[var(--color-amber)]">Review required</span> : <span className={`text-[15px] font-semibold ${match.score >= 75 ? "text-[var(--color-green)]" : match.score >= 50 ? "text-[var(--color-amber)]" : "text-[var(--color-text-muted)]"}`}>{match.score}%</span>}{match.missing.length > 0 && <span className="block text-[11px] text-[var(--color-red-hover)]">Missing {match.missing.length} mandatory</span>}</td>}
-                              <td className="px-2 py-2"><button type="button" onClick={() => setExpanded(open ? null : a.name)} className="flex items-center gap-1 text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]">{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {jd ? "Evidence" : "Matches"}</button></td>
+                              <td className="px-2 py-2">{(jd || hits.length > 0) && <button type="button" title={jd ? "How the match score was worked out, and what the CV is missing" : "Where your search words were found in this candidate's profile and CV"} onClick={() => setExpanded(open ? null : a.name)} className="flex items-center gap-1 whitespace-nowrap text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]">{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {jd ? "Why This Score" : `Found In CV (${hits.length})`}</button>}</td>
                             </tr>
                             {open && (
                               <tr className="bg-[var(--color-surface-2)]">

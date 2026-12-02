@@ -16,6 +16,7 @@ import { createContractor } from "../../lib/contractors";
 import { listAssignments, parseAssignment } from "../../lib/assignments";
 import { assetLabel, assetsHeldBy } from "../../lib/assetTracking";
 import { alertDialog, confirmDialog, notify } from "../../components/ui/dialogs";
+import { ProfileRecords } from "../../components/employee/ProfileRecords";
 
 const ALL_DEPARTMENTS = "All Departments";
 
@@ -57,6 +58,13 @@ const FIELDS = [
   { name: "custom_pan_number", label: "PAN Number" },
   { name: "custom_aadhaar_number", label: "Aadhaar Number" },
   { name: "user_id", label: "User Account", type: "link", linkDoctype: "User" },
+  { name: "blood_group", label: "Blood Group", type: "select", options: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
+  { name: "marital_status", label: "Marital Status", type: "select", options: ["Single", "Married", "Divorced", "Widowed"] },
+  { name: "current_address", label: "Current Address", type: "textarea" },
+  { name: "permanent_address", label: "Permanent Address", type: "textarea" },
+  { name: "person_to_be_contacted", label: "Emergency Contact Name" },
+  { name: "relation", label: "Emergency Contact Relation" },
+  { name: "emergency_phone_number", label: "Emergency Contact Phone", type: "tel" },
   { name: "health_insurance_provider", label: "Health Insurance Provider", type: "link", linkDoctype: "Employee Health Insurance" },
   { name: "health_insurance_no", label: "Health Insurance Number" },
 ];
@@ -405,11 +413,11 @@ export default function Employees({ contractorsOnly = false }) {
       {view === "list" && <Card className="overflow-hidden p-5">
         {/* search, filters, sort (BUG-005) */}
         <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(220px,2fr)_repeat(5,minmax(0,1fr))]">
-          <div className="relative"><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" /><input aria-label="Search employees" className={`${inputCls} pl-8`} placeholder="Search name, code, email, role…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
+          <div className="relative"><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" /><input aria-label="Search Employees" className={`${inputCls} pl-8`} placeholder="Search name, code, email, role…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
           {!contractorsOnly && <select aria-label="Department" className={filterSel} value={fDept} onChange={(e) => { setFDept(e.target.value); setPage(1); }}><option value="">All Departments</option>{options("department").map((d) => <option key={d} value={d}>{d}{groupSet.has(d) ? " (group)" : ""}</option>)}</select>}
           <select aria-label="Status" className={filterSel} value={fStatus} onChange={(e) => { setFStatus(e.target.value); setPage(1); }}><option value="">All Statuses</option>{["Active", "Inactive", "Suspended", "Left"].map((x) => <option key={x}>{x}</option>)}</select>
           <select aria-label="Company" className={filterSel} value={fCompany} onChange={(e) => { setFCompany(e.target.value); setPage(1); }}><option value="">All Companies</option>{options("company").map((c) => <option key={c}>{c}</option>)}</select>
-          <select aria-label="Portal login" className={filterSel} value={fLogin} onChange={(e) => { setFLogin(e.target.value); setPage(1); }}><option value="">Any Login</option><option value="yes">Has a Login</option><option value="no">No Login</option></select>
+          <select aria-label="Portal Login" className={filterSel} value={fLogin} onChange={(e) => { setFLogin(e.target.value); setPage(1); }}><option value="">Any Login</option><option value="yes">Has a Login</option><option value="no">No Login</option></select>
           <select aria-label="Sort" className={filterSel} value={sort} onChange={(e) => setSort(e.target.value)}><option value="newest">Newest First</option><option value="name">Name A–Z</option><option value="joined">Recently Joined</option></select>
         </div>
         {state === "ready" && (
@@ -438,12 +446,12 @@ export default function Employees({ contractorsOnly = false }) {
               : <span className="text-[var(--color-green)]" title={row.user_id}>Active</span> },
           { key: "_actions", label: "", render: (row) => <div className="flex items-center justify-end gap-1">
             {isAdmin && row.status === "Left" && <>
-              <button type="button" title="Bring this employee back as Active" onClick={() => setLeaver({ row, kind: "rejoin" })} className="flex items-center gap-1 rounded px-1.5 py-1 text-[12px] text-[var(--color-green)] hover:bg-[var(--color-surface-2)]"><UserCheck size={14} /> Rejoin</button>
+              <button type="button" title="Bring This Employee Back as Active" onClick={() => setLeaver({ row, kind: "rejoin" })} className="flex items-center gap-1 rounded px-1.5 py-1 text-[12px] text-[var(--color-green)] hover:bg-[var(--color-surface-2)]"><UserCheck size={14} /> Rejoin</button>
               <button type="button" title="Close this employee's access, or delete the record" onClick={() => setLeaver({ row, kind: "remove" })} className="mr-1 flex items-center gap-1 rounded px-1.5 py-1 text-[12px] text-[var(--color-red-hover)] hover:bg-[var(--color-surface-2)]"><UserX size={14} /> Remove</button>
             </>}
             <button type="button" title={row.user_id ? "Reset password" : "Create login"} onClick={() => setLoginFor(row)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><KeyRound size={14} /></button>
-            <button type="button" title="Edit employee" onClick={() => { setEditing(row.name); setFormOpen(true); }} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Edit3 size={14} /></button>
-            <button type="button" title="Delete employee" onClick={() => removeEmployee(row)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Trash2 size={14} /></button>
+            <button type="button" title="Edit Employee" onClick={() => { setEditing(row.name); setFormOpen(true); }} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Edit3 size={14} /></button>
+            <button type="button" title="Delete Employee" onClick={() => removeEmployee(row)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Trash2 size={14} /></button>
           </div> },
         ]} rows={shown} empty={employees.length ? "No one matches these filters." : contractorsOnly ? "No contractors yet." : "No employees found."} />}
         {state === "ready" && pages > 1 && (
@@ -720,12 +728,14 @@ const GROUPS = [
   ["Employment", ["employee", "employee_name", "first_name", "middle_name", "last_name", "company", "department", "designation", "branch", "grade", "employment_type", "status", "date_of_joining", "scheduled_confirmation_date", "final_confirmation_date", "contract_end_date", "notice_number_of_days", "date_of_retirement", "relieving_date", "reason_for_leaving", "reports_to", "leave_policy", "holiday_list", "default_shift", "attendance_device_id", "expense_approver", "leave_approver", "shift_request_approver", "payroll_cost_center", "cost_center", "ctc", "salary_currency", "salary_mode", "bank_name", "bank_ac_no", "iban"]],
   ["Personal", ["salutation", "gender", "date_of_birth", "blood_group", "marital_status", "family_background", "health_details", "bio"]],
   ["Contact", ["cell_number", "personal_email", "company_email", "prefered_contact_email", "prefered_email", "current_address", "current_accommodation_type", "permanent_address", "permanent_accommodation_type"]],
-  ["Emergency contact", ["person_to_be_contacted", "relation", "emergency_phone_number"]],
   ["Documents & insurance", ["passport_number", "valid_upto", "date_of_issue", "place_of_issue", "health_insurance_provider", "health_insurance_no"]],
   ["Sign-in", ["user_id", "create_user_permission"]],
 ];
 // Always shown at the top of the details, with "—" when not filled in, so missing contact / ID details are obvious.
 const KEY_DETAILS = [["Mobile Number", "cell_number"], ["Personal Email", "personal_email"], ["Company Email", "company_email"], ["Login Email", "user_id"], ["PAN Number", "custom_pan_number"], ["Aadhaar Number", "custom_aadhaar_number"], ["Employee Grade", "grade"]];
+const RECORD_TABLES = ["custom_family_members", "education", "external_work_history"];
+const EMERGENCY = [["Name", "person_to_be_contacted"], ["Relation", "relation"], ["Phone", "emergency_phone_number"]];
+const PROFILE_TABS = [{ id: "overview", label: "Overview" }, { id: "personal", label: "Personal & Contact" }, { id: "records", label: "Family, Education & Experience" }, { id: "more", label: "Assets & Login" }];
 const pretty = (k) => k.replace(/^custom_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 function show(v) {
   if (v === 1 || v === "1") return "Yes";
@@ -765,6 +775,7 @@ function CareerSection({ c, onPromote }) {
 
 function EmployeeDetail({ employee, onClose, onEdit, onLogin, onChanged }) {
   const [promoting, setPromoting] = useState(false);
+  const [tab, setTab] = useState("overview");
   const q = useAsync(async () => {
     const doc = await frappe.getDoc("Employee", employee.name);
     const career = await standingOf(doc).catch(() => null);
@@ -778,7 +789,7 @@ function EmployeeDetail({ employee, onClose, onEdit, onLogin, onChanged }) {
   const doc = q.data?.doc;
   const login = q.data?.login;
 
-  const used = new Set(["custom_employee_group", ...KEY_DETAILS.map(([, k]) => k)]);
+  const used = new Set(["custom_employee_group", ...KEY_DETAILS.map(([, k]) => k), ...EMERGENCY.map(([, k]) => k)]);
   const memberOf = [...new Set([...(q.data?.groups || []), doc?.custom_employee_group].filter(Boolean))];
   const keyRows = doc ? [...KEY_DETAILS.map(([label, k]) => [label, filled(doc[k]) ? show(doc[k]) : "—"]), ["Employee Group", memberOf.join(", ") || "—"]] : [];
   const groups = doc ? GROUPS.map(([title, keys]) => {
@@ -786,11 +797,26 @@ function EmployeeDetail({ employee, onClose, onEdit, onLogin, onChanged }) {
     return [title, rows];
   }) : [];
   const other = doc ? Object.keys(doc).filter((k) => !used.has(k) && !SKIP.has(k) && filled(doc[k])).map((k) => [pretty(k), show(doc[k])]) : [];
-  const tables = doc ? Object.keys(doc).filter((k) => Array.isArray(doc[k]) && doc[k].length) : [];
+  const tables = doc ? Object.keys(doc).filter((k) => Array.isArray(doc[k]) && doc[k].length && !RECORD_TABLES.includes(k)) : [];
+  const records = doc ? { ...Object.fromEntries(RECORD_TABLES.map((k) => [k, doc[k] || []])), available: "custom_family_members" in doc } : null;
+  const emergencyRows = doc ? EMERGENCY.map(([label, k]) => [label, filled(doc[k]) ? show(doc[k]) : "—"]) : [];
+  const section = (title, rows) => (
+    <section key={title}>
+      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{title}</h3>
+      <dl className="grid grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2">
+        {rows.map(([k, v]) => <div key={k}><dt className="text-[11px] text-[var(--color-text-faint)]">{k}</dt><dd className="text-[13px] text-[var(--color-text)]">{v}</dd></div>)}
+      </dl>
+    </section>
+  );
+  const byTitle = Object.fromEntries(groups);
+  async function saveRecords(table, rows) {
+    await frappe.updateDoc("Employee", doc.name, { [table]: rows });
+    q.reload();
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
+      <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-[15px] font-semibold text-[var(--color-text)]">{employee.employee_name || employee.name}</h2>
@@ -802,18 +828,34 @@ function EmployeeDetail({ employee, onClose, onEdit, onLogin, onChanged }) {
         {q.loading && !doc && <p className="py-8 text-center text-[13px] text-[var(--color-text-muted)]">Loading details…</p>}
         {q.error && <p className="text-[13px] text-[var(--color-red-hover)]">{errMsg(q.error, "Couldn't load this employee.")}</p>}
 
-        {doc && (
-          <div className="space-y-5">
-            {career && doc.status === "Active" && !Number(doc.custom_is_contractor) && <CareerSection c={career} onPromote={() => setPromoting(true)} />}
-            {[["Contact & ID", keyRows], ...groups, ...(other.length ? [["Other details", other]] : [])].filter(([, rows]) => rows.length).map(([title, rows]) => (
-              <section key={title}>
-                <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{title}</h3>
-                <dl className="grid grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2">
-                  {rows.map(([k, v]) => <div key={k}><dt className="text-[11px] text-[var(--color-text-faint)]">{k}</dt><dd className="text-[13px] text-[var(--color-text)]">{v}</dd></div>)}
-                </dl>
-              </section>
-            ))}
+        {doc && <Tabs value={tab} onChange={setTab} tabs={PROFILE_TABS.map((t) => (t.id === "records" ? { ...t, count: RECORD_TABLES.reduce((n, k) => n + (doc[k]?.length || 0), 0) || undefined } : t))} />}
 
+        {doc && tab === "overview" && (
+          <div className="space-y-5 pt-4">
+            {career && doc.status === "Active" && !Number(doc.custom_is_contractor) && <CareerSection c={career} onPromote={() => setPromoting(true)} />}
+            {section("Contact & ID", keyRows)}
+            {byTitle.Employment?.length > 0 && section("Employment", byTitle.Employment)}
+          </div>
+        )}
+
+        {doc && tab === "personal" && (
+          <div className="space-y-5 pt-4">
+            {byTitle.Personal?.length > 0 ? section("Personal", byTitle.Personal) : <p className="text-[12.5px] text-[var(--color-text-muted)]">No personal details recorded yet. Use Edit Employee to add them.</p>}
+            {byTitle.Contact?.length > 0 && section("Contact & Address", byTitle.Contact)}
+            {section("Emergency Contact", emergencyRows)}
+            {(doc.custom_family_members || []).some((m) => Number(m.emergency_contact)) && <p className="-mt-3 text-[11.5px] text-[var(--color-text-faint)]">Also marked as emergency contacts: {(doc.custom_family_members || []).filter((m) => Number(m.emergency_contact)).map((m) => `${m.member_name} (${m.relationship}${m.phone ? `, ${m.phone}` : ""})`).join("; ")}</p>}
+            {byTitle["Documents & insurance"]?.length > 0 && section("Passport & Insurance", byTitle["Documents & insurance"])}
+          </div>
+        )}
+
+        {doc && tab === "records" && (
+          <div className="pt-4">
+            <ProfileRecords records={records} onSave={saveRecords} hrView who={employee.employee_name || "this employee"} />
+          </div>
+        )}
+
+        {doc && tab === "more" && (
+          <div className="space-y-5 pt-4">
             {q.data?.assets && (
               <section>
                 <h3 className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
@@ -845,6 +887,8 @@ function EmployeeDetail({ employee, onClose, onEdit, onLogin, onChanged }) {
               </section>
             )}
 
+            {byTitle["Sign-in"]?.length > 0 && section("Sign-in", byTitle["Sign-in"])}
+            {other.length > 0 && section("Other Details", other)}
             {tables.map((k) => {
               const cols = [...new Set(doc[k].flatMap((r) => Object.keys(r)))].filter((c) => !SKIP.has(c) && doc[k].some((r) => filled(r[c]))).slice(0, 6);
               return (
@@ -859,11 +903,11 @@ function EmployeeDetail({ employee, onClose, onEdit, onLogin, onChanged }) {
                 </section>
               );
             })}
+            <EmployeeFiles employee={employee} />
             <p className="text-[11px] text-[var(--color-text-faint)]">Created {dmyHm(doc.creation)} by {doc.owner} · last changed {dmyHm(doc.modified)} by {doc.modified_by}</p>
           </div>
         )}
 
-        <EmployeeFiles employee={employee} />
         {promoting && career && <CareerModal mode="promote" emp={career} onClose={() => setPromoting(false)} onSaved={(msg) => { setPromoting(false); notify({ tone: "success", title: msg }); q.reload(); onChanged?.(); }} />}
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="secondary" onClick={onLogin}><KeyRound size={14} /> {employee.user_id ? "Reset Password" : "Create Login"}</Button>

@@ -99,7 +99,7 @@ function GroupModal({ group, onClose, onSaved }) {
                   {list.map((id) => (
                     <div key={id} className="flex items-center justify-between rounded px-2 py-1 text-[13px] hover:bg-[var(--color-surface-2)]">
                       <span>{byId[id]?.employee_name || id}<span className="ml-1.5 text-[11px] text-[var(--color-text-faint)]">{byId[id]?.department || id}</span></span>
-                      <button type="button" title="Remove from group" onClick={() => remove(id)} className="rounded p-1 text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><X size={13} /></button>
+                      <button type="button" title="Remove from Group" onClick={() => remove(id)} className="rounded p-1 text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><X size={13} /></button>
                     </div>
                   ))}
                 </div>

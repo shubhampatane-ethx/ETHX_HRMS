@@ -15,7 +15,7 @@ import { enc, HiringTypeBadge } from "./shared";
 const tint = (c, p) => `color-mix(in srgb, ${c} ${p}%, transparent)`;
 const LANE = { internal: { tone: PATH_TONE.internal, text: "var(--color-red-hover)", title: "Internal Hiring · ETHX" }, external: { tone: PATH_TONE.external, text: "#4f8cff", title: "External Hiring · Client" } };
 const DECISION = {
-  Hold: { tone: "var(--color-amber)", icon: PauseCircle, label: "Hold / Feedback pending", sub: "Set follow-up date" },
+  Hold: { tone: "var(--color-amber)", icon: PauseCircle, label: "Hold / Feedback Pending", sub: "Set follow-up date" },
   Selected: { tone: "var(--color-green)", icon: ThumbsUp, label: "Selected", sub: "Proceed to approval" },
   Rejected: { tone: "var(--color-red-hover)", icon: ThumbsDown, label: "Rejected", sub: "Notify & close application" },
 };
@@ -95,7 +95,7 @@ function StepRow({ s, lane, action, onUndo, busy, compact, last }) {
             {done && (details.length > 0 || d.on) && <p className="text-[11.5px] text-[var(--color-text-muted)]">{details.join(" · ")}{d.on && <span className="text-[var(--color-text-faint)]">{details.length ? " · " : ""}{dmyHm(d.on)}{d.by ? ` · ${d.by}` : ""}</span>}</p>}
             {done && s.auto && <p className="text-[11px] text-[var(--color-text-faint)]">Done (recorded in interviews / offers / hiring, or passed by a later step)</p>}
           </div>
-          {onUndo && <button type="button" disabled={busy} onClick={onUndo} title="Reopen this step" className="shrink-0 rounded p-1 text-[var(--color-text-faint)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"><RotateCcw size={12} /></button>}
+          {onUndo && <button type="button" disabled={busy} onClick={onUndo} title="Reopen This Step" className="shrink-0 rounded p-1 text-[var(--color-text-faint)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"><RotateCcw size={12} /></button>}
         </div>
         {action && <div className="mt-2.5">{action}</div>}
       </div>
@@ -106,7 +106,7 @@ function StepRow({ s, lane, action, onUndo, busy, compact, last }) {
 function CurrentAction({ s, st, applicant, interviews, employee, approver, onComplete, onSchedule, onOffer, onOpenOffer, onHire, onReject }) {
   const pending = (interviews || []).filter((i) => i.docstatus === 0);
   const btn = (label, onClick, opts = {}) => <Button type="button" variant={opts.variant || "primary"} className="!px-3 !py-1.5 !text-[12px]" onClick={onClick} disabled={opts.disabled}>{opts.icon}{label}</Button>;
-  const manual = <button type="button" onClick={onComplete} className="text-[11.5px] text-[var(--color-text-muted)] underline-offset-2 hover:underline">Mark done manually</button>;
+  const manual = <button type="button" onClick={onComplete} className="text-[11.5px] text-[var(--color-text-muted)] underline-offset-2 hover:underline">Mark Done Manually</button>;
   const row = (...xs) => <div className="flex flex-wrap items-center gap-2">{xs}</div>;
   switch (s.id) {
     case "screen":
@@ -199,7 +199,7 @@ function StepModal({ step, st, applicant, opening, user, onClose, onSaved }) {
           await completeStep(applicant, step.id, { engagement_start: f.engagement_start || null, po: f.po.trim() || null, note, approved_by: by, by }, { label: step.label });
           break;
         case "final_selection":
-          await completeStep(applicant, step.id, { note, approved_by: by, by }, { label: "Final selection approved" });
+          await completeStep(applicant, step.id, { note, approved_by: by, by }, { label: "Final Selection Approved" });
           break;
         default:
           await completeStep(applicant, step.id, { note: note || "Marked done", by }, { label: step.label });

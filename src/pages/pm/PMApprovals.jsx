@@ -88,7 +88,7 @@ function TimeRequests() {
   async function approve(kind, r) {
     const text = kind === "cap" ? `Give ${r.employee_name} ${hrs(r.extra_hours)} more on this task (cap ${hrs(r.current_cap)} → ${hrs(Number(r.current_cap) + Number(r.extra_hours))})? If the caps then pass the task's planned hours, its plan grows too, within the project budget.` : `Change ${r.employee_name}'s approved hours on ${dmy(r.work_date)} from ${hrs(r.original_hours)} to ${hrs(r.new_hours)}? The daily limit and cap are checked again and the change is recorded on the timesheet.`;
     if (!(await confirmDialog({ title: kind === "cap" ? "Approve Cap Extension" : "Approve Adjustment", message: text, confirmLabel: "Approve" }))) return;
-    try { await (kind === "cap" ? decideCap : decideAdjustment)(r.name, "Approved"); notify({ tone: "success", title: "Approved." }); data.reload(); } catch (e) { notify({ title: "Couldn't approve", message: errMsg(e, "The server refused it.") }); }
+    try { await (kind === "cap" ? decideCap : decideAdjustment)(r.name, "Approved"); notify({ tone: "success", title: "Approved." }); data.reload(); } catch (e) { notify({ title: "Couldn't Approve", message: errMsg(e, "The server refused it.") }); }
   }
 
   const actions = (kind, r) => r.status === "Pending"

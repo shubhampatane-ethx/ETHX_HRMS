@@ -209,7 +209,7 @@ function Goals() {
           { key: "employee_name", label: "Employee" },
           { key: "appraisal_cycle", label: "Cycle", render: (g) => g.appraisal_cycle || "—" },
           { key: "dates", label: "Due", render: (g) => dmy(g.end_date) || "—" },
-          { key: "progress", label: "Progress", render: (g) => <button type="button" onClick={() => setProgress(g)} className="flex items-center gap-2 hover:underline" title="Update progress"><span className="h-1.5 w-20 overflow-hidden rounded-full bg-[var(--color-surface-2)]"><span className="block h-full bg-[var(--color-red)]" style={{ width: `${Math.min(100, Number(g.progress) || 0)}%` }} /></span>{Math.round(Number(g.progress) || 0)}%</button> },
+          { key: "progress", label: "Progress", render: (g) => <button type="button" onClick={() => setProgress(g)} className="flex items-center gap-2 hover:underline" title="Update Progress"><span className="h-1.5 w-20 overflow-hidden rounded-full bg-[var(--color-surface-2)]"><span className="block h-full bg-[var(--color-red)]" style={{ width: `${Math.min(100, Number(g.progress) || 0)}%` }} /></span>{Math.round(Number(g.progress) || 0)}%</button> },
           { key: "status", label: "Status", render: (g) => <StatusPill status={g.status || "Pending"} /> },
         ]} />}
       </Async>

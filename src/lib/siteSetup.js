@@ -2,7 +2,7 @@
 // (version tracking) and server-side rules as Server Scripts. Run by the Administrator from Admin › ERPNext Setup
 // (or HR › Recruitment › Setup). Idempotent: running it again only adds or updates what is missing or outdated.
 import { frappe } from "./api/frappeClient";
-import { RECRUITMENT_FIELDS, RECRUITMENT_PROPERTIES, RECRUITMENT_SCRIPTS, RECRUITMENT_TRACK, SOURCES } from "./recruitmentSetup";
+import { EMPLOYMENT_TYPE_RECORDS, RECRUITMENT_FIELDS, RECRUITMENT_PROPERTIES, RECRUITMENT_SCRIPTS, RECRUITMENT_TRACK, SOURCES } from "./recruitmentSetup";
 import { TIMESHEET_FIELDS, TIMESHEET_SCRIPTS, TIMESHEET_TRACK } from "./timesheetSetup";
 import { SECURITY_FIELDS, SECURITY_SCRIPTS, SECURITY_TRACK, SECURITY_PROPERTIES } from "./securitySetup";
 import { TEAM_PROPERTIES, TEAM_SCRIPTS } from "./teamSetup";
@@ -32,39 +32,41 @@ import { PROJECT_WORK_DOCTYPES, PROJECT_WORK_FIELDS, PROJECT_WORK_SCRIPTS } from
 import { PROJECT_TIME_DOCTYPES, PROJECT_TIME_SCRIPTS } from "./projectTimeSetup";
 import { PROJECT_CLOSE_SCRIPTS } from "./projectCloseSetup";
 import { NOTIFY_SCRIPTS } from "./notifySetup";
+import { PROFILE_DOCTYPES, PROFILE_FIELDS, PROFILE_SCRIPTS } from "./profileSetup";
 
 export const MODULES = [
   // First, so later modules can add fields to doctypes created here.
   { id: "doctypes", label: "Doctypes", doctypes: FALLBACK_DOCTYPES, fields: [], scripts: [], track: [] },
-  { id: "recruitment", label: "Recruitment", records: [{ doctype: "Role", name: "Interviewer", what: "Interviewer role (for interview panels)", doc: { role_name: "Interviewer", desk_access: 1 } }], fields: RECRUITMENT_FIELDS, scripts: RECRUITMENT_SCRIPTS, track: RECRUITMENT_TRACK, properties: RECRUITMENT_PROPERTIES },
-  { id: "timesheets", label: "Timesheet review", fields: TIMESHEET_FIELDS, scripts: TIMESHEET_SCRIPTS, track: TIMESHEET_TRACK, migrate: "ethx_migrate_timesheet_reviews" },
-  { id: "security", label: "Security & audit", fields: SECURITY_FIELDS, scripts: SECURITY_SCRIPTS, track: SECURITY_TRACK, properties: SECURITY_PROPERTIES },
-  { id: "team", label: "Employee & manager self-service", fields: [], scripts: TEAM_SCRIPTS, track: [], properties: TEAM_PROPERTIES },
-  { id: "approvals", label: "Leave & expense approvals", fields: APPROVAL_FIELDS, scripts: APPROVAL_SCRIPTS, track: APPROVAL_TRACK },
-  { id: "assets", label: "Asset register", fields: ASSET_FIELDS, scripts: ASSET_SCRIPTS, track: ASSET_TRACK },
-  { id: "offices", label: "Office locations & holidays", fields: OFFICE_FIELDS, scripts: OFFICE_SCRIPTS, track: OFFICE_TRACK },
+  { id: "recruitment", label: "Recruitment", records: [{ doctype: "Role", name: "Interviewer", what: "Interviewer role (for interview panels)", doc: { role_name: "Interviewer", desk_access: 1 } }, ...EMPLOYMENT_TYPE_RECORDS], fields: RECRUITMENT_FIELDS, scripts: RECRUITMENT_SCRIPTS, track: RECRUITMENT_TRACK, properties: RECRUITMENT_PROPERTIES },
+  { id: "timesheets", label: "Timesheet Review", fields: TIMESHEET_FIELDS, scripts: TIMESHEET_SCRIPTS, track: TIMESHEET_TRACK, migrate: "ethx_migrate_timesheet_reviews" },
+  { id: "security", label: "Security & Audit", fields: SECURITY_FIELDS, scripts: SECURITY_SCRIPTS, track: SECURITY_TRACK, properties: SECURITY_PROPERTIES },
+  { id: "team", label: "Employee & Manager Self-service", fields: [], scripts: TEAM_SCRIPTS, track: [], properties: TEAM_PROPERTIES },
+  { id: "approvals", label: "Leave & Expense Approvals", fields: APPROVAL_FIELDS, scripts: APPROVAL_SCRIPTS, track: APPROVAL_TRACK },
+  { id: "assets", label: "Asset Register", fields: ASSET_FIELDS, scripts: ASSET_SCRIPTS, track: ASSET_TRACK },
+  { id: "offices", label: "Office Locations & Holidays", fields: OFFICE_FIELDS, scripts: OFFICE_SCRIPTS, track: OFFICE_TRACK },
   { id: "attendance", label: "Attendance", fields: ATTENDANCE_FIELDS, scripts: ATTENDANCE_SCRIPTS, track: [] },
-  { id: "advanceTravel", label: "Advances & travel", fields: ADVANCE_TRAVEL_FIELDS, scripts: ADVANCE_TRAVEL_SCRIPTS, track: [] },
-  { id: "modules", label: "Product modules", doctypes: MODULE_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: MODULE_SCRIPTS, track: [] },
+  { id: "advanceTravel", label: "Advances & Travel", fields: ADVANCE_TRAVEL_FIELDS, scripts: ADVANCE_TRAVEL_SCRIPTS, track: [] },
+  { id: "modules", label: "Product Modules", doctypes: MODULE_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: MODULE_SCRIPTS, track: [] },
   { id: "analytics", label: "Analytics", doctypes: ANALYTICS_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: [], track: [] },
   { id: "integrations", label: "Integrations", records: INTEGRATION_RECORDS, fields: [], scripts: INTEGRATION_SCRIPTS, track: [] },
   { id: "comms", label: "Communication", doctypes: COMMS_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: COMMS_FIELDS, scripts: COMMS_SCRIPTS, track: [] },
   // levelPerms are granted before properties are set, so HR never loses sight of PAN / Aadhaar in between.
-  { id: "employeeRecords", label: "Employee records", fields: EMPLOYEE_RECORD_FIELDS, scripts: EMPLOYEE_RECORD_SCRIPTS, track: [], properties: EMPLOYEE_RECORD_PROPERTIES, levelPerms: EMPLOYEE_LEVEL_PERMS },
-  { id: "signin", label: "Sign-in page", fields: SIGNIN_FIELDS, scripts: SIGNIN_SCRIPTS, track: [] },
-  { id: "weekends", label: "Weekend rules", fields: [], scripts: WEEKEND_SCRIPTS, track: [] },
-  { id: "kra", label: "KRA reviews", doctypes: KRA_DOCTYPES, fields: [], scripts: KRA_SCRIPTS, track: [] },
-  { id: "journey", label: "Probation and contracts", doctypes: JOURNEY_DOCTYPES, fields: JOURNEY_FIELDS, scripts: JOURNEY_SCRIPTS, track: [] },
-  { id: "projectRoles", label: "Project roles", doctypes: PROJECT_ROLE_DOCTYPES, fields: PROJECT_ROLE_FIELDS, scripts: PROJECT_ROLE_SCRIPTS, track: PROJECT_ROLE_TRACK, levelPerms: PROJECT_HR_PERMS },
-  { id: "projectFlow", label: "Project setup & approval", doctypes: PROJECT_FLOW_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROJECT_FLOW_FIELDS, scripts: PROJECT_FLOW_SCRIPTS, track: ["Project"] },
-  { id: "projectWork", label: "Project tasks & allocation", doctypes: PROJECT_WORK_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROJECT_WORK_FIELDS, scripts: PROJECT_WORK_SCRIPTS, track: ["Task"] },
-  { id: "projectTime", label: "Project time: caps & adjustments", doctypes: PROJECT_TIME_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: PROJECT_TIME_SCRIPTS, track: [] },
-  { id: "projectClose", label: "Project review, billing & closure", fields: [], scripts: PROJECT_CLOSE_SCRIPTS, track: [] },
-  { id: "notify", label: "Notifications & reminders", fields: [], scripts: NOTIFY_SCRIPTS, track: [] },
-  { id: "pageAccess", label: "Page access", fields: PAGE_ACCESS_FIELDS, scripts: PAGE_ACCESS_SCRIPTS, track: [] },
+  { id: "employeeRecords", label: "Employee Records", fields: EMPLOYEE_RECORD_FIELDS, scripts: EMPLOYEE_RECORD_SCRIPTS, track: [], properties: EMPLOYEE_RECORD_PROPERTIES, levelPerms: EMPLOYEE_LEVEL_PERMS },
+  { id: "signin", label: "Sign-in Page", fields: SIGNIN_FIELDS, scripts: SIGNIN_SCRIPTS, track: [] },
+  { id: "weekends", label: "Weekend Rules", fields: [], scripts: WEEKEND_SCRIPTS, track: [] },
+  { id: "kra", label: "KRA Reviews", doctypes: KRA_DOCTYPES, fields: [], scripts: KRA_SCRIPTS, track: [] },
+  { id: "journey", label: "Probation and Contracts", doctypes: JOURNEY_DOCTYPES, fields: JOURNEY_FIELDS, scripts: JOURNEY_SCRIPTS, track: [] },
+  { id: "projectRoles", label: "Project Roles", doctypes: PROJECT_ROLE_DOCTYPES, fields: PROJECT_ROLE_FIELDS, scripts: PROJECT_ROLE_SCRIPTS, track: PROJECT_ROLE_TRACK, levelPerms: PROJECT_HR_PERMS },
+  { id: "projectFlow", label: "Project Setup & Approval", doctypes: PROJECT_FLOW_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROJECT_FLOW_FIELDS, scripts: PROJECT_FLOW_SCRIPTS, track: ["Project"] },
+  { id: "projectWork", label: "Project Tasks & Allocation", doctypes: PROJECT_WORK_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROJECT_WORK_FIELDS, scripts: PROJECT_WORK_SCRIPTS, track: ["Task"] },
+  { id: "projectTime", label: "Project Time: Caps & Adjustments", doctypes: PROJECT_TIME_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: PROJECT_TIME_SCRIPTS, track: [] },
+  { id: "projectClose", label: "Project Review, Billing & Closure", fields: [], scripts: PROJECT_CLOSE_SCRIPTS, track: [] },
+  { id: "notify", label: "Notifications & Reminders", fields: [], scripts: NOTIFY_SCRIPTS, track: [] },
+  { id: "profile", label: "Employee Profile: Family, Education, Previous Employers", doctypes: PROFILE_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROFILE_FIELDS, scripts: PROFILE_SCRIPTS, track: [] },
+  { id: "pageAccess", label: "Page Access", fields: PAGE_ACCESS_FIELDS, scripts: PAGE_ACCESS_SCRIPTS, track: [] },
   { id: "contractors", label: "Contractors", records: CONTRACTOR_RECORDS, permissions: CONTRACTOR_PERMISSIONS, fields: CONTRACTOR_FIELDS, scripts: CONTRACTOR_SCRIPTS, retiredScripts: CONTRACTOR_RETIRED_SCRIPTS, track: [] },
-  { id: "training", label: "Training changes", fields: [], scripts: [], track: TRAINING_TRACK, properties: TRAINING_PROPERTIES },
-  { id: "leaveTypes", label: "Leave types", records: LEAVE_TYPE_RECORDS, fields: [], scripts: [], track: [] },
+  { id: "training", label: "Training Changes", fields: [], scripts: [], track: TRAINING_TRACK, properties: TRAINING_PROPERTIES },
+  { id: "leaveTypes", label: "Leave Types", records: LEAVE_TYPE_RECORDS, fields: [], scripts: [], track: [] },
   { id: "qaFixes", label: "Data checks (QA fixes)", fields: [], scripts: QA_SCRIPTS, track: [], properties: QA_PROPERTIES },
 ];
 

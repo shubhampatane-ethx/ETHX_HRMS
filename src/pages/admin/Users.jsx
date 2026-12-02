@@ -137,7 +137,7 @@ export default function AdminUsers() {
                 render: (r) => (
                   <button
                     type="button"
-                    title="Edit user"
+                    title="Edit User"
                     onClick={() => setEditing(r)}
                     className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
                   >

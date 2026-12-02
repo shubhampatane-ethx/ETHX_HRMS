@@ -68,7 +68,7 @@ export function GlobalSearch({ employee, placeholder = "Search pages, people, po
     <div ref={box} className={`relative ${className}`}>
       <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" />
       <input value={q} onChange={(e) => { setQ(e.target.value); setActive(0); setOpen(true); }} onFocus={() => term && setOpen(true)} onKeyDown={onKey}
-        placeholder={placeholder} aria-label="Search the app" role="combobox" aria-expanded={open && Boolean(term)} autoComplete="off"
+        placeholder={placeholder} aria-label="Search the App" role="combobox" aria-expanded={open && Boolean(term)} autoComplete="off"
         className="w-full rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] py-2.5 pl-9 pr-9 text-[13px] text-[var(--color-text)] placeholder:text-[var(--color-text-faint)] outline-none focus:border-[var(--color-red)]" />
       {loading && <Loader2 size={14} className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-[var(--color-text-faint)]" />}
 

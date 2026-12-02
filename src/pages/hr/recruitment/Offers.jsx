@@ -147,7 +147,7 @@ function Actions({ o, user, approver, setModal, act }) {
       </>}
       {s === "Pending Approval" && !approver && <span className="px-1 text-[11px] text-[var(--color-text-faint)]">Awaiting HR Manager approval</span>}
       {s === "Approved" && <Button className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "send", offer: o })}><Send size={12} /> Send</Button>}
-      {o.docstatus === 1 && <a href={pdfUrl(o)} title="Offer letter PDF" className={btn}><FileDown size={14} /></a>}
+      {o.docstatus === 1 && <a href={pdfUrl(o)} title="Offer Letter PDF" className={btn}><FileDown size={14} /></a>}
       {["Sent", "Expired"].includes(s) && <>
         <Button variant="secondary" className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "response", offer: o })}>Response</Button>
         <button type="button" title="Revise (cancel and create an amended copy)" className={btn} onClick={async () => (await confirmDialog("Revise this offer? It is cancelled and a new draft copy is created, which needs approval again.")) && act(() => reviseOffer(o), "Revised - edit the new draft and send it for approval.")}><RotateCcw size={14} /></button>

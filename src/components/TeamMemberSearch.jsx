@@ -110,10 +110,10 @@ export function TeamMemberSearch({ people, assignments, value, onChange }) {
         onKeyDown={onKey}
       />
       {selected && !query && (
-        <button type="button" aria-label="Clear team member" onClick={() => { onChange(""); setQuery(""); }} className="absolute right-2 top-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><X size={14} /></button>
+        <button type="button" aria-label="Clear Team Member" onClick={() => { onChange(""); setQuery(""); }} className="absolute right-2 top-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><X size={14} /></button>
       )}
       {showing && (
-        <div id="team-member-results" role="listbox" aria-label="Team members" className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] py-1 shadow-xl">
+        <div id="team-member-results" role="listbox" aria-label="Team Members" className="absolute z-30 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] py-1 shadow-xl">
           {results.length === 0 && <p className="px-3 py-3 text-[12.5px] text-[var(--color-text-muted)]">No one matches "{query.trim()}".</p>}
           {results.map((m) => {
             // Show the role that was searched for, otherwise their current role: "developer" shouldn't label someone "QA / Tester".

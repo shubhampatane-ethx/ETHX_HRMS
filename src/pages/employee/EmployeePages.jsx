@@ -3,7 +3,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, BadgeCheck, Bell, Cake, CalendarCheck, CalendarClock, CalendarDays, CheckCheck, ChevronLeft, ChevronRight, ClipboardCheck, Download, ExternalLink, FileText, GraduationCap, HeartPulse, KeyRound, Laptop, LifeBuoy, LogIn, LogOut, Mail, Megaphone, Paperclip, Pencil, Phone, Plus, Receipt, Search, ShieldAlert, Target, Trash2, Undo2, Upload, UserRound, Users, Wallet } from "lucide-react";
 import { Async, ChangePasswordForm, chipCls, Empty, ErrorState, Field, Grid, inputCls, KeyValue, Loading, Modal, Notice, PageHeader, Panel, Skeleton, Stat, StatusPill, Tabs, useEmployee } from "../../components/employee/EmployeeShell";
-import { CONTACTS, createRequest, joinLeaveReason, LEAVE_REASONS, OTHER_REASON, splitLeaveReason, daysBetween, daysUntil, dmy, dmyHm, errMsg, EXPIRY_WARN_DAYS, getAcknowledged, getAnnouncements, attReqStatus, getAppraisals, getApprovals, getAttendanceHistory, getAttendanceRequests, getCheckinsBetween, getEvents, getExpenseClaims, getFeedback, getGoals, getHolidays, getLeaveApplications, getLeaveBalance, getLeaveTypes, getMyAssets, getMyBenefits, getMyDocuments, getMyIdentity, getMyLeavesBetween, getMyTraining, getNotifications, isSentNotification, getPayslips, getPolicies, getRequests, getShiftAssignments, getTeamAvailability, getTodayAttendance, getUpcomingBirthdays, hm, punchDayStatus, hoursLabel, isoDate, LETTER_TYPES, money, MONTHS, MONTHS_LONG, nowStamp, pad, removeMyDocument, REQUEST_CATEGORIES, splitRequest, stripHtml, updateRequest, uploadMyDocument, withdrawRequest, summariseCheckins, useAsync, WEEKDAYS, isWeekendDay, weekendMsg } from "../../lib/employeePortal";
+import { ProfileRecords } from "../../components/employee/ProfileRecords";
+import { CONTACTS, createRequest, joinLeaveReason, LEAVE_REASONS, OTHER_REASON, splitLeaveReason, daysBetween, daysUntil, dmy, dmyHm, errMsg, EXPIRY_WARN_DAYS, getAcknowledged, getAnnouncements, attReqStatus, getAppraisals, getApprovals, getAttendanceHistory, getAttendanceRequests, getCheckinsBetween, getEvents, getExpenseClaims, getFeedback, getGoals, getHolidays, getLeaveApplications, getLeaveBalance, getLeaveTypes, getMyAssets, getMyBenefits, getMyDocuments, getMyIdentity, getMyLeavesBetween, getMyTraining, getNotifications, isSentNotification, myRecords, getPayslips, getPolicies, getRequests, getShiftAssignments, getTeamAvailability, getTodayAttendance, getUpcomingBirthdays, hm, punchDayStatus, hoursLabel, isoDate, LETTER_TYPES, money, MONTHS, MONTHS_LONG, nowStamp, pad, removeMyDocument, REQUEST_CATEGORIES, splitRequest, stripHtml, updateRequest, uploadMyDocument, withdrawRequest, summariseCheckins, useAsync, WEEKDAYS, isWeekendDay, weekendMsg } from "../../lib/employeePortal";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
 import { greetingName } from "../../lib/names";
@@ -293,10 +294,10 @@ export function EmpBenefits() {
         </Panel>
       </div>
       <Panel title="My Benefits" hint="From your benefit application and salary structure">
-        <Async state={data}>{({ benefits }) => (benefits.length === 0 ? <p className="text-[13px] text-[var(--color-text-muted)]">HR hasn't added any benefits for you yet. <Link to="/employee/help" className="text-[var(--color-red-hover)] hover:underline">Ask HR</Link> if you expected some here.</p> : <Grid rows={benefits} columns={[{ key: "benefit", label: "Benefit" }, { key: "amount", label: "Amount", render: (r) => money(r.amount) }, { key: "limit", label: "Limit", render: (r) => (r.limit ? money(r.limit) : "—") }, { key: "source", label: "From" }]} />)}</Async>
+        <Async state={data}>{({ benefits = [] }) => (benefits.length === 0 ? <p className="text-[13px] text-[var(--color-text-muted)]">HR hasn't added any benefits for you yet. <Link to="/employee/help" className="text-[var(--color-red-hover)] hover:underline">Ask HR</Link> if you expected some here.</p> : <Grid rows={benefits} columns={[{ key: "benefit", label: "Benefit" }, { key: "amount", label: "Amount", render: (r) => money(r.amount) }, { key: "limit", label: "Limit", render: (r) => (r.limit ? money(r.limit) : "—") }, { key: "source", label: "From" }]} />)}</Async>
       </Panel>
       <Panel title="Benefit Claims">
-        <Async state={data}>{({ claims }) => <Grid rows={claims} empty="You haven't made any benefit claims." columns={[{ key: "claim_date", label: "Date", render: (r) => dmy(r.claim_date) }, { key: "earning_component", label: "Benefit", render: (r) => r.earning_component || "—" }, { key: "claimed_amount", label: "Amount", render: (r) => money(r.claimed_amount) }, { key: "docstatus", label: "Status", render: (r) => <StatusPill status={r.docstatus === 1 ? "Approved" : "Pending"} /> }]} />}</Async>
+        <Async state={data}>{({ claims = [] }) => <Grid rows={claims} empty="You haven't made any benefit claims." columns={[{ key: "claim_date", label: "Date", render: (r) => dmy(r.claim_date) }, { key: "earning_component", label: "Benefit", render: (r) => r.earning_component || "—" }, { key: "claimed_amount", label: "Amount", render: (r) => money(r.claimed_amount) }, { key: "docstatus", label: "Status", render: (r) => <StatusPill status={r.docstatus === 1 ? "Approved" : "Pending"} /> }]} />}</Async>
       </Panel>
     </>
   );
@@ -447,7 +448,7 @@ function CalendarTab({ employee, editor, onLists }) {
       {msg && <Notice tone="info">{msg}</Notice>}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <Panel className="lg:col-span-2" title={`${MONTHS_LONG[cursor.m]} ${cursor.y}`} hint={holidays.data?.name ? `Holiday list: ${holidays.data.name}` : undefined} action={
-          <div className="flex gap-1"><button type="button" aria-label="Previous month" onClick={() => go(-1)} className="rounded p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]"><ChevronLeft size={16} /></button><button type="button" onClick={() => setCursor({ y: t.getFullYear(), m: t.getMonth() })} className="rounded px-2 text-[12px] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]">Today</button><button type="button" aria-label="Next month" onClick={() => go(1)} className="rounded p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]"><ChevronRight size={16} /></button></div>
+          <div className="flex gap-1"><button type="button" aria-label="Previous Month" onClick={() => go(-1)} className="rounded p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]"><ChevronLeft size={16} /></button><button type="button" onClick={() => setCursor({ y: t.getFullYear(), m: t.getMonth() })} className="rounded px-2 text-[12px] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]">Today</button><button type="button" aria-label="Next Month" onClick={() => go(1)} className="rounded p-1.5 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]"><ChevronRight size={16} /></button></div>
         }>
           <Async state={holidays}>
             {() => (
@@ -552,7 +553,7 @@ function DayEditor({ date, listName, holiday, events, onClose, onDone }) {
               {events.map((e) => (
                 <li key={e.name} className="flex items-center justify-between gap-3 rounded-md border border-[var(--color-border)] px-3 py-2 text-[13px]">
                   <span className="text-[var(--color-text)]">{e.subject}<span className="ml-2 text-[11.5px] text-[var(--color-text-muted)]">{Number(e.all_day) ? "All day" : String(e.starts_on).slice(11, 16)}</span></span>
-                  <button type="button" disabled={busy} onClick={() => run(() => frappe.deleteDoc("Event", e.name), `Event “${e.subject}” removed.`)} className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-red-hover)]" title="Remove event"><Trash2 size={14} /></button>
+                  <button type="button" disabled={busy} onClick={() => run(() => frappe.deleteDoc("Event", e.name), `Event “${e.subject}” removed.`)} className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-red-hover)]" title="Remove Event"><Trash2 size={14} /></button>
                 </li>
               ))}
             </ul>
@@ -735,7 +736,7 @@ function HolListEditor({ doc, lists, onClose, onDone }) {
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <p className="text-[13px] font-semibold text-[var(--color-text)]">Holidays <span className="font-normal text-[var(--color-text-muted)]">({rows.length})</span></p>
           <div className="flex flex-wrap items-center gap-1.5">
-            <select aria-label="Copy holidays from" className={`${inputCls} !w-auto !py-1 text-[12px]`} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}><option value="">Copy from another list…</option>{lists.filter((l) => l.name !== doc.name).map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}</select>
+            <select aria-label="Copy Holidays from" className={`${inputCls} !w-auto !py-1 text-[12px]`} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}><option value="">Copy from another list…</option>{lists.filter((l) => l.name !== doc.name).map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}</select>
             {copyFrom && <Button type="button" variant="secondary" className="!px-2.5 !py-1 !text-[12px]" onClick={copy}>Copy</Button>}
             <Button type="button" variant="secondary" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setPaste(paste === null ? "" : null)}><ClipboardPaste size={12} /> Paste List</Button>
             <Button type="button" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setRows((l) => [...l, { id: Date.now(), holiday_date: "", description: "" }])}><Plus size={12} /> Add Holiday</Button>
@@ -757,7 +758,7 @@ function HolListEditor({ doc, lists, onClose, onDone }) {
                   return (
                     <tr key={r.id} className="border-t border-[var(--color-border)]">
                       <td className="px-3 py-1.5"><input type="date" aria-label="Date" className={`${inputCls} !py-1 ${bad ? "!border-[var(--color-red)]" : ""}`} value={r.holiday_date} min={doc.from_date} max={doc.to_date} onChange={(e) => set(r.id, "holiday_date", e.target.value)} /></td>
-                      <td className="px-3 py-1.5"><input aria-label="Holiday name" className={`${inputCls} !py-1`} value={r.description} placeholder="e.g. Diwali" onChange={(e) => set(r.id, "description", e.target.value)} /></td>
+                      <td className="px-3 py-1.5"><input aria-label="Holiday Name" className={`${inputCls} !py-1`} value={r.description} placeholder="e.g. Diwali" onChange={(e) => set(r.id, "description", e.target.value)} /></td>
                       <td className="px-3 py-1.5 text-right"><button type="button" title="Remove" onClick={() => setRows((l) => l.filter((x) => x.id !== r.id))} className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-red-hover)]"><Trash2 size={14} /></button></td>
                     </tr>
                   );
@@ -1724,6 +1725,7 @@ function MyDocumentsPanel({ employee }) {
 
 export function EmpProfile() {
   const { employee: e, reload } = useEmployee();
+  const records = useAsync(() => myRecords(), []);
   // PAN / Aadhaar come from a server rule that returns only the caller's own numbers (never with the shared record).
   const ids = useAsync(getMyIdentity, []);
   const idv = { custom_pan_number: ids.data?.pan || "", custom_aadhaar_number: ids.data?.aadhaar || "" };
@@ -1786,9 +1788,11 @@ export function EmpProfile() {
       </Panel>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Emergency Contact"><KeyValue items={[["Name", e.person_to_be_contacted], ["Relation", e.relation], ["Phone", e.emergency_phone_number]]} /></Panel>
+        <Panel title="Emergency Contact">{e.person_to_be_contacted || e.emergency_phone_number ? <KeyValue items={[["Name", e.person_to_be_contacted], ["Relation", e.relation], ["Phone", e.emergency_phone_number]]} /> : <p className="text-[13px] text-[var(--color-text-muted)]">No emergency contact yet. Add one with Edit My Details, or mark a family member below as an emergency contact.</p>}</Panel>
         <Panel title="Document Validity"><KeyValue items={[validity("Passport valid until", e.valid_upto), validity("Contract ends", e.contract_end_date), e.passport_number && ["Passport number", e.passport_number]].filter(Boolean)} />{!e.valid_upto && !e.contract_end_date && <p className="text-[13px] text-[var(--color-text-muted)]">No expiry dates on file.</p>}</Panel>
       </div>
+
+      {records.data ? <ProfileRecords records={records.data} who="you" onSave={async (table, rows) => { await myRecords(table, rows); records.reload(); }} /> : records.loading ? <Panel><p className="text-[13px] text-[var(--color-text-muted)]">Loading family, education and work history…</p></Panel> : null}
 
       <div ref={documentsRef} className="scroll-mt-4"><MyDocumentsPanel employee={e} /></div>
 
@@ -1808,6 +1812,7 @@ export function EmpProfile() {
                     return (
                       <div key={key} className={type === "area" ? "sm:col-span-2" : ""}>
                         <Field label={label}>
+                          {key === "permanent_address" && <label className="mb-1.5 flex items-center gap-2 text-[12px] text-[var(--color-text-muted)]"><input type="checkbox" checked={!!form.current_address && form.permanent_address === form.current_address} onChange={(ev) => set(ev.target.checked ? form.current_address : "")} /> Same as current address</label>}
                           {type === "area" ? <textarea rows={2} className={inputCls} value={form[key]} onChange={(ev) => set(ev.target.value)} />
                             : Array.isArray(type) ? <select className={inputCls} value={form[key]} onChange={(ev) => set(ev.target.value)}><option value="">—</option>{type.map((o) => <option key={o}>{o}</option>)}</select>
                               : type === "pan" ? <input className={inputCls} value={form[key]} maxLength={10} placeholder="ABCDE1234F" onChange={(ev) => set(ev.target.value.toUpperCase())} />
@@ -1922,4 +1927,4 @@ export function EmpTraining() {
       </Panel>
     </>
   );
-}``
+}

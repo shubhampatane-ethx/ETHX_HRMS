@@ -3,8 +3,18 @@
 // ERPNext itself) and installs server-side rules as Server Scripts so approvals can't be bypassed from the
 // browser. Each step is idempotent: running it again only adds what is missing.
 import { frappe } from "./api/frappeClient";
+import { stepOnPy } from "./modules";
 
 const sel = (...o) => o.join("\n");
+
+// How the job is worked, and the employment types an opening is offered as (created on the site by setup).
+export const WORK_MODES = ["Onsite", "Hybrid", "Remote"];
+export const EMPLOYMENT_TYPES = ["Permanent", "Contractual", "Contract to Hire", "Intern", "Freelancer", "Part-Time", "Temporary", "Apprentice", "Probationer", "Project-Based Employee"];
+/** ERPNext's older type names, read as the ones HR now chooses from. */
+export const LEGACY_EMPLOYMENT_TYPES = { Contract: "Contractual", Probation: "Probationer", "Part-time": "Part-Time", "Full-time": "Permanent", Apprentice: "Apprentice", Intern: "Intern" };
+export const EMPLOYMENT_TYPE_RECORDS = EMPLOYMENT_TYPES.map((name) => ({ doctype: "Employment Type", name, what: `employment type "${name}"`, doc: { employee_type_name: name } }));
+/** Older openings kept the work mode in Location (a "Remote" or "Work From Home" branch). */
+export const isWorkModeBranch = (v) => /^(remote|work from home|wfh|hybrid|onsite|on-site)$/i.test(String(v || "").trim());
 // Must match ALL_STAGES in recruitment.js.
 const STAGE_OPTIONS = ["Applied", "Screening", "Shortlisted", "Interview", "Selected", "Offer", "Hired", "Hold", "Rejected", "Withdrawn"];
 
@@ -55,6 +65,7 @@ export const RECRUITMENT_FIELDS = [
   { dt: "Job Opening", fieldname: "custom_hiring_type", label: "Hiring Type", fieldtype: "Select", options: sel("Internal - ETHX", "External - Client"), default: "Internal - ETHX", in_list_view: 1, in_standard_filter: 1, insert_after: "designation" },
   { dt: "Job Opening", fieldname: "custom_client", label: "Client", fieldtype: "Data", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_hiring_type" },
   { dt: "Job Opening", fieldname: "custom_recruiter", label: "Recruiter", fieldtype: "Link", options: "User", insert_after: "custom_client" },
+  { dt: "Job Opening", fieldname: "custom_work_mode", label: "Work Mode", fieldtype: "Select", options: sel("", ...WORK_MODES), insert_after: "location", in_list_view: 1 },
   { dt: "Job Applicant", fieldname: "custom_follow_up_on", label: "Follow Up On", fieldtype: "Date", in_standard_filter: 1, insert_after: "custom_stage_since", description: "Client feedback pending - when to chase it" },
   { dt: "Job Applicant", fieldname: "custom_flow", label: "Process Steps", fieldtype: "Long Text", read_only: 1, insert_after: "custom_follow_up_on", description: "Managed from the HRMS 360 app (recruitment process steps)" },
 
@@ -127,12 +138,17 @@ if old and doc.status != prev:
     doc.custom_approved_on = frappe.utils.now()
 `;
 
-// A job opening linked to a requisition needs that requisition to be approved.
+// A job opening linked to a requisition needs that requisition to be approved. Where the company uses Job Requisitions
+// (an approval step, Admin › Modules & People) every new opening must come from one.
 const OPENING_NEEDS_APPROVAL = `
+req_company = doc.company or frappe.db.get_single_value("Global Defaults", "default_company")
+${stepOnPy("job_requisition", "req_company", "needs_req").trim()}
 if doc.job_requisition:
     st = frappe.db.get_value("Job Requisition", doc.job_requisition, "status")
     if st != "Open & Approved":
         frappe.throw("Job requisition " + doc.job_requisition + " isn't approved (" + str(st) + "). An opening can only be created from an approved requisition.")
+elif needs_req:
+    frappe.throw("Job openings for " + str(req_company) + " are created from an approved job requisition. Raise one under Job Requisitions and have an HR Manager approve it.", title="Requisition Needed")
 `;
 
 const OFFER_APPROVAL = `
@@ -194,7 +210,12 @@ missing = []
 for r in required:
     if r not in cleared:
         missing.append(r)
-# An offer can be released without an interview; the skipped rounds are noted on the offer.
+# Where the company uses Interview Rounds Before Offer (an approval step) every round must be cleared first; otherwise
+# the offer can be released without them and the skipped rounds are noted on the offer.
+offer_company = doc.company or frappe.db.get_single_value("Global Defaults", "default_company")
+${stepOnPy("interview_rounds", "offer_company", "rounds_needed").trim()}
+if missing and rounds_needed:
+    frappe.throw("Clear every interview round before sending this offer. Still to clear: " + ", ".join(missing) + ".", title="Interview Rounds Pending")
 if missing and not (doc.custom_rounds_override or "").strip():
     doc.custom_rounds_override = "Offered without interview round(s): " + ", ".join(missing)
 `;
@@ -294,7 +315,7 @@ export const RECRUITMENT_SCRIPTS = [
   { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "New requisitions wait for approval; only HR Managers approve, hold or reject them, never their own" },
   { name: "ETHX - Opening needs approved requisition", reference_doctype: "Job Opening", doctype_event: "Before Insert", script: OPENING_NEEDS_APPROVAL, what: "An opening made from a requisition needs that requisition approved" },
   { name: "ETHX - Offer approval", reference_doctype: "Job Offer", doctype_event: "Before Save", script: OFFER_APPROVAL, what: "Offer maker-checker; editing an approved offer sends it back for approval" },
-  { name: "ETHX - Offer send gate", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_SEND_GATE, what: "Offers can't be sent unapproved; an offer sent without all interview rounds cleared notes the skipped rounds" },
+  { name: "ETHX - Offer send gate", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_SEND_GATE, what: "Offers can't be sent unapproved, or before every interview round is cleared where the company requires it" },
   { name: "ETHX - Applicant duplicates", reference_doctype: "Job Applicant", doctype_event: "Before Insert", script: APPLICANT_DUPLICATE, what: "Blocks the same person applying twice to one opening (email or phone)" },
   { name: "ETHX - One employee per candidate", reference_doctype: "Employee", doctype_event: "Before Insert", script: EMPLOYEE_DUPLICATE, what: "Prevents converting the same candidate into two employees" },
   { name: "ETHX - Candidate data retention", script_type: "Scheduler Event", event_frequency: "Daily", script: RETENTION_DAILY, what: "Every night, rejected, withdrawn and on-hold candidates past their 12-month retention are anonymised automatically" },

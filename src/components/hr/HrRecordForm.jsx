@@ -135,7 +135,7 @@ export function HrRecordForm({ doctype, fields, recordName, onCancel, onSaved, s
           </p>
           <h2 className="mt-1 text-[16px] font-semibold text-[var(--color-text)]">{heading}</h2>
         </div>
-        <button type="button" onClick={onCancel} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]" aria-label="Close form">
+        <button type="button" onClick={onCancel} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]" aria-label="Close Form">
           <X size={17} />
         </button>
       </div>

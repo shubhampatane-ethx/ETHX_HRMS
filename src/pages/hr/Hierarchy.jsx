@@ -246,10 +246,10 @@ function ChartView({ d, roots, isOpen, toggle, hit, needle, onHandover, onApply 
       {trees.length > 0 && (
         <div className="relative rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-2)]">
           <div className="absolute right-3 top-3 z-10 flex items-center gap-1">
-            <button type="button" className={zoomBtn} disabled={zoom <= 0.5} onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(1)))} title="Zoom out"><Minus size={13} /></button>
-            <button type="button" className="h-7 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[11px] tabular-nums text-[var(--color-text-muted)] hover:text-[var(--color-text)]" onClick={() => setZoom(1)} title="Reset zoom">{Math.round(zoom * 100)}%</button>
+            <button type="button" className={zoomBtn} disabled={zoom <= 0.5} onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(1)))} title="Zoom Out"><Minus size={13} /></button>
+            <button type="button" className="h-7 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[11px] tabular-nums text-[var(--color-text-muted)] hover:text-[var(--color-text)]" onClick={() => setZoom(1)} title="Reset Zoom">{Math.round(zoom * 100)}%</button>
             <button type="button" className={zoomBtn} disabled={zoom >= 1.5} onClick={() => setZoom((z) => Math.min(1.5, +(z + 0.1).toFixed(1)))} title="Zoom in"><Plus size={13} /></button>
-            <button type="button" className="h-7 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[11px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)]" onClick={fit} title="Fit the chart to the width">Fit</button>
+            <button type="button" className="h-7 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[11px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)]" onClick={fit} title="Fit the Chart to the Width">Fit</button>
           </div>
           <div ref={box} className="max-h-[75vh] overflow-auto px-6 pb-8 pt-12">
             <div ref={tree} className="ot mx-auto w-max" style={{ zoom }}>
@@ -472,7 +472,7 @@ function Node({ d, e, depth, isOpen, toggle, hit, onHandover, seen }) {
           </div>
           {leaveBy && <div className="text-[11px] text-[var(--color-text-faint)]">Leave approved by {leaveBy}</div>}
         </div>
-        {team.length > 0 && <span className="shrink-0 rounded-full bg-[var(--color-surface-2)] px-2 py-0.5 text-[11px] text-[var(--color-text-muted)]" title="Direct reports">{team.length} report{team.length === 1 ? "" : "s"}</span>}
+        {team.length > 0 && <span className="shrink-0 rounded-full bg-[var(--color-surface-2)] px-2 py-0.5 text-[11px] text-[var(--color-text-muted)]" title="Direct Reports">{team.length} report{team.length === 1 ? "" : "s"}</span>}
         <button type="button" onClick={() => onHandover(e)} className="shrink-0 rounded-md px-2 py-1 text-[11.5px] text-[var(--color-text-muted)] opacity-0 transition-opacity hover:bg-[var(--color-border)] hover:text-[var(--color-text)] group-hover:opacity-100 focus:opacity-100">Hand Over</button>
       </div>
       {open && (

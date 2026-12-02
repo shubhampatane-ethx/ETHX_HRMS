@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { PageBoundary } from "../PageBoundary";
 import { PageLoading } from "../PageLoading";
 import { Outlet, useLocation } from "react-router-dom";
 import { LayoutDashboard, Users, Building2, ListChecks, ShieldCheck, ScrollText, Briefcase, SlidersHorizontal, Mail, Boxes, Plug, UserRound } from "lucide-react";
@@ -13,6 +14,7 @@ import { PRODUCT_NAME } from "../../lib/modules";
 // The super admin always has every module; a client sees only the sections of the modules they have.
 const EXTRA = {
   employee: [{ to: "/pm/leave-approvals", label: "Leave Approvals (PM)" }],
+  recruitment: [{ to: "/pm/requisitions", label: "Hiring Requests (PM)" }],
   projects: [
     { to: "/pm", label: "PM Dashboard", end: true },
     { to: "/pm/projects", label: "Projects" },
@@ -74,7 +76,7 @@ export function AdminLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar search roleLabel="Admin" pageTitle={TITLES[pathname] ?? "Admin"} />
         <main className="flex-1 overflow-y-auto p-6">
-          <Suspense key={client || "all"} fallback={<PageLoading />}><Outlet /></Suspense>
+          <PageBoundary><Suspense key={client || "all"} fallback={<PageLoading />}><Outlet /></Suspense></PageBoundary>
         </main>
       </div>
     </div>

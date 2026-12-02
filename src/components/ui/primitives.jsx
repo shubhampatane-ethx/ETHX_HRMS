@@ -272,7 +272,7 @@ export function DateField({ label, value, onChange, required }) {
       />
       <button
         type="button"
-        title="Pick a date"
+        title="Pick a Date"
         onClick={(e) => { e.preventDefault(); pickerRef.current?.showPicker?.(); }}
         className="absolute bottom-0 right-0 flex h-[38px] w-9 items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
       >

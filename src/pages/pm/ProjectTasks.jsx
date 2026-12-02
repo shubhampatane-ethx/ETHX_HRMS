@@ -26,7 +26,7 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
 
   async function act(a, status, text, done) {
     if (!(await confirmDialog({ title: status === "Released" ? "Release From Task" : "Complete", message: text, confirmLabel: status === "Released" ? "Release" : "Complete" }))) return;
-    try { await updateTaskAssignment(a.name, { status, ...(status === "Completed" ? { progress: 100 } : {}) }); notify({ tone: "success", title: done }); reload(); } catch (e) { notify({ title: "Couldn't update", message: errMsg(e, "The server refused it.") }); }
+    try { await updateTaskAssignment(a.name, { status, ...(status === "Completed" ? { progress: 100 } : {}) }); notify({ tone: "success", title: done }); reload(); } catch (e) { notify({ title: "Couldn't Update", message: errMsg(e, "The server refused it.") }); }
   }
 
   return (

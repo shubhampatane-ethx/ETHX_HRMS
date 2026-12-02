@@ -7,7 +7,7 @@ import { frappe } from "../../../lib/api/frappeClient";
 import { Button, LinkField } from "../../../components/ui/primitives";
 import { Async, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, Tabs } from "../../../components/employee/EmployeeShell";
 import { dmy, errMsg, isoDate, useAsync } from "../../../lib/employeePortal";
-import { deleteRound, feedbackFor, fmtTime, interviewersOf, isClosedStage, listApplicants, listInterviews, listOpenings, listRounds, listUsers, saveRound, stageOf, toStars } from "../../../lib/recruitment";
+import { deleteRound, feedbackFor, isDuplicateRound, standardRoundFor, fmtTime, interviewersOf, isClosedStage, listApplicants, listInterviews, listOpenings, listRounds, listUsers, saveRound, stageOf, toStars } from "../../../lib/recruitment";
 import { candidateUrl, DecideModal, IcsButton, Rating, ScheduleModal, SetupHint, StageBadge, Stars } from "./shared";
 import MyInterviews from "./MyInterviews";
 import { alertDialog, confirmDialog } from "../../../components/ui/dialogs";
@@ -145,7 +145,7 @@ function Rounds() {
           { key: "skills", label: "Scorecard Skills", render: (r) => <span className="text-[11.5px]">{r.skills.join(", ") || "—"}</span> },
           { key: "interviewers", label: "Default Panel", render: (r) => <span className="text-[11.5px]">{r.interviewers.join(", ") || "—"}</span> },
           { key: "expected", label: "Pass Mark", render: (r) => (r.expected_average_rating ? <Stars value={toStars(r.expected_average_rating)} size={11} /> : "—") },
-          { key: "_a", label: "", render: (r) => <div className="flex justify-end gap-1"><button type="button" title="Edit round" aria-label="Edit round" onClick={() => setModal({ round: r })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Pencil size={14} /></button><button type="button" title="Delete round" aria-label="Delete round" onClick={() => remove(r)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Trash2 size={14} /></button></div> },
+          { key: "_a", label: "", render: (r) => <div className="flex justify-end gap-1"><button type="button" title="Edit Round" aria-label="Edit Round" onClick={() => setModal({ round: r })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Pencil size={14} /></button><button type="button" title="Delete Round" aria-label="Delete Round" onClick={() => remove(r)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Trash2 size={14} /></button></div> },
         ]} />}
       </Async>
       {modal && <RoundModal round={modal.round} onClose={() => setModal(null)} onSaved={() => { setModal(null); rounds.reload(); }} />}
@@ -163,6 +163,7 @@ export function RoundModal({ round, onClose, onSaved }) {
   async function submit(e) {
     e.preventDefault();
     const skills = f.skills.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!round && isDuplicateRound(f.round_name.trim())) return setErr(`There is already a standard round for this: ${standardRoundFor(f.round_name)}. Use it instead of adding another.`);
     if (!skills.length) return setErr("Add at least one skill for the scorecard.");
     setBusy(true);
     setErr("");
@@ -178,7 +179,7 @@ export function RoundModal({ round, onClose, onSaved }) {
     <Modal title={round ? `Edit ${round.round_name}` : "New interview round"} onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Round Name"><input required disabled={Boolean(round)} className={inputCls} value={f.round_name} onChange={(e) => setF({ ...f, round_name: e.target.value })} placeholder="e.g. Technical 1" /></Field>
+          <Field label="Round Name"><input required disabled={Boolean(round)} className={inputCls} value={f.round_name} onChange={(e) => setF({ ...f, round_name: e.target.value })} placeholder="e.g. Client Round" /></Field>
           <LinkField label="Only for Designation (Optional)" linkDoctype="Designation" value={f.designation} onChange={(v) => setF({ ...f, designation: v })} frappe={frappe} />
         </div>
         <Field label="Scorecard Skills" hint="Comma separated - each is rated 1–5 by every interviewer. New skills are created automatically."><input className={inputCls} value={f.skills} onChange={(e) => setF({ ...f, skills: e.target.value })} placeholder="Oracle Fusion SCM, SQL, Communication" /></Field>

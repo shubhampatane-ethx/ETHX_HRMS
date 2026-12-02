@@ -311,8 +311,8 @@ export default function BrandStudio() {
               <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--color-text)]"><Headset size={14} /> Sign-In Help</p>
               <p className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">Shown on the sign-in page under Contact IT Support, for people who can't sign in.</p>
             </div>
-            <input type="email" value={support.email} disabled={!currentCompany || Boolean(busy)} onChange={(e) => setSupportDraft({ ...support, email: e.target.value })} placeholder="Support email, e.g. it@company.com" aria-label="Support email" className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)] disabled:opacity-60" />
-            <input type="tel" value={support.phone} disabled={!currentCompany || Boolean(busy)} onChange={(e) => setSupportDraft({ ...support, phone: e.target.value })} placeholder="Support phone (optional)" aria-label="Support phone" className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)] disabled:opacity-60" />
+            <input type="email" value={support.email} disabled={!currentCompany || Boolean(busy)} onChange={(e) => setSupportDraft({ ...support, email: e.target.value })} placeholder="Support email, e.g. it@company.com" aria-label="Support Email" className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)] disabled:opacity-60" />
+            <input type="tel" value={support.phone} disabled={!currentCompany || Boolean(busy)} onChange={(e) => setSupportDraft({ ...support, phone: e.target.value })} placeholder="Support phone (optional)" aria-label="Support Phone" className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)] disabled:opacity-60" />
             <div className="flex justify-end gap-2">
               {supportChanged && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={() => setSupportDraft(null)}>Cancel</Button>}
               <Button type="button" disabled={!supportChanged || Boolean(busy)} onClick={saveSupport}>{busy === "support" ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}Save Contact</Button>
@@ -331,7 +331,7 @@ export default function BrandStudio() {
               onChange={(event) => setNameDraft({ companyName, value: event.target.value })}
               onKeyDown={(event) => { if (event.key === "Enter") saveDisplayName(); }}
               placeholder={legalName || "Company name"}
-              aria-label="Company name shown in the app"
+              aria-label="Company Name Shown in the App"
               className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[14px] font-semibold text-[var(--color-text)] outline-none focus:border-[var(--color-red)] disabled:opacity-60"
             />
             <div className="flex items-center justify-between gap-2">

@@ -13,6 +13,8 @@ import { HrRecordForm } from "../../components/hr/HrRecordForm";
 import { DecideModal } from "../../components/approvals/ApprovalQueue";
 import { Async, chipCls, Grid, inputCls, PageHeader, Panel, StatusPill } from "../../components/employee/EmployeeShell";
 import { dmy, listTry, stripHtml, useAsync, noWeekend } from "../../lib/employeePortal";
+import { useStep } from "../../lib/steps";
+import { SUPER_ADMIN } from "../../lib/modules";
 
 const STATUSES = ["Pending", "Approved", "Rejected", "Cancelled"];
 const FORM_FIELDS = [
@@ -49,6 +51,7 @@ async function loadRequests() {
 
 export default function AttendanceRequests() {
   const { user } = useAuth();
+  const approverOnly = useStep("approver_decides");
   const q = useAsync(loadRequests, []);
   const [status, setStatus] = useState("Pending");
   const [type, setType] = useState("all");
@@ -85,8 +88,10 @@ export default function AttendanceRequests() {
             { key: "_a", label: "", render: (r) => {
               if (r.status !== "Pending") return null;
               const rule = r.canDecide(user?.email, hasPermission(user, "dashboard.admin"));
-              const own = !rule.ok;
-              const hint = own ? (r.ownerUser === user?.email ? "You can't decide on your own request" : rule.reason) : undefined;
+              // HRMS flow: a request with an approver is decided by that approver, not by HR in their place.
+              const notMine = approverOnly && r.custom_approver && r.custom_approver !== user?.email && user?.email !== SUPER_ADMIN;
+              const own = !rule.ok || notMine;
+              const hint = !rule.ok ? (r.ownerUser === user?.email ? "You can't decide on your own request" : rule.reason) : notMine ? `Decided by the approver, ${r.approverName}` : undefined;
               return (
                 <div className="flex justify-end gap-3 whitespace-nowrap">
                   <button type="button" disabled={own} title={hint} onClick={() => setDecide({ row: r, approve: true })} className="flex items-center gap-1 text-[12px] text-[var(--color-green)] hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"><Check size={13} /> Approve</button>

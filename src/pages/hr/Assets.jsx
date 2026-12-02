@@ -121,7 +121,7 @@ export default function Assets() {
                   <div className="flex flex-wrap gap-1.5">{FILTERS.map((f) => <button key={f.id} type="button" className={chipCls(filter === f.id)} onClick={() => setFilter(f.id)}>{f.label} ({c[f.id]})</button>)}</div>
                   <label className="relative w-64">
                     <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" />
-                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search code, serial, person…" aria-label="Search assets" className={`${inputCls} pl-8`} />
+                    <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search code, serial, person…" aria-label="Search Assets" className={`${inputCls} pl-8`} />
                   </label>
                 </div>
                 {assets.length === 0 ? <Empty icon={FileSpreadsheet} text="No assets yet. Add one, or import your asset register." /> : (

@@ -97,6 +97,13 @@ export function errMsg(e, fallback = "Something went wrong. Please try again.") 
     const raw = e?.response?.data?._server_messages;
     if (raw) {
       const first = JSON.parse(JSON.parse(raw)[0]);
+      // A table (header row, then rows) - e.g. HRMS's "Date / Reason / Action" list: one readable line per row.
+      if (Array.isArray(first?.message)) {
+        const rows = first.message.filter(Array.isArray);
+        const body = (rows.length > 1 ? rows.slice(1) : rows).map((r) => r.map((c) => stripHtml(String(c ?? ""))).filter(Boolean).join(" - ")).join("; ");
+        const title = first.title && !/^message$/i.test(first.title) ? stripHtml(first.title) : "";
+        if (body) return forDisplay(title ? `${title}: ${body}` : body);
+      }
       if (first?.message) return forDisplay(stripHtml(first.message));
     }
   } catch {
@@ -268,6 +275,19 @@ export function getMyEmployee(email, { fresh = false } = {}) {
 }
 
 /**
+ * The signed-in person's own family members, education and previous employers (ethx_my_records). With a table and
+ * rows it saves that whole list first. { custom_family_members, education, external_work_history, available }.
+ */
+export async function myRecords(table, rows) {
+  try {
+    return await frappe.callMethod("ethx_my_records", table ? { table, rows: JSON.stringify(rows) } : {});
+  } catch (e) {
+    if (!table && (e?.response?.status === 404 || /not found|not whitelisted|Failed to get method/i.test(String(e?.response?.data?.exception || "")))) return { available: false };
+    throw e;
+  }
+}
+
+/**
  * The signed-in person's own PAN and Aadhaar, from a server rule that only ever returns the caller's record
  * (ethx_my_identity). Only the profile page asks for them. { pan, aadhaar, available }.
  */
@@ -366,7 +386,7 @@ export async function getApprovals(emp) {
       // Drafts are with the employee, not awaiting anyone; only submitted & unreviewed ones are pending.
       (r) => ({ title: "Timesheet", detail: `${Number(r.total_hours || 0).toFixed(2)} h${r.review.note ? ` · HR: ${r.review.note}` : ""}`, from: r.start_date, to: r.end_date, status: r.review.label, pending: ["pending", "partial"].includes(r.review.key) })],
     ["Expense", "/employee/expenses", frappe.getList("Expense Claim", { filters: [["employee", "=", emp], ["docstatus", "<", 2]], fields: ["name", "posting_date", "total_claimed_amount", "status", "approval_status", "docstatus", "creation", "expense_approver", "remark"], orderBy: "creation desc", limit: 50 }),
-      (r) => ({ approver: r.expense_approver || "", reason: r.approval_status === "Rejected" ? stripHtml(r.remark || "") : "", title: "Expense claim", detail: String(r.total_claimed_amount ?? ""), from: r.posting_date, to: r.posting_date, status: r.status, pending: r.docstatus === 0 || r.approval_status === "Draft" })],
+      (r) => ({ approver: r.expense_approver || "", reason: r.approval_status === "Rejected" ? stripHtml(r.remark || "") : "", title: "Expense Claim", detail: String(r.total_claimed_amount ?? ""), from: r.posting_date, to: r.posting_date, status: r.status, pending: r.docstatus === 0 || r.approval_status === "Draft" })],
   ];
   const results = await Promise.allSettled(jobs.map((j) => j[2])); // j = [type, link, request, mapper]
   const items = [];

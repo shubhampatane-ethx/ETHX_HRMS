@@ -271,7 +271,7 @@ function TemplateModal({ template, copyOf, onClose, onSaved }) {
                 <td className="px-2 py-1.5"><textarea rows={2} className={ci} value={r.description || ""} onChange={(e) => setRow(r._k, "description", e.target.value)} /></td>
                 <td className="w-20 px-2 py-1.5"><input type="number" step="any" className={ci} value={r.benchmark ?? ""} onChange={(e) => setRow(r._k, "benchmark", Number(e.target.value))} /></td>
                 <td className="w-20 px-2 py-1.5"><input type="number" step="any" className={ci} value={r.target ?? ""} onChange={(e) => setRow(r._k, "target", Number(e.target.value))} /></td>
-                <td className="w-8 px-2 py-1.5"><button type="button" title="Remove row" onClick={() => setF({ ...f, items: f.items.filter((x) => x._k !== r._k) })} className="text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={14} /></button></td>
+                <td className="w-8 px-2 py-1.5"><button type="button" title="Remove Row" onClick={() => setF({ ...f, items: f.items.filter((x) => x._k !== r._k) })} className="text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={14} /></button></td>
               </tr>
             ))}</tbody>
           </table>

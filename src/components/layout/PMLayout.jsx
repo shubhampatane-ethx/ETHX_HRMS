@@ -1,7 +1,8 @@
 import { Suspense } from "react";
+import { PageBoundary } from "../PageBoundary";
 import { PageLoading } from "../PageLoading";
 import { Outlet, useLocation } from "react-router-dom";
-import { ArrowLeft, Briefcase, CalendarCheck, CheckCheck, Gauge, LayoutDashboard, Users, ClipboardCheck, ClipboardList, Timer } from "lucide-react";
+import { ArrowLeft, Briefcase, CalendarCheck, CheckCheck, Gauge, LayoutDashboard, Users, ClipboardCheck, ClipboardList, Timer, UserPlus } from "lucide-react";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { useClientScope } from "../../lib/clientScope";
@@ -56,6 +57,7 @@ export function pmNav(user, view) {
       { to: "/pm/leave-approvals", label: "Leave Approvals", icon: CalendarCheck },
     ]),
     moduleSection("recruitment", [
+      { to: "/pm/requisitions", label: "Hiring Requests", icon: UserPlus },
       { to: "/pm/interviews", label: "My Interviews", icon: ClipboardCheck },
     ]),
   ];
@@ -78,7 +80,7 @@ export function PMLayout() {
         <Topbar search roleLabel={asHr ? "HR" : "Project Manager"} pageTitle={pmTitleFor(pathname)} />
         <main className="flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-6xl space-y-5">
-            <Suspense key={client || "all"} fallback={<PageLoading />}><Outlet /></Suspense>
+            <PageBoundary><Suspense key={client || "all"} fallback={<PageLoading />}><Outlet /></Suspense></PageBoundary>
           </div>
         </main>
       </div>

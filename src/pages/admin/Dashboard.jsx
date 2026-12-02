@@ -100,7 +100,7 @@ function CompanyAdminDashboard() {
     { label: "Set Up a Company", done: data?.companies ? data.companies.length > 0 : null, to: "/admin/organization", cta: "Open" },
     { label: "Add Departments", done: data?.departments ? data.departments.length > 0 : null, to: "/admin/organization", cta: "Open" },
     { label: "Review Roles & Permissions", done: null, to: "/admin/roles", cta: "Review" },
-    { label: "HR adds employees", done: data?.employees ? data.employees.length > 0 : null, to: "/admin/organization", cta: null },
+    { label: "HR Adds Employees", done: data?.employees ? data.employees.length > 0 : null, to: "/admin/organization", cta: null },
   ];
   const measurable = checklist.filter((c) => c.done !== null);
   const doneCount = measurable.filter((c) => c.done).length;

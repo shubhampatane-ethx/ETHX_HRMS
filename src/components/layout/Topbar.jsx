@@ -69,7 +69,7 @@ function ThemeSection() {
         </span>
       </button>
       {open && (
-        <div role="menu" aria-label="Choose theme" className="px-3 pb-3 pt-1">
+        <div role="menu" aria-label="Choose Theme" className="px-3 pb-3 pt-1">
           <p className="mb-2 px-0.5 text-[10px] text-[var(--color-text-faint)]">Saved for your account on this browser</p>
           <div className="grid grid-cols-2 gap-2">
             {THEME_OPTIONS.map((o) => <ThemeTile key={o.id} option={o} selected={theme === o.id} onChoose={() => choose(o.id)} />)}

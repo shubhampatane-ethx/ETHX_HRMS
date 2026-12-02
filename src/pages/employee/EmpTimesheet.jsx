@@ -764,7 +764,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
                         <span className="block max-w-[200px] text-[12px] text-[var(--color-text-muted)]">{returned ? remark : ""}</span>
                         {!editable && sheet?.docstatus === 1 && Object.values(r.lines || {}).flat().some((x) => x.status === "Approved") && <button type="button" onClick={() => setAdjusting(r)} className="text-[11.5px] font-medium text-[var(--color-red-hover)] hover:underline">Request Adjustment</button>}
                       </td>
-                      {editable && <td className="px-1 py-2 text-center"><button type="button" title="Remove line" onClick={() => removeRow(r.id)} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><X size={14} /></button></td>}
+                      {editable && <td className="px-1 py-2 text-center"><button type="button" title="Remove Line" onClick={() => removeRow(r.id)} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><X size={14} /></button></td>}
                     </tr>
                   );
                 })}

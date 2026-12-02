@@ -60,8 +60,8 @@ export function ProfileAvatar({ size = 40, editable = false, className = "" }) {
       <button
         type="button"
         onClick={() => fileRef.current?.click()}
-        title="Change profile photo"
-        aria-label="Change profile photo"
+        title="Change Profile Photo"
+        aria-label="Change Profile Photo"
         className="group relative shrink-0 rounded-full ring-2 ring-transparent transition hover:ring-[var(--color-red)] focus-visible:outline-none focus-visible:ring-[var(--color-red)]"
         style={{ width: size, height: size }}
       >
@@ -164,7 +164,7 @@ function CropDialog({ file, onClose }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 px-4" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="Crop profile photo" className="w-full max-w-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-left shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="Crop Profile Photo" className="w-full max-w-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-left shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-[14px] font-semibold text-[var(--color-text)]">Crop Profile Photo</h2>
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="text-[var(--color-text-muted)] hover:text-[var(--color-text)] disabled:opacity-50"><X size={16} /></button>

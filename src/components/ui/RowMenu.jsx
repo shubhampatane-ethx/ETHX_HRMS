@@ -29,7 +29,7 @@ export function RowMenu({ items }) {
   }
   return (
     <span data-row-menu>
-      <button ref={btn} type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={Boolean(pos)} onClick={toggle} className={`flex h-7 w-7 items-center justify-center rounded-md border transition-colors ${pos ? "border-[var(--color-border-strong)] bg-[var(--color-surface-2)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"}`}><MoreHorizontal size={15} /></button>
+      <button ref={btn} type="button" aria-label="More Actions" aria-haspopup="menu" aria-expanded={Boolean(pos)} onClick={toggle} className={`flex h-7 w-7 items-center justify-center rounded-md border transition-colors ${pos ? "border-[var(--color-border-strong)] bg-[var(--color-surface-2)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"}`}><MoreHorizontal size={15} /></button>
       {pos && (
         <div role="menu" style={{ position: "fixed", ...pos }} className="z-50 min-w-[200px] rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-lg">
           {list.map((it) => (

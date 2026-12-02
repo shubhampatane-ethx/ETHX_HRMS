@@ -54,12 +54,12 @@ def pct_of(text, limit):
     t = text or ""
     i = t.find("Allocation:")
     if i >= 0:
-        v = t[i + 11:].split("\n")[0].split("<")[0].replace("%", "").strip()
+        v = t[i + 11:].split("\\n")[0].split("<")[0].replace("%", "").strip()
         if v:
             return frappe.utils.flt(v)
     i = t.find("Hours per day:")
     if i >= 0:
-        h = frappe.utils.flt(t[i + 14:].split("\n")[0].split("<")[0].strip())
+        h = frappe.utils.flt(t[i + 14:].split("\\n")[0].split("<")[0].strip())
         if h:
             return h * 100.0 / (limit or 8)
     return 100.0

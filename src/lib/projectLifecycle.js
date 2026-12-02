@@ -86,7 +86,7 @@ export async function loadProjectTimeline(project, assignments = [], nameOf = (e
   const names = r?.names || {};
   const who = (u) => names[u] || nameOf(u) || u;
   const events = [];
-  events.push({ key: "created", at: r.created, kind: "created", by: who(r.created_by), title: "Project created" });
+  events.push({ key: "created", at: r.created, kind: "created", by: who(r.created_by), title: "Project Created" });
 
   const notes = (r.comments || []).map((c) => ({ ...c, text: stripTags(c.content) }));
   const used = new Set();

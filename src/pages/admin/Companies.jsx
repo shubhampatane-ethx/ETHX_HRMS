@@ -1,16 +1,18 @@
 // Admin › Modules & People: the super admin's page for the client chosen in the sidebar - the one place a company is picked.
-// The super admin adds companies, decides which HRMS 360 modules each one has, and assigns the people who run it
+// The super admin adds companies, decides which HRMS 360 modules each one has and which approval steps of each cycle it
+// follows (every step is on - the HRMS flow - unless left out for that company), and assigns the people who run it
 // (admins, HR and Project Managers are tied to their company with an ERPNext "Company" user permission). Only the
 // Administrator account can open it (permissions/pageAccess.js).
 import { useMemo, useState } from "react";
-import { Boxes, Building2, ClipboardList, KeyRound, ShieldCheck, UserCog, UserPlus, Users } from "lucide-react";
+import { Boxes, Building2, ClipboardList, GitBranch, KeyRound, ShieldCheck, UserCog, UserPlus, Users } from "lucide-react";
 import { MODULE_ICONS } from "../../components/layout/navSections";
 import { frappe } from "../../lib/api/frappeClient";
 import { Button } from "../../components/ui/primitives";
 import { Async, Empty, Field, inputCls, Modal, Notice, PageHeader, Panel } from "../../components/employee/EmployeeShell";
-import { confirmDialog } from "../../components/ui/dialogs";
+import { confirmDialog, notify } from "../../components/ui/dialogs";
 import { errMsg, useAsync } from "../../lib/employeePortal";
-import { MODULE_SETTINGS, MODULES, PRODUCT_NAME, SUPER_ADMIN } from "../../lib/modules";
+import { MODULE_SETTINGS, MODULES, PRODUCT_NAME, STEP_PREFIX, STEPS, stepsOff, SUPER_ADMIN } from "../../lib/modules";
+import { clearStepsCache } from "../../lib/steps";
 import { useClientScope } from "../../lib/clientScope";
 import { setUserCompany } from "./Users";
 
@@ -56,6 +58,7 @@ async function load(client) {
     modulesReady,
     hasRecord: Boolean(record),
     off: parse(record?.disabled_modules),
+    stepsOff: stepsOff(record?.disabled_modules),
     employees: employees.length,
     logins: empUsers.size,
     staff,
@@ -100,6 +103,14 @@ function CompanyView({ d, reload, onAssign }) {
     setDraft(next);
   };
 
+  // Modules and left-out steps share one saved list ("recruitment,step:job_requisition").
+  async function store(modulesOff, steps) {
+    const value = [...MODULES.filter((m) => modulesOff.has(m.id)).map((m) => m.id), ...STEPS.filter((s) => steps.has(s.id)).map((s) => STEP_PREFIX + s.id)].join(",");
+    if (d.hasRecord) await frappe.updateDoc(MODULE_SETTINGS, company.name, { disabled_modules: value });
+    else await frappe.createDoc(MODULE_SETTINGS, { company: company.name, disabled_modules: value });
+    clearStepsCache();
+  }
+
   async function saveModules() {
     const on = MODULES.filter((m) => !off.has(m.id)).map((m) => m.label);
     const gone = MODULES.filter((m) => off.has(m.id)).map((m) => m.label);
@@ -107,9 +118,7 @@ function CompanyView({ d, reload, onAssign }) {
     setBusy(true);
     setMsg(null);
     try {
-      const value = MODULES.filter((m) => off.has(m.id)).map((m) => m.id).join(",");
-      if (d.hasRecord) await frappe.updateDoc(MODULE_SETTINGS, company.name, { disabled_modules: value });
-      else await frappe.createDoc(MODULE_SETTINGS, { company: company.name, disabled_modules: value });
+      await store(off, new Set(d.stepsOff));
       setDraft(null);
       setMsg({ ok: true, text: "Modules saved. This company's people see the change on their next refresh." });
       reload();
@@ -183,7 +192,73 @@ function CompanyView({ d, reload, onAssign }) {
           )}
         </Panel>
       </div>
+
+      {d.modulesReady && <StepsPanel d={d} store={store} reload={reload} />}
     </div>
+  );
+}
+
+/** The approval steps of each module's cycle for this company: on (the HRMS flow) unless left out here. */
+function StepsPanel({ d, store, reload }) {
+  const [draft, setDraft] = useState(null); // Set of left-out step ids while editing
+  const [busy, setBusy] = useState(false);
+  const off = useMemo(() => draft || new Set(d.stepsOff), [draft, d.stepsOff]);
+  const changed = Boolean(draft) && (draft.size !== d.stepsOff.length || [...draft].some((id) => !d.stepsOff.includes(id)));
+  const groups = MODULES.map((m) => ({ m, steps: STEPS.filter((s) => s.module === m.id) })).filter((g) => g.steps.length);
+
+  const toggle = (id) => {
+    const next = new Set(off);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setDraft(next);
+  };
+
+  async function save() {
+    const out = STEPS.filter((s) => off.has(s.id));
+    const name = d.company.company_name || d.company.name;
+    if (!(await confirmDialog({ title: "Save Approval Steps", message: `${name} - ${out.length ? `Left out: ${out.map((s) => s.label).join(", ")}.` : "Every approval step is followed."} Changes apply to new requests at once; this company's people see the updated screens on their next refresh.`, confirmLabel: "Save" }))) return;
+    setBusy(true);
+    try {
+      await store(new Set(d.off), off);
+      setDraft(null);
+      notify({ tone: "success", message: "Approval steps saved." });
+      reload();
+    } catch (e) {
+      notify({ tone: "error", message: errMsg(e, "Couldn't save the approval steps.") });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <Panel title="Approval Steps" hint="Every company follows the HRMS approval flow. Switch a step off only for a company that doesn't use it."
+      action={<Button onClick={save} disabled={busy || !changed}>{busy ? "Saving…" : "Save Steps"}</Button>}>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {groups.map(({ m, steps }) => {
+          const Icon = MODULE_ICONS[m.id] || Boxes;
+          const moduleOff = d.off.includes(m.id);
+          return (
+            <div key={m.id}>
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]"><Icon size={13} />{m.label}{moduleOff && <span className="font-normal normal-case tracking-normal text-[var(--color-text-faint)]"> · module switched off</span>}</p>
+              <div className="space-y-2">
+                {steps.map((s) => {
+                  const on = !off.has(s.id);
+                  return (
+                    <button key={s.id} type="button" onClick={() => toggle(s.id)} aria-pressed={on} disabled={moduleOff}
+                      className={`flex w-full items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-[var(--color-red-deep)]" : "border-[var(--color-border)]"}`}>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2 text-[13px] font-medium text-[var(--color-text)]">{s.label}<span className={`rounded-full px-1.5 py-px text-[10.5px] font-semibold ${on ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "bg-[var(--color-surface-2)] text-[var(--color-text-muted)]"}`}>{on ? "On" : "Off"}</span></span>
+                        <span className="mt-0.5 block text-[11.5px] leading-snug text-[var(--color-text-muted)]">{on ? s.on : s.off}</span>
+                      </span>
+                      <span className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${on ? "bg-[var(--color-red)]" : "bg-[var(--color-border-strong)]"}`}><span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : "translate-x-0.5"}`} /></span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-3 flex items-center gap-1.5 text-[11.5px] text-[var(--color-text-faint)]"><GitBranch size={12} />The server checks these too, so a switched-on step can't be skipped from anywhere.</p>
+    </Panel>
   );
 }
 

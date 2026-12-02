@@ -5,6 +5,7 @@
 //   - shorter days, and days with no punch out, are not marked: the employee asks for a correction or HR marks them;
 //   - days that already have attendance (marked by HR, or On Leave from an approved leave) are left alone.
 // The screens show the same rule (employeePortal.punchDayStatus). HR can still change any record on the Attendance page.
+import { stepOnPy } from "./modules";
 
 export const FULL_DAY_HOURS = 8;
 
@@ -129,6 +130,9 @@ if owner == user:
     frappe.throw("You can't decide on your own request.")
 roles = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
 is_hr = user == "Administrator" or "HR Manager" in roles or "HR User" in roles or "System Manager" in roles
+# HRMS flow: where the company uses Approver Decides Requests (an approval step), HR can't decide in the approver's place.
+att_company = doc.get("company") or frappe.db.get_value("Employee", doc.employee, "company")
+${stepOnPy("approver_decides", "att_company", "approver_only").trim()}
 # HR staff's own requests are decided by their approver or manager, not by fellow HR.
 owner_staff = owner and frappe.get_all("Has Role", filters={"parent": owner, "parenttype": "User", "role": ["in", ["HR Manager", "HR User"]]}, pluck="role")
 if owner_staff and user != "Administrator":
@@ -136,9 +140,20 @@ if owner_staff and user != "Administrator":
     boss = frappe.db.get_value("Employee", info.get("reports_to"), "user_id") if info.get("reports_to") else None
     if user not in (doc.get("custom_approver"), boss, info.get("leave_approver")) and "System Manager" not in roles:
         frappe.throw("This is an HR team member's request, so their approver, their manager or an admin decides it.")
-elif doc.get("custom_approver") != user and not is_hr:
+elif doc.get("custom_approver") != user and (not is_hr or (approver_only and doc.get("custom_approver"))) and user != "Administrator":
+    if is_hr:
+        frappe.throw("Only the assigned approver (" + (doc.get("custom_approver") or "not set") + ") can approve or reject this request.", title="Not Your Approval")
     frappe.throw("Only the assigned approver or HR can approve or reject this request.")
 if status == "Approved":
+    # HRMS skips days the person is on approved leave and refuses a request with nothing left to mark - say so plainly.
+    days = frappe.utils.date_diff(doc.to_date, doc.from_date) + 1
+    on_leave = []
+    for i in range(days):
+        day = frappe.utils.add_days(doc.from_date, i)
+        if frappe.db.exists("Leave Application", {"employee": doc.employee, "docstatus": 1, "status": "Approved", "from_date": ["<=", day], "to_date": [">=", day]}):
+            on_leave.append(frappe.utils.formatdate(day, "dd MMM yyyy"))
+    if days > 0 and len(on_leave) == days:
+        frappe.throw((doc.employee_name or doc.employee) + " is on approved leave on " + ", ".join(on_leave) + ", so there is no attendance to mark. If they did work that day, cancel the leave first and then approve; otherwise reject this request.", title="Nothing To Mark")
     doc.flags.ignore_permissions = True
     doc.submit()
     if note:

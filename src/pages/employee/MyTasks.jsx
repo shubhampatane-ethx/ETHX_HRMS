@@ -24,7 +24,7 @@ export default function MyTasks() {
 
   async function complete(a) {
     if (!(await confirmDialog({ title: "Mark Complete", message: `Mark your part of ${a.taskDoc.subject} complete? You can't update it after this.`, confirmLabel: "Mark Complete" }))) return;
-    try { await updateMyProgress(a.name, 100, true); notify({ tone: "success", title: "Marked complete." }); tasks.reload(); } catch (e) { notify({ title: "Couldn't update", message: errMsg(e, "The server refused it.") }); }
+    try { await updateMyProgress(a.name, 100, true); notify({ tone: "success", title: "Marked complete." }); tasks.reload(); } catch (e) { notify({ title: "Couldn't Update", message: errMsg(e, "The server refused it.") }); }
   }
 
   return (

@@ -64,7 +64,8 @@ function TeamAttendance({ hasTeam }) {
 
 async function loadTeam() {
   try {
-    return { ...(await frappe.callMethod("ethx_my_team")), ready: true };
+    const r = (await frappe.callMethod("ethx_my_team")) || {};
+    return { ...r, team: r.team || [], leave: r.leave || [], away: r.away || [], today: r.today || {}, ready: true };
   } catch (e) {
     if (e?.response?.status === 404 || NOT_SET_UP.test(String(e?.response?.data?.exception || ""))) return { ready: false, team: [], leave: [], away: [], today: {} };
     throw e;

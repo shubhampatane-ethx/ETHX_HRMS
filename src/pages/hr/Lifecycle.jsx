@@ -74,7 +74,7 @@ function eventsFor(data, emp) {
   if (emp.date_of_joining) out.push({ key: `${emp.name}-joined`, kind: "joined", date: emp.date_of_joining, emp, title: `Joined${firstDesig || emp.designation ? ` as ${firstDesig || emp.designation}` : ""}`, sub: [emp.department, emp.branch].filter(Boolean).join(" · ") });
   moves.forEach((m) => out.push({ key: m.name, kind: m.kind, date: m.date, emp, record: m, draft: m.docstatus === 0, changes: m.changes, ctc: m.kind === "promotion" && Number(m.revised_ctc) ? { from: Number(m.current_ctc) || 0, to: Number(m.revised_ctc) } : null, newCompany: m.kind === "transfer" && m.new_company && m.new_company !== m.company ? m.new_company : "" }));
   data.exits.filter((x) => x.employee === emp.name).forEach((x) => out.push({ key: x.name, kind: "exit", date: x.resignation_letter_date || x.boarding_begins_on, emp, record: x, draft: x.docstatus === 0, title: "Resigned", sub: `Last working day ${dmy(x.boarding_begins_on) || "not set"} · Checklist ${x.docstatus === 0 ? "not started" : String(x.boarding_status || "Pending").toLowerCase()}` }));
-  if (emp.status === "Left" && emp.relieving_date) out.push({ key: `${emp.name}-left`, kind: "left", date: emp.relieving_date, emp, title: "Left the company", sub: `Relieved on ${dmy(emp.relieving_date)}` });
+  if (emp.status === "Left" && emp.relieving_date) out.push({ key: `${emp.name}-left`, kind: "left", date: emp.relieving_date, emp, title: "Left the Company", sub: `Relieved on ${dmy(emp.relieving_date)}` });
   return out.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")) || (a.kind === "joined" ? 1 : b.kind === "joined" ? -1 : 0));
 }
 
@@ -206,7 +206,7 @@ function Overview({ data, onOpen }) {
   const recent = all.filter((ev) => ev.date && ev.date <= today).slice(0, 12);
   const upcoming = [
     ...all.filter((ev) => ev.date && ev.date > today && ev.kind !== "exit"),
-    ...data.exits.filter((x) => x.boarding_begins_on >= today && data.byId[x.employee]?.status !== "Left").map((x) => ({ key: `${x.name}-lwd`, kind: "exit", date: x.boarding_begins_on, emp: data.byId[x.employee] || { name: x.employee, employee_name: x.employee_name }, title: "Last working day" })),
+    ...data.exits.filter((x) => x.boarding_begins_on >= today && data.byId[x.employee]?.status !== "Left").map((x) => ({ key: `${x.name}-lwd`, kind: "exit", date: x.boarding_begins_on, emp: data.byId[x.employee] || { name: x.employee, employee_name: x.employee_name }, title: "Last Working Day" })),
   ].sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
   return (
@@ -280,7 +280,7 @@ function EmployeeHistory({ data, selected, onSelect }) {
               <button type="button" onClick={() => onSelect(e.name)} className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${selected === e.name ? "bg-[var(--color-red-wash)]" : "hover:bg-[var(--color-surface-2)]"}`}>
                 <Avatar emp={e} size={32} />
                 <span className="min-w-0 flex-1"><span className="block truncate text-[12.5px] font-medium text-[var(--color-text)]">{e.employee_name}</span><span className="block truncate text-[11px] text-[var(--color-text-faint)]">{e.designation || e.name}</span></span>
-                {counts[e.name] > 0 && <span className="rounded-full bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-text-muted)]" title="Lifecycle records">{counts[e.name]}</span>}
+                {counts[e.name] > 0 && <span className="rounded-full bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-text-muted)]" title="Lifecycle Records">{counts[e.name]}</span>}
               </button>
             </li>
           ))}
@@ -718,7 +718,7 @@ function AttachedDocuments({ doctype, name, empty }) {
 
   return (
     <div className="space-y-3">
-      <input ref={input} type="file" multiple className="hidden" aria-label="Choose documents" onChange={(e) => upload(e.target.files)} />
+      <input ref={input} type="file" multiple className="hidden" aria-label="Choose Documents" onChange={(e) => upload(e.target.files)} />
       <Button type="button" variant="secondary" disabled={busy} onClick={() => input.current?.click()}><Upload size={14} /> {busy ? "Uploading…" : "Add Documents"}</Button>
       {err && <Notice>{err}</Notice>}
       <Async state={files}>

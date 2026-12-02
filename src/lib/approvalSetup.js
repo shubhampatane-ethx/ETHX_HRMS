@@ -12,6 +12,7 @@
 //
 // RestrictedPython notes: no imports; in DocType Event scripts functions can't call each other (the script's own
 // names live in a separate locals dict), so shared logic is pasted in as plain code blocks instead of functions.
+import { stepOnPy } from "./modules";
 
 export const APPROVAL_FIELDS = [
   { dt: "Expense Claim Type", fieldname: "expense_approver", label: "Expense Approver", fieldtype: "Link", options: "User", insert_after: "description" },
@@ -176,8 +177,13 @@ const EXPENSE_DECIDE = `
 ${HR_CHECK.trim()}
 if frappe.session.user != "Administrator" and frappe.db.get_value("Employee", doc.employee, "user_id") == frappe.session.user:
     frappe.throw("You can't approve or reject your own expense claim - it goes to " + (doc.expense_approver or "your approver") + ".")
-if doc.expense_approver and frappe.session.user != doc.expense_approver and not is_hr:
-    frappe.throw("Only the claim's expense approver (" + doc.expense_approver + ") or HR can approve or reject it.")
+exp_company = doc.company or frappe.db.get_value("Employee", doc.employee, "company")
+${stepOnPy("approver_decides", "exp_company", "approver_only").trim()}
+if doc.expense_approver and frappe.session.user != doc.expense_approver and frappe.session.user != "Administrator":
+    if approver_only:
+        frappe.throw("Only the claim's expense approver (" + doc.expense_approver + ") can approve or reject it.", title="Not Your Approval")
+    if not is_hr:
+        frappe.throw("Only the claim's expense approver (" + doc.expense_approver + ") or HR can approve or reject it.")
 if doc.approval_status == "Approved":
     bills = frappe.db.count("File", {"attached_to_doctype": "Expense Claim", "attached_to_name": doc.name})
     if not bills:

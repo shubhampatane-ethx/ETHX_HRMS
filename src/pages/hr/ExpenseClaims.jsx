@@ -1,5 +1,6 @@
-// HR › Expense Claims: every claim with its bills, approver and status. HR can approve / reject (a rejection needs a
-// reason, an approval needs a bill), change the approver, and raise a claim for an employee (bill required).
+// HR › Expense Claims: every claim with its bills, approver and status. HR changes the approver and raises a claim for an
+// employee (bill required). The claim's approver approves / rejects it (a rejection needs a reason, an approval a bill);
+// HR decides only claims with no approver, or every claim where the company has switched Approver Decides Requests off.
 import { useMemo, useState } from "react";
 import { Ban, Check, Download, Paperclip, Plus, Receipt, UserCog } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
@@ -10,6 +11,9 @@ import { dmy, errMsg, isoDate, listTry, money, stripHtml, useAsync } from "../..
 import { createExpenseClaim, getApprovers, getRejectionReasons, pickApprover } from "../../lib/approvals";
 import { downloadCsv } from "../../lib/recruitment";
 import { previewDialog } from "../../components/ui/dialogs";
+import { useAuth } from "../../context/AuthContext";
+import { useStep } from "../../lib/steps";
+import { SUPER_ADMIN } from "../../lib/modules";
 
 const FIELDS = ["name", "employee", "employee_name", "department", "company", "posting_date", "total_claimed_amount", "total_sanctioned_amount", "total_amount_reimbursed", "status", "approval_status", "docstatus", "expense_approver", "remark", "currency"];
 const BASIC = ["name", "employee", "employee_name", "posting_date", "total_claimed_amount", "status", "approval_status", "docstatus", "expense_approver", "remark"];
@@ -34,6 +38,10 @@ const FILTERS = [["Draft", "Awaiting Approval"], ["Approved", "Approved"], ["Rej
 
 export default function ExpenseClaims() {
   const q = useAsync(loadClaims, []);
+  const { user } = useAuth();
+  const approverOnly = useStep("approver_decides");
+  // HRMS flow: the claim's approver decides it; HR steps in only where there's no approver (or the company allows it).
+  const waitingFor = (r) => (approverOnly && r.expense_approver && r.expense_approver !== user?.email && user?.email !== SUPER_ADMIN ? r.expense_approver : null);
   const [filter, setFilter] = useState("Draft");
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState(null);
@@ -60,9 +68,9 @@ export default function ExpenseClaims() {
             { key: "status", label: "Payment", render: (r) => (r.approval_status === "Approved" ? <StatusPill status={r.status} /> : "—") },
             { key: "_a", label: "", render: (r) => r.docstatus === 0 && (r.approval_status || "Draft") === "Draft" ? (
               <div className="flex justify-end gap-1">
-                <button type="button" title="Change approver" onClick={() => setModal({ kind: "approver", row: r })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><UserCog size={14} /></button>
-                <button type="button" title={r.bills?.length === 0 ? "Attach a bill first" : "Approve"} disabled={r.bills?.length === 0} onClick={() => setModal({ kind: "decide", row: r, approve: true })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-green)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] disabled:opacity-30"><Check size={14} /></button>
-                <button type="button" title="Reject" onClick={() => setModal({ kind: "decide", row: r, approve: false })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Ban size={14} /></button>
+                <button type="button" title="Change Approver" onClick={() => setModal({ kind: "approver", row: r })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><UserCog size={14} /></button>
+                <button type="button" title={waitingFor(r) ? `Decided by the approver, ${waitingFor(r)}` : r.bills?.length === 0 ? "Attach a bill first" : "Approve"} disabled={r.bills?.length === 0 || Boolean(waitingFor(r))} onClick={() => setModal({ kind: "decide", row: r, approve: true })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-green)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] disabled:opacity-30"><Check size={14} /></button>
+                <button type="button" title={waitingFor(r) ? `Decided by the approver, ${waitingFor(r)}` : "Reject"} disabled={Boolean(waitingFor(r))} onClick={() => setModal({ kind: "decide", row: r, approve: false })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Ban size={14} /></button>
               </div>
             ) : null },
           ]} />}

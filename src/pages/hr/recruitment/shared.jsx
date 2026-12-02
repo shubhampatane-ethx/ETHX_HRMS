@@ -10,11 +10,12 @@ import { dmy, errMsg, isoDate, nowStamp, useAsync, isWeekendDay, noWeekend, week
 import {
   addComment, ALL_STAGES, attachedFiles, offerTemplates, stageLabel, createEmployee, decideInterview, downloadIcs, emailDocument, employeeForApplicant, feedbackFor, findSamePerson,
   fmtTime, interviewClashes, interviewersOf, isoPlus, listRounds, listUsers, moveStage, onboardingForApplicant, prepareInterviewers,
-  recordJoining, recordResponse, regretEmail, roundsOf, roundsStatus, saveOffer, saveRound, scheduleInterview, stageOf, STAGE_TONE, startOnboarding, toStars,
+  recordJoining, recordResponse, regretEmail, roundsOf, roundsStatus, saveOffer, saveRound, scheduleInterview, stageOf, STAGE_TONE, startOnboarding, toStars, isDuplicateRound, STANDARD_ROUNDS,
 } from "../../../lib/recruitment";
 import { recruitmentReady } from "../../../lib/recruitmentSetup";
 import { hiringTypeLabel, isExternal, PATH_TONE } from "../../../lib/recruitmentFlow";
 import { useAuth } from "../../../context/AuthContext";
+import { useStep } from "../../../lib/steps";
 
 export const enc = encodeURIComponent;
 export const candidateUrl = (name) => `/hr/recruitment/candidates/${enc(name)}`;
@@ -265,7 +266,6 @@ export function MoveStageModal({ applicant, to, opening, onClose, onSaved }) {
 
 /* -------------------------------- interviews -------------------------------- */
 
-const STANDARD_ROUNDS = ["1st Round - Screening", "2nd Round - Technical", "3rd Round - Managerial", "HR Round"];
 
 /** Schedule (or reschedule) an interview: round, panel, time slot, with a clash check on the panel. */
 export function ScheduleModal({ applicant, opening, interview, onClose, onSaved }) {
@@ -284,7 +284,8 @@ export function ScheduleModal({ applicant, opening, interview, onClose, onSaved 
   const roundList = useMemo(() => {
     const all = rounds.data || [];
     const fits = (r) => !r.designation || !applicant.designation || r.designation === applicant.designation;
-    const rest = all.filter((r) => !configured.includes(r.name));
+    // Rounds already on the opening always show; other rounds that repeat a standard one don't.
+    const rest = all.filter((r) => !configured.includes(r.name) && !isDuplicateRound(r.round_name));
     return [...configured.map((n) => all.find((r) => r.name === n)).filter(Boolean), ...rest.filter(fits), ...rest.filter((r) => !fits(r))];
   }, [rounds.data, configured, applicant.designation]);
 
@@ -506,7 +507,7 @@ export function DecideModal({ interview, applicant, onClose, onSaved }) {
         )}
         <p className="text-[11px] text-[var(--color-text-faint)]">Recording the decision submits the interview; it can't be edited afterwards.</p>
         {err && <Notice>{err}</Notice>}
-        <Buttons onClose={onClose} busy={busy} disabled={!result} label="Record decision" />
+        <Buttons onClose={onClose} busy={busy} disabled={!result} label="Record Decision" />
       </form>
     </Modal>
   );
@@ -514,9 +515,13 @@ export function DecideModal({ interview, applicant, onClose, onSaved }) {
 
 /* ---------------------------------- offers ---------------------------------- */
 
-/** Draft or edit an offer. An offer can be released without an interview: rounds not cleared are noted on the offer. */
+/**
+ * Draft or edit an offer. Where the company uses Interview Rounds Before Offer (an approval step) the offer can be
+ * drafted but is sent only once every round is cleared; otherwise rounds not cleared are noted on the offer.
+ */
 export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSaved }) {
   const rs = useAsync(() => roundsStatus(applicant, opening), [applicant.name, opening?.name]);
+  const roundsFirst = useStep("interview_rounds");
   const o = offer || amendFrom || {};
   const [f, setF] = useState({
     offer_date: o.offer_date || isoDate(), designation: o.designation || applicant.designation || opening?.designation || "", company: o.company || opening?.company || "",
@@ -541,7 +546,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
     if (isWeekendDay(f.joining)) return setErr(weekendMsg("The joining date"));
     if (files.some(tooBig)) return setErr("Each attachment must be 10 MB or smaller.");
     run(async () => {
-      const override = f.override.trim() || (missing.length ? `Offered without interview round(s): ${missing.join(", ")}` : "");
+      const override = roundsFirst ? f.override.trim() : f.override.trim() || (missing.length ? `Offered without interview round(s): ${missing.join(", ")}` : "");
       const saved = await saveOffer(offer, { ...f, override, applicant: applicant.name, opening: opening?.name || applicant.job_title, amended_from: amendFrom?.name });
       const offerName = saved?.name || offer?.name;
       const up = await frappe.uploadFiles(files, { doctype: "Job Offer", docname: offerName, isPrivate: true });
@@ -554,7 +559,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
   return (
     <Modal title={`${offer ? "Edit" : amendFrom ? "Revise" : "Draft"} Offer · ${applicant.applicant_name}`} onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-3">
-        {rs.data && rs.data.required.length > 0 && (missing.length ? <Notice tone="info">Interview rounds not cleared: <b>{missing.join(", ")}</b>. You can still release the offer - the offer notes which rounds were skipped.</Notice> : <Notice tone="info">All {rs.data.required.length} interview round(s) cleared.</Notice>)}
+        {rs.data && rs.data.required.length > 0 && (missing.length ? (roundsFirst ? <Notice tone="warning">Interview rounds not cleared: <b>{missing.join(", ")}</b>. You can draft the offer now; it can be sent once every round is cleared.</Notice> : <Notice tone="info">Interview rounds not cleared: <b>{missing.join(", ")}</b>. You can still release the offer - the offer notes which rounds were skipped.</Notice>) : <Notice tone="info">All {rs.data.required.length} interview round(s) cleared.</Notice>)}
         <Row>
           <LinkField label="Designation" linkDoctype="Designation" value={f.designation} onChange={(v) => setF({ ...f, designation: v })} required frappe={frappe} />
           <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />
@@ -579,7 +584,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
           <input type="file" multiple accept=".pdf,.doc,.docx" className={inputCls} onChange={(e) => setFiles([...e.target.files])} />
           <p className="text-[11px] text-[var(--color-text-faint)]">PDF or Word, up to 10 MB each. Attached files are emailed with the offer when it's sent.</p>
         </div>
-        {missing.length > 0 && <Field label="Why Offer Without These Rounds? (Optional)"><input className={inputCls} value={f.override} onChange={(e) => setF({ ...f, override: e.target.value })} /></Field>}
+        {missing.length > 0 && !roundsFirst && <Field label="Why Offer Without These Rounds? (Optional)"><input className={inputCls} value={f.override} onChange={(e) => setF({ ...f, override: e.target.value })} /></Field>}
         <p className="text-[11px] text-[var(--color-text-faint)]">The offer is saved as a draft. It then needs approval by an HR Manager other than you before it can be sent.</p>
         {err && <Notice>{err}</Notice>}
         <Buttons onClose={onClose} busy={busy} label={offer ? "Save Offer" : "Save Draft"} />

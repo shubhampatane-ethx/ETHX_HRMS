@@ -94,13 +94,13 @@ export function PMProjects() {
 
   // Draft -> Pending Approval -> Active (projectFlow.js). Each action reloads the list and says what happened.
   async function act(fn, done) {
-    try { await fn(); notify({ tone: "success", title: done }); projects.reload(); } catch (e) { notify({ title: "Couldn't update the project", message: errMsg(e, "The server refused it.") }); }
+    try { await fn(); notify({ tone: "success", title: done }); projects.reload(); } catch (e) { notify({ title: "Couldn't Update the Project", message: errMsg(e, "The server refused it.") }); }
   }
   async function flow(p, action) {
     const name = projectLabel(p);
     if (action === "submit") {
       const missing = missingForSubmit(p);
-      if (missing.length) return notify({ tone: "warning", title: "Complete the project first", message: `Missing: ${missing.join(", ")}. Use Edit to fill them in.` });
+      if (missing.length) return notify({ tone: "warning", title: "Complete the Project First", message: `Missing: ${missing.join(", ")}. Use Edit to fill them in.` });
       if (!(await confirmDialog({ title: "Submit for Approval", message: `Send ${name} for approval? It can't be edited while it waits.`, confirmLabel: "Submit" }))) return;
       return act(() => submitForApproval(p.name), `${name} sent for approval.`);
     }

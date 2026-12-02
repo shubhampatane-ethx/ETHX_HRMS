@@ -71,7 +71,7 @@ export default function PageAccess() {
             <Panel title="People">
               <label className="relative mb-3 block">
                 <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or email…" aria-label="Search people" className={`${inputCls} pl-8`} />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or email…" aria-label="Search People" className={`${inputCls} pl-8`} />
               </label>
               {people.length === 0 ? <Empty text="No one matches." /> : (
                 <ul className="max-h-[60vh] space-y-1 overflow-y-auto">

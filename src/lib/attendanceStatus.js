@@ -15,7 +15,7 @@ export const STATUS_META = {
   "Short Hours": { short: "SH", tone: WARN, label: "Short Hours" },
   "Missed Punch Out": { short: "MP", tone: BAD, label: "Missed Punch Out" },
   Working: { short: "IN", tone: GOOD, label: "Checked In" },
-  "Not marked": { short: "–", tone: NONE, label: "Not marked" },
+  "Not marked": { short: "–", tone: NONE, label: "Not Marked" },
 };
 export const MAIN_STATUSES = ["Present", "Work From Home", "Half Day", "On Leave", "Absent"];
 export const EXTRA_STATUSES = ["Short Hours", "Missed Punch Out", "Working"];

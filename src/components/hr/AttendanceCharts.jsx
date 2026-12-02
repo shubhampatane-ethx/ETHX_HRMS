@@ -78,11 +78,11 @@ export function MonthCalendar({ year, month, byDate, today, statusFilter, active
 
 // "Team today" groups: the statuses each one collects.
 const TODAY_GROUPS = [
-  { id: "present", label: "Present today", tone: "var(--color-green)", icon: CheckCircle2, statuses: ["Present", "Working", "Short Hours", "Half Day"], empty: "Nobody has checked in yet." },
-  { id: "wfh", label: "Work from home", tone: "#4f8cff", icon: Home, statuses: ["Work From Home"], empty: "Nobody is working from home today." },
-  { id: "leave", label: "On leave", tone: "var(--color-amber)", icon: CalendarOff, statuses: ["On Leave"], empty: "Nobody is on leave today." },
-  { id: "absent", label: "Absent today", tone: "var(--color-red-hover)", icon: XCircle, statuses: ["Absent", "Missed Punch Out"], empty: "Nobody is marked absent today." },
-  { id: "none", label: "Not checked in yet", tone: "var(--color-text-faint)", icon: Clock3, statuses: ["Not marked"], empty: "Everyone has a status today." },
+  { id: "present", label: "Present Today", tone: "var(--color-green)", icon: CheckCircle2, statuses: ["Present", "Working", "Short Hours", "Half Day"], empty: "Nobody has checked in yet." },
+  { id: "wfh", label: "Work from Home", tone: "#4f8cff", icon: Home, statuses: ["Work From Home"], empty: "Nobody is working from home today." },
+  { id: "leave", label: "On Leave", tone: "var(--color-amber)", icon: CalendarOff, statuses: ["On Leave"], empty: "Nobody is on leave today." },
+  { id: "absent", label: "Absent Today", tone: "var(--color-red-hover)", icon: XCircle, statuses: ["Absent", "Missed Punch Out"], empty: "Nobody is marked absent today." },
+  { id: "none", label: "Not Checked In Yet", tone: "var(--color-text-faint)", icon: Clock3, statuses: ["Not marked"], empty: "Everyone has a status today." },
 ];
 
 /** Today across everyone HR can see: who's present, WFH, on leave, absent or not in yet. Click a tile for the names. */
@@ -94,7 +94,7 @@ export function TeamToday({ people, todayRows, todayLabel, onOpen }) {
   const total = people.length || 1;
   const current = groups.find((g) => g.id === open);
   return (
-    <Panel title="Team today" hint={`${todayLabel} · ${people.length} people`}>
+    <Panel title="Team Today" hint={`${todayLabel} · ${people.length} people`}>
       <div className="flex h-2.5 overflow-hidden rounded-full bg-[var(--color-surface-2)]">
         {groups.filter((g) => g.people.length).map((g) => <div key={g.id} className="h-full border-r border-[var(--color-surface)] last:border-0" style={{ width: `${(g.people.length / total) * 100}%`, background: g.tone }} title={`${g.label}: ${g.people.length}`} />)}
       </div>

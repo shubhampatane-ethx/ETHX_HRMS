@@ -1,7 +1,7 @@
 // Candidate pipeline board for one opening: a column per stage, drag a card to move the candidate.
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarClock, KanbanSquare, Pencil, Plus } from "lucide-react";
+import { ArrowLeft, CalendarClock, FileSearch, KanbanSquare, Pencil, Plus } from "lucide-react";
 import { frappe } from "../../../lib/api/frappeClient";
 import { Button } from "../../../components/ui/primitives";
 import { Async, Notice, PageHeader } from "../../../components/employee/EmployeeShell";
@@ -68,6 +68,7 @@ export default function Board() {
       <Async state={opening}>
         {() => (
           <PageHeader icon={KanbanSquare} title={o.job_title} subtitle={<span className="flex flex-wrap items-center gap-2"><HiringTypeBadge rec={o} />{[o.designation, o.department, o.company, `${vacanciesOf(o) || "?"} vacancies`, o.status].filter(Boolean).join(" · ")}</span>} actions={<>
+            {o.status === "Open" && <Link to={`/hr/recruitment/candidates?view=search&opening=${encodeURIComponent(o.name)}`}><Button variant="secondary"><FileSearch size={14} /> Match CVs</Button></Link>}
             <Button variant="secondary" onClick={() => setModal({ kind: "edit" })}><Pencil size={14} /> Edit Opening</Button>
             <Button onClick={() => setModal({ kind: "add" })} disabled={o.status !== "Open"}><Plus size={14} /> Add Candidate</Button>
           </>} />

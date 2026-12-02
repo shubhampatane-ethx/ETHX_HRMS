@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Bell, BellRing, Cake, CalendarClock, CalendarX, Clock3, LifeBuoy, Receipt, UserCheck, UserX, Users } from "lucide-react";
+import { Cake, CalendarClock, CalendarX, CheckCircle2, ChevronRight, Clock3, LifeBuoy, Receipt, UserCheck, UserX, Users } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
-import { getCheckinsBetween, getNotifications, getUpcomingBirthdays, isSentNotification, listTry, summariseCheckins } from "../../lib/employeePortal";
+import { getCheckinsBetween, getUpcomingBirthdays, listTry, summariseCheckins } from "../../lib/employeePortal";
 import { getWaitingForMe } from "../../lib/approvals";
 import { isStaffEmployee } from "../../permissions/roles";
 import { isPageBlocked } from "../../permissions/pageAccess";
 import { useAuth } from "../../context/AuthContext";
-import { Card } from "../../components/ui/primitives";
 import { StatusPill } from "../../components/employee/EmployeeShell";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -22,14 +21,9 @@ function dmy(isoStr = "") {
 const ATTENDED = ["Present", "Work From Home", "Half Day"];
 
 
-const ago = (stamp) => {
-  const mins = Math.max(0, Math.round((Date.now() - new Date(String(stamp).replace(" ", "T")).getTime()) / 60000));
-  return mins < 60 ? `${mins || 1} min ago` : mins < 1440 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} d ago`;
-};
-
 /**
- * Everything waiting for HR, first thing on the dashboard: requests to act on (each links to its page), the
- * signed-in person's unread notifications and the week's birthdays.
+ * Everything waiting for HR, first thing on the dashboard: one tile per kind of request (each links to its page), and
+ * the week's birthdays. Notifications live in the bell in the top bar.
  */
 function NeedsAttention({ user }) {
   const [d, setD] = useState(null);
@@ -42,10 +36,9 @@ function NeedsAttention({ user }) {
       listTry("Attendance Request", { filters: [["docstatus", "=", 0]], fields: ["name", "custom_decision"], limit: 0 }, ["name"]).then((rows) => rows.filter((r) => r.custom_decision !== "Rejected").length).catch(() => null),
       count(frappe.getList("Issue", { filters: [["status", "in", ["Open", "In Progress"]]], fields: ["name"], limit: 0 })),
       getWaitingForMe(user.email).then((w) => w.leaves.length + w.expenses.length + (w.attendance?.length || 0)).catch(() => null),
-      getNotifications(user.email, 30).then((rows) => rows.filter((n) => !Number(n.read) && !isSentNotification(n))).catch(() => []),
       getUpcomingBirthdays().then((rows) => rows.filter((b) => b.days_away <= 7)).catch(() => []),
-    ]).then(([leave, expense, attendance, requests, mine, unread, birthdays]) => {
-      if (live) setD({ leave, expense, attendance, requests, mine, unread, birthdays });
+    ]).then(([leave, expense, attendance, requests, mine, birthdays]) => {
+      if (live) setD({ leave, expense, attendance, requests, mine, birthdays });
     });
     return () => { live = false; };
   }, [user.email]);
@@ -59,40 +52,41 @@ function NeedsAttention({ user }) {
     ...(staff ? [{ to: "/employee/approvals", icon: UserCheck, label: "Waiting for My Approval", n: d.mine }] : []),
   ].filter((i) => i.n != null && !isPageBlocked(user, i.to)) : []; // nothing from modules this client doesn't have
   const total = items.reduce((s, i) => s + i.n, 0);
+  const cols = { 1: "lg:grid-cols-1", 2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 4: "lg:grid-cols-4", 5: "lg:grid-cols-5" }[items.length] || "lg:grid-cols-5";
 
   return (
-    <Card className="rounded-xl p-5">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[var(--color-text)]"><BellRing size={15} className="text-[var(--color-red-hover)]" /> Needs Your Attention</h2>
-        {d && <span className="text-[12px] text-[var(--color-text-muted)]">{total ? `${total} pending` : "Nothing pending"}</span>}
+    <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] px-5 py-3.5">
+        <div>
+          <h2 className="text-[14px] font-semibold text-[var(--color-text)]">Needs Your Attention</h2>
+          <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">Requests waiting for a decision</p>
+        </div>
+        {d && (total
+          ? <span className="rounded-full bg-[var(--color-red-wash)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--color-red-hover)]">{total} Pending</span>
+          : <span className="flex items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--color-green)_12%,transparent)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--color-green)]"><CheckCircle2 size={13} /> All Clear</span>)}
       </div>
-      {!d ? <Skeleton className="h-24 w-full" /> : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:col-span-2">
-            {items.map(({ to, icon: Icon, label, n }) => (
-              <Link key={label} to={to} className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-3 transition-colors hover:border-[var(--color-border-strong)] ${n ? "border-[var(--color-red-deep)] bg-[var(--color-red-wash)]" : "border-[var(--color-border)]"}`}>
-                <span className="flex items-center gap-2.5 text-[13px] text-[var(--color-text)]"><Icon size={15} className={n ? "text-[var(--color-red-hover)]" : "text-[var(--color-text-muted)]"} />{label}</span>
-                <span className={`text-[15px] font-semibold ${n ? "text-[var(--color-red-hover)]" : "text-[var(--color-text-faint)]"}`}>{n}</span>
-              </Link>
-            ))}
-          </div>
-          <div className="space-y-3">
-            <div>
-              <p className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]"><span className="flex items-center gap-1.5"><Bell size={12} /> Notifications</span>{staff && <Link to="/employee/notifications" className="normal-case tracking-normal text-[var(--color-red-hover)] hover:underline">View all</Link>}</p>
-              {d.unread.length === 0 ? <p className="text-[12px] text-[var(--color-text-faint)]">No unread notifications.</p> : (
-                <ul className="space-y-1.5">{d.unread.slice(0, 4).map((n) => <li key={n.name} className="text-[12px] leading-snug text-[var(--color-text)]">{n.subject?.replace(/<[^>]*>/g, "")}<span className="ml-1.5 text-[10.5px] text-[var(--color-text-faint)]">{ago(n.creation)}</span></li>)}</ul>
-              )}
-            </div>
-            {d.birthdays.length > 0 && (
-              <div>
-                <p className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]"><Cake size={12} /> Birthdays This Week</p>
-                <ul className="space-y-1 text-[12px] text-[var(--color-text)]">{d.birthdays.slice(0, 4).map((b) => <li key={`${b.name}-${b.date}`}>{b.name}<span className="ml-1.5 text-[var(--color-text-faint)]">{b.days_away === 0 ? "Today" : b.days_away === 1 ? "Tomorrow" : dmy(b.date)}</span></li>)}</ul>
-              </div>
-            )}
-          </div>
+      {!d ? <div className="p-5"><Skeleton className="h-20 w-full" /></div> : (
+        <div className={`grid grid-cols-1 divide-y divide-[var(--color-border)] sm:grid-cols-2 sm:divide-y-0 ${cols} lg:divide-x`}>
+          {items.map(({ to, icon: Icon, label, n }) => (
+            <Link key={label} to={to} className="group relative flex items-center gap-3.5 px-5 py-4 transition-colors hover:bg-[var(--color-surface-2)]">
+              {n > 0 && <span className="absolute inset-y-3 left-0 w-[3px] rounded-r bg-[var(--color-red)]" aria-hidden />}
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${n ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "bg-[var(--color-surface-2)] text-[var(--color-text-faint)]"}`}><Icon size={18} strokeWidth={1.9} /></span>
+              <span className="min-w-0 flex-1">
+                <span className={`block text-[22px] font-semibold leading-none tracking-tight ${n ? "text-[var(--color-text)]" : "text-[var(--color-text-faint)]"}`}>{n}</span>
+                <span className="mt-1 block truncate text-[12px] text-[var(--color-text-muted)]">{label}</span>
+              </span>
+              <ChevronRight size={15} className="shrink-0 text-[var(--color-text-faint)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-text-muted)]" />
+            </Link>
+          ))}
         </div>
       )}
-    </Card>
+      {d?.birthdays.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[var(--color-border)] px-5 py-2.5 text-[12px]">
+          <span className="flex items-center gap-1.5 font-medium text-[var(--color-text-muted)]"><Cake size={13} /> Birthdays This Week</span>
+          {d.birthdays.slice(0, 6).map((b) => <span key={`${b.name}-${b.date}`} className="text-[var(--color-text)]">{b.name}<span className="ml-1 text-[var(--color-text-faint)]">· {b.days_away === 0 ? "Today" : b.days_away === 1 ? "Tomorrow" : dmy(b.date)}</span></span>)}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -123,30 +117,36 @@ function AvatarStack({ people }) {
   );
 }
 
-/** A headline number: title and icon on top, then a "People" panel with the count and who they are. */
-function Stat({ to, icon: Icon, label, people, accent, loading }) {
+/** A headline number: label and icon, the count, and who they are. */
+function Stat({ to, icon: Icon, label, people, accent, loading, of }) {
+  const n = people ? people.length : null;
   return (
-    <Link to={to} className="group rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 transition-colors hover:border-[var(--color-border-strong)]">
-      <div className="mb-3 flex items-center justify-between">
-        <span className="text-[14px] font-semibold text-[var(--color-text)]">{label}</span>
-        <span className="flex h-9 w-9 items-center justify-center rounded-full" style={{ background: `color-mix(in srgb, ${accent} 16%, transparent)`, color: accent }}><Icon size={17} strokeWidth={1.9} /></span>
+    <Link to={to} className="group rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 transition-colors hover:border-[var(--color-border-strong)]">
+      <div className="flex items-center justify-between">
+        <span className="text-[12.5px] font-medium text-[var(--color-text-muted)]">{label}</span>
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg" style={{ background: `color-mix(in srgb, ${accent} 14%, transparent)`, color: accent }}><Icon size={16} strokeWidth={1.9} /></span>
       </div>
-      <div className="flex items-end justify-between gap-2 rounded-xl bg-[var(--color-surface-2)] px-3.5 py-3">
-        <div>
-          <p className="text-[11px] text-[var(--color-text-muted)]">People</p>
-          <p className="mt-0.5 text-2xl font-semibold leading-none tracking-tight text-[var(--color-text)]">{loading ? <Skeleton className="h-6 w-10" /> : people ? people.length : "—"}</p>
-        </div>
-        {people && people.length > 0 && <AvatarStack people={people} />}
+      <div className="mt-2 flex items-end justify-between gap-2">
+        <p className="text-[28px] font-semibold leading-none tracking-tight text-[var(--color-text)]">
+          {loading ? <Skeleton className="h-7 w-12" /> : n ?? "—"}
+          {!loading && n != null && of > 0 && <span className="ml-1.5 text-[12px] font-normal tracking-normal text-[var(--color-text-faint)]">{Math.round((n / of) * 100)}%</span>}
+        </p>
+        {n > 0 && <AvatarStack people={people} />}
       </div>
     </Link>
   );
 }
 
-function CardTitle({ title, to, action }) {
+const Card = ({ className = "", children }) => <section className={`rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] ${className}`}>{children}</section>;
+
+function CardTitle({ title, sub, to, action }) {
   return (
-    <div className="mb-4 flex items-center justify-between gap-3">
-      <h2 className="text-[15px] font-semibold text-[var(--color-text)]">{title}</h2>
-      {action || (to && <Link to={to} className="rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]">See All</Link>)}
+    <div className="mb-4 flex items-start justify-between gap-3">
+      <div>
+        <h2 className="text-[14px] font-semibold text-[var(--color-text)]">{title}</h2>
+        {sub && <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{sub}</p>}
+      </div>
+      {action || (to && <Link to={to} className="flex shrink-0 items-center gap-0.5 text-[12px] font-medium text-[var(--color-red-hover)] hover:underline">View All <ChevronRight size={13} /></Link>)}
     </div>
   );
 }
@@ -242,25 +242,34 @@ export default function HRDashboard() {
 
   const listRows = (employees || []).slice(0, 6);
 
+  const hour = now.getHours();
+  const first = (user?.fullName || "").split(" ")[0];
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-[20px] font-semibold tracking-tight text-[var(--color-text)]">{hour < 12 ? "Good Morning" : hour < 17 ? "Good Afternoon" : "Good Evening"}{first ? `, ${first}` : ""}</h1>
+          <p className="mt-0.5 text-[12.5px] text-[var(--color-text-muted)]">{DAYS[now.getDay()]}, {now.getDate()} {MONTHS[now.getMonth()]} {now.getFullYear()}{headcount ? ` · ${headcount} active employees` : ""}</p>
+        </div>
+      </div>
+
       {user && <NeedsAttention user={user} />}
 
       {/* Headline numbers */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat to="/hr/employees" icon={Users} label="Total Employees" people={employees} accent="#4f8cff" loading={!data} />
         {hasEmployee && <>
-          <Stat to="/hr/attendance" icon={UserCheck} label="Today Present" people={attendance ? peopleWith("Present") : null} accent="var(--color-green)" loading={!data} />
-          <Stat to="/hr/attendance" icon={UserX} label="Today Absent" people={attendance ? peopleWith("Absent") : null} accent="var(--color-red)" loading={!data} />
-          <Stat to="/hr/leave" icon={CalendarX} label="Today Leave" people={employees ? peopleWith("On Leave") : null} accent="var(--color-amber)" loading={!data} />
+          <Stat to="/hr/attendance" icon={UserCheck} label="Present Today" people={attendance ? peopleWith("Present") : null} accent="var(--color-green)" loading={!data} of={headcount} />
+          <Stat to="/hr/attendance" icon={UserX} label="Absent Today" people={attendance ? peopleWith("Absent") : null} accent="var(--color-red)" loading={!data} of={headcount} />
+          <Stat to="/hr/leave" icon={CalendarX} label="On Leave Today" people={employees ? peopleWith("On Leave") : null} accent="var(--color-amber)" loading={!data} of={headcount} />
         </>}
       </div>
 
       {/* Attendance chart + leave & recruitment */}
       {(hasEmployee || hasRecruitment) && <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        {hasEmployee && <Card className="rounded-2xl p-5 xl:col-span-2">
-          <CardTitle title="Attendance Statistic" to="/hr/attendance" />
-          <div className="mb-3 flex gap-4 text-[11px] text-[var(--color-text-muted)]">{SERIES.map((s) => <span key={s.key} className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ background: s.color }} />{s.label}</span>)}</div>
+        {hasEmployee && <Card className="p-5 xl:col-span-2">
+          <CardTitle title="Attendance Overview" sub="Last 7 days, as a share of headcount" to="/hr/attendance" />
+          <div className="mb-3 flex gap-4 text-[11px] text-[var(--color-text-muted)]">{SERIES.map((s) => <span key={s.key} className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm" style={{ background: s.color }} />{s.label}</span>)}</div>
           {!attendance ? <Skeleton className="h-56 w-full" /> : (
             <div className="relative h-56 pl-9">
               <div className="absolute inset-x-0 bottom-6 top-0">
@@ -274,10 +283,10 @@ export default function HRDashboard() {
               <div className="absolute inset-y-0 left-9 right-0 flex items-end gap-3 px-1">
                 {week.map((w) => (
                   <div key={w.key} className="flex h-full flex-1 flex-col items-center justify-end" title={`${w.date}: ${w.present} present, ${w.absent} absent, ${w.leave} on leave`}>
-                    <div className="flex w-full max-w-[46px] flex-col-reverse overflow-hidden rounded-t-lg" style={{ height: "calc(100% - 1.5rem)" }}>
+                    <div className="flex w-full max-w-[40px] flex-col-reverse overflow-hidden rounded-t-md" style={{ height: "calc(100% - 1.5rem)" }}>
                       {SERIES.map((s) => <div key={s.key} style={{ height: `${(w[s.key] / scale) * 100}%`, background: s.color, opacity: s.key === "present" ? 1 : 0.75 }} />)}
                     </div>
-                    <span className={`mt-1.5 h-4 text-[11px] ${w.isToday ? "font-semibold text-[var(--color-text)]" : "text-[var(--color-text-muted)]"}`}>{w.label}</span>
+                    <span className={`mt-1.5 h-4 text-[11px] ${w.isToday ? "font-semibold text-[var(--color-red-hover)]" : "text-[var(--color-text-muted)]"}`}>{w.isToday ? "Today" : w.label}</span>
                   </div>
                 ))}
               </div>
@@ -285,8 +294,8 @@ export default function HRDashboard() {
           )}
         </Card>}
 
-        <Card className={`rounded-2xl p-5 ${hasEmployee ? "" : "xl:col-span-3"}`}>
-          <CardTitle title={hasEmployee && hasRecruitment ? "Leave & Recruitment" : hasEmployee ? "Leave Applications" : "New Candidates"} to={tab === "leave" ? "/hr/leave" : "/hr/recruitment/candidates"} />
+        <Card className={`p-5 ${hasEmployee ? "" : "xl:col-span-3"}`}>
+          <CardTitle title={hasEmployee && hasRecruitment ? "Leave & Recruitment" : hasEmployee ? "Leave Applications" : "New Candidates"} sub="Most recent first" to={tab === "leave" ? "/hr/leave" : "/hr/recruitment/candidates"} />
           {hasEmployee && hasRecruitment && <div className="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-[var(--color-surface-2)] p-1">
             {[["leave", "Leave Applications"], ["recruit", "New Candidates"]].map(([id, label]) => (
               <button key={id} type="button" onClick={() => setTab(id)} className={`rounded-md py-1.5 text-[12px] font-medium transition-colors ${tab === id ? "bg-[var(--color-surface)] text-[var(--color-red-hover)] shadow-sm" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}>{label}</button>
@@ -300,7 +309,7 @@ export default function HRDashboard() {
               <ul className="divide-y divide-[var(--color-border)]">
                 {rows.map((r) => (
                   <li key={r.key} className="flex items-center justify-between gap-3 py-2.5">
-                    <span className="flex min-w-0 items-center gap-3"><Avatar name={r.name} size={36} /><span className="min-w-0"><span className="block truncate text-[13px] font-medium text-[var(--color-text)]">{r.name}</span><span className="block truncate text-[11px] text-[var(--color-text-muted)]">{r.sub}</span></span></span>
+                    <span className="flex min-w-0 items-center gap-3"><Avatar name={r.name} size={32} /><span className="min-w-0"><span className="block truncate text-[13px] font-medium text-[var(--color-text)]">{r.name}</span><span className="block truncate text-[11px] text-[var(--color-text-muted)]">{r.sub}</span></span></span>
                     <StatusPill status={r.status} />
                   </li>
                 ))}
@@ -312,8 +321,8 @@ export default function HRDashboard() {
 
       {/* Departments + employee list */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <Card className="rounded-2xl p-5">
-          <CardTitle title="Employee Statistics" />
+        <Card className="p-5">
+          <CardTitle title="Headcount by Department" sub={headcount ? `${headcount} active employees` : undefined} />
           {!employees ? <Skeleton className="mx-auto h-44 w-44 rounded-full" /> : !headcount ? <p className="py-10 text-center text-[13px] text-[var(--color-text-muted)]">No employees yet.</p> : (
             <>
               <div className="relative mx-auto h-44 w-44">
@@ -335,19 +344,19 @@ export default function HRDashboard() {
           )}
         </Card>
 
-        <Card className="rounded-2xl p-5 xl:col-span-2">
-          <CardTitle title="Employee List" to="/hr/employees" />
+        <Card className="p-5 xl:col-span-2">
+          <CardTitle title="Employees" sub="With today's attendance" to="/hr/employees" />
           {!employees ? <Skeleton className="h-56 w-full" /> : listRows.length === 0 ? <p className="py-10 text-center text-[13px] text-[var(--color-text-muted)]">No employees yet.</p> : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[13px]">
-                <thead><tr className="text-[12px] text-[var(--color-text-muted)]"><th className="px-3 pb-2 font-medium">Name</th><th className="px-3 pb-2 font-medium">Department</th><th className="px-3 pb-2 font-medium">Email</th><th className="px-3 pb-2 font-medium">Status</th></tr></thead>
-                <tbody>
-                  {listRows.map((e, i) => (
-                    <tr key={e.name} className={i % 2 === 0 ? "bg-[var(--color-surface-2)]" : ""}>
-                      <td className="rounded-l-lg px-3 py-2.5"><span className="flex items-center gap-2.5"><Avatar name={e.employee_name} image={e.image} size={30} /><span className="truncate text-[var(--color-text)]">{e.employee_name}</span></span></td>
+                <thead><tr className="border-b border-[var(--color-border)] text-[11px] uppercase tracking-wide text-[var(--color-text-faint)]"><th className="px-3 pb-2 font-medium">Name</th><th className="px-3 pb-2 font-medium">Department</th><th className="px-3 pb-2 font-medium">Email</th><th className="px-3 pb-2 font-medium">Status</th></tr></thead>
+                <tbody className="divide-y divide-[var(--color-border)]">
+                  {listRows.map((e) => (
+                    <tr key={e.name} className="hover:bg-[var(--color-surface-2)]">
+                      <td className="px-3 py-2.5"><span className="flex items-center gap-2.5"><Avatar name={e.employee_name} image={e.image} size={30} /><span className="truncate text-[var(--color-text)]">{e.employee_name}</span></span></td>
                       <td className="px-3 py-2.5 text-[var(--color-text-muted)]">{shortDept(e.department)}</td>
                       <td className="px-3 py-2.5 text-[var(--color-text-muted)]">{e.company_email || e.user_id || "—"}</td>
-                      <td className="rounded-r-lg px-3 py-2.5"><StatusPill status={hasEmployee ? statusToday[e.name] || "Not Marked" : "Active"} /></td>
+                      <td className="px-3 py-2.5"><StatusPill status={hasEmployee ? statusToday[e.name] || "Not Marked" : "Active"} /></td>
                     </tr>
                   ))}
                 </tbody>

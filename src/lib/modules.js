@@ -25,7 +25,7 @@ export const MODULES = [
   {
     id: "recruitment",
     label: "Recruitment Cycle",
-    hint: "Job openings and job posting, candidates and CV search, interviews, offers and onboarding of new joiners.",
+    hint: "Job requisitions, openings and job posting, candidates and CV search, interviews, offers and onboarding of new joiners.",
     pages: ["/hr/recruitment", "/hr/onboarding", "/hr/setup/recruitment-analytics", "/pm/requisitions", "/pm/interviews", "/employee/interviews"],
   },
   {
@@ -41,6 +41,53 @@ export const MODULES = [
     pages: ["/hr/training", "/hr/performance", "/employee/training", "/employee/goals"],
   },
 ];
+
+// Approval steps inside a module's cycle. HRMS 360 follows the HRMS approval flow for every company; the Administrator
+// can leave a step out for one company (Admin › Modules & People). Every step is on unless switched off. A switched-off
+// step is kept with the company's modules as "step:<id>", so it needs no setup of its own.
+export const STEPS = [
+  {
+    id: "job_requisition",
+    module: "recruitment",
+    label: "Job Requisitions",
+    on: "Hiring starts with a job requisition that an HR Manager approves (never their own). Job openings are created only from approved requisitions.",
+    off: "HR creates job openings directly, without a requisition.",
+    pages: ["/hr/recruitment/requisitions", "/pm/requisitions"],
+  },
+  {
+    id: "interview_rounds",
+    module: "recruitment",
+    label: "Interview Rounds Before Offer",
+    on: "An offer can be sent only after the candidate has cleared every interview round of the opening.",
+    off: "Offers can be sent without the interview rounds; skipped rounds are noted on the offer.",
+  },
+  {
+    id: "approver_decides",
+    module: "employee",
+    label: "Approver Decides Requests",
+    on: "Attendance requests and expense claims are approved or rejected by the assigned approver. HR can't decide on their behalf.",
+    off: "HR can also approve or reject attendance requests and expense claims in place of the approver.",
+  },
+];
+export const STEP_PREFIX = "step:";
+
+/** Step ids switched off in a saved list (the company's "disabled_modules" value, or a user's disabledModules). */
+export function stepsOff(list) {
+  const items = Array.isArray(list) ? list : String(list || "").split(",");
+  return items.map((x) => String(x).trim()).filter((x) => x.startsWith(STEP_PREFIX)).map((x) => x.slice(STEP_PREFIX.length)).filter((id) => STEPS.some((s) => s.id === id));
+}
+
+/**
+ * Python for a server script: sets `var` to True when the step is on for the company held in the Python variable
+ * `companyVar` (a company with no record, or no company, has every step on).
+ */
+export const stepOnPy = (id, companyVar, v) => `
+${v} = True
+if ${companyVar} and frappe.db.exists("DocType", "${MODULE_SETTINGS}"):
+    for step_item in (frappe.db.get_value("${MODULE_SETTINGS}", ${companyVar}, "disabled_modules") or "").split(","):
+        if step_item.strip() == "${STEP_PREFIX}${id}":
+            ${v} = False
+`;
 
 // Workspace homes stay reachable even when their module is off, so nobody lands on a dead end after signing in.
 const HOMES = new Set(["/employee", "/hr", "/pm", "/contractor", "/admin"]);
@@ -60,7 +107,11 @@ export function moduleOf(pathname) {
 
 export const isModuleOff = (user, pathname) => {
   const id = moduleOf(pathname);
-  return Boolean(id && user?.email !== SUPER_ADMIN && user?.disabledModules?.includes(id));
+  if (user?.email === SUPER_ADMIN) return false;
+  if (id && user?.disabledModules?.includes(id)) return true;
+  // Pages of an approval step the company has left out (the super admin keeps them, like every module).
+  const off = stepsOff(user?.disabledModules);
+  return STEPS.some((s) => off.includes(s.id) && (s.pages || []).some((p) => pathname === p || pathname.startsWith(`${p}/`)));
 };
 
 /* --------------------------------- setup --------------------------------- */

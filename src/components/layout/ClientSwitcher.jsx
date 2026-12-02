@@ -61,7 +61,7 @@ function Switcher() {
 
   return (
     <div ref={box} className="relative mt-4">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open} title="Switch or add a client"
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open} title="Switch or Add a Client"
         className={`group flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition-colors ${open ? "border-[var(--color-red-deep)] bg-[var(--color-red-wash)]" : "border-[var(--color-border)] bg-[var(--color-surface-2)] hover:border-[var(--color-border-strong)]"}`}>
         {current ? <Badge company={current} /> : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-[var(--color-border-strong)] text-[var(--color-text-muted)]"><Building2 size={15} /></span>}
         <span className="min-w-0 flex-1">
@@ -76,7 +76,7 @@ function Switcher() {
           {list.length > 5 && (
             <label className="relative block border-b border-[var(--color-border)]">
               <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" />
-              <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search clients…" aria-label="Search clients"
+              <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search clients…" aria-label="Search Clients"
                 className="w-full bg-transparent py-2.5 pl-8 pr-3 text-[12.5px] text-[var(--color-text)] outline-none placeholder:text-[var(--color-text-faint)]" />
             </label>
           )}

@@ -97,10 +97,10 @@ function ApiAccess() {
 
       <Panel title="Using the REST API" hint="Every ERPNext and HRMS record is available over REST, limited to what the API user's roles allow.">
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <CopyBox label="Header on every request" value={"Authorization: token <api_key>:<api_secret>"} />
-          <CopyBox label="List employees" value={`GET ${origin()}/api/resource/Employee?fields=["name","employee_name","department","status"]&limit_page_length=0`} />
-          <CopyBox label="Read one record" value={`GET ${origin()}/api/resource/Leave Application/<name>`} />
-          <CopyBox label="Send attendance punches" value={`POST ${origin()}/api/method/ethx_biometric_punch`} />
+          <CopyBox label="Header on Every Request" value={"Authorization: token <api_key>:<api_secret>"} />
+          <CopyBox label="List Employees" value={`GET ${origin()}/api/resource/Employee?fields=["name","employee_name","department","status"]&limit_page_length=0`} />
+          <CopyBox label="Read One Record" value={`GET ${origin()}/api/resource/Leave Application/<name>`} />
+          <CopyBox label="Send Attendance Punches" value={`POST ${origin()}/api/method/ethx_biometric_punch`} />
         </div>
         <p className="mt-3 text-[12px] text-[var(--color-text-muted)]">An API user starts with the {INTEGRATION_ROLE} role, which only allows sending punches. To let a system read or write HR records, give its user the right roles under Access Control.</p>
       </Panel>
@@ -148,7 +148,7 @@ function KeysModal({ keys, onClose }) {
         <Notice tone="info">Copy the secret now - it is shown only once. If it's lost, issue a new secret.</Notice>
         <CopyBox label="API Key" value={keys.apiKey || "—"} />
         <CopyBox label="API Secret" value={keys.apiSecret || "—"} />
-        <CopyBox label="Header for the other system" value={`Authorization: token ${keys.apiKey}:${keys.apiSecret}`} />
+        <CopyBox label="Header for the Other System" value={`Authorization: token ${keys.apiKey}:${keys.apiSecret}`} />
         <div className="flex justify-end"><Button onClick={onClose}>Done</Button></div>
       </div>
     </Modal>
@@ -193,7 +193,7 @@ function Webhooks() {
             { key: "event", label: "When", render: (w) => <span>{eventOf(w)?.label || `${w.webhook_doctype} · ${w.webhook_docevent}`}<span className="block text-[11px] text-[var(--color-text-faint)]">{w.webhook_doctype}</span></span> },
             { key: "request_url", label: "Sends To", render: (w) => <code className="break-all text-[12px]">{w.request_url}</code> },
             { key: "enable_security", label: "Signed", render: (w) => (Number(w.enable_security) ? "Yes" : "No") },
-            { key: "enabled", label: "Status", render: (w) => <button type="button" onClick={() => toggle(w)} title="Click to switch on or off"><StatusPill status={Number(w.enabled) ? "Active" : "Disabled"} /></button> },
+            { key: "enabled", label: "Status", render: (w) => <button type="button" onClick={() => toggle(w)} title="Click to Switch on or Off"><StatusPill status={Number(w.enabled) ? "Active" : "Disabled"} /></button> },
             { key: "_a", label: "", render: (w) => <div className="flex justify-end"><button type="button" onClick={() => remove(w)} title="Delete" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Trash2 size={13} /></button></div> },
           ]} />}
         </Async>
@@ -240,7 +240,7 @@ function AddWebhook({ onClose, onDone }) {
         <Field label="When"><select value={f.event} onChange={(e) => setF({ ...f, event: e.target.value })} className={inputCls}>{EVENTS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
         <Field label="Send To (URL)"><input required type="url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} className={inputCls} placeholder="https://other-system.example.com/hooks/hrms" /></Field>
         <Field label="Signing Secret (Optional)" hint="If set, each message carries an X-Frappe-Webhook-Signature header the other system can check"><input value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} className={inputCls} autoComplete="off" /></Field>
-        <CopyBox label="Message sent" value={template(ev)} />
+        <CopyBox label="Message Sent" value={template(ev)} />
         {err && <Notice>{err}</Notice>}
         <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Adding…" : "Add Webhook"}</Button></div>
       </form>

@@ -26,42 +26,42 @@ export const pathOf = (opening) => (isExternal(opening) ? "external" : "internal
 
 // Requirement-level steps (done on the requisition / opening, shown on every candidate for context).
 export const REQUIREMENT_STEPS = [
-  { id: "requirement", label: "Receive requirement & select hiring type", sub: "Internal – ETHX / External – Client" },
-  { id: "approve", label: "Review & approve requirement and JD", sub: "Validate role, skills, budget and openings" },
+  { id: "requirement", label: "Receive Requirement & Select Hiring Type", sub: "Internal – ETHX / External – Client" },
+  { id: "approve", label: "Review & Approve Requirement and JD", sub: "Validate role, skills, budget and openings" },
 ];
 
 // Candidate-level steps shared by both paths.
 const COMMON = [
-  { id: "source", label: "Source CVs & check for duplicates", sub: "Assign recruiter and link CVs to the requirement" },
-  { id: "screen", label: "Screen & shortlist candidates", sub: "Check JD fit and confirm interest", stage: "Shortlisted" },
+  { id: "source", label: "Source CVs & Check for Duplicates", sub: "Assign recruiter and link CVs to the requirement" },
+  { id: "screen", label: "Screen & Shortlist Candidates", sub: "Check JD fit and confirm interest", stage: "Shortlisted" },
 ];
 
 export const INTERNAL_STEPS = [
   ...COMMON,
-  { id: "ethx_interview", label: "ETHX interview", sub: "Technical / functional rounds and feedback" },
-  { id: "hr_round", label: "HR round & negotiation", sub: "Confirm compensation, notice period and joining date" },
-  { id: "final_selection", label: "Final selection & required approval", sub: "Approve selection and offer terms", stage: "Selected", approval: true },
-  { id: "offer", label: "Release offer & record acceptance", sub: "Track candidate response" },
-  { id: "documentation", label: "Employment documentation", sub: "Contractual: SOW / NDA where applicable · Permanent: collect and verify documents / BGV" },
-  { id: "joining", label: "Confirm joining", sub: "Record actual joining date and create HRMS employee record" },
-  { id: "onboarding", label: "ETHX orientation & onboarding" },
+  { id: "ethx_interview", label: "ETHX Interview", sub: "Technical / functional rounds and feedback" },
+  { id: "hr_round", label: "HR Round & Negotiation", sub: "Confirm compensation, notice period and joining date" },
+  { id: "final_selection", label: "Final Selection & Required Approval", sub: "Approve selection and offer terms", stage: "Selected", approval: true },
+  { id: "offer", label: "Release Offer & Record Acceptance", sub: "Track candidate response" },
+  { id: "documentation", label: "Employment Documentation", sub: "Contractual: SOW / NDA where applicable · Permanent: collect and verify documents / BGV" },
+  { id: "joining", label: "Confirm Joining", sub: "Record actual joining date and create HRMS employee record" },
+  { id: "onboarding", label: "ETHX Orientation & Onboarding" },
 ];
 
 export const EXTERNAL_STEPS = [
   ...COMMON,
-  { id: "ethx_interview", label: "ETHX internal interview", sub: "Record feedback and clear profile for client submission" },
-  { id: "submit_client", label: "Submit profile to client", sub: "Confirm candidate consent and record submission" },
+  { id: "ethx_interview", label: "ETHX Internal Interview", sub: "Record feedback and clear profile for client submission" },
+  { id: "submit_client", label: "Submit Profile to Client", sub: "Confirm candidate consent and record submission" },
   { id: "client_interview", label: "Client interview round(s)", sub: "Capture client interview feedback" },
-  { id: "client_decision", label: "Review client decision", sub: "Hold / Feedback pending · Selected · Rejected" },
-  { id: "client_confirmation", label: "Client confirmation & commercial approval", sub: "Confirm engagement terms and required approvals", approval: true },
-  { id: "agreements", label: "Complete SOW / NDA or required agreements" },
-  { id: "offer", label: "Offer / engagement & acceptance", sub: "Record HR negotiation and candidate response as applicable" },
-  { id: "documents", label: "Candidate documents / verification / BGV", sub: "Apply the relevant employment checklist" },
-  { id: "joining", label: "Confirm joining", sub: "Record actual joining date" },
-  { id: "onboarding", label: "Client / project onboarding" },
+  { id: "client_decision", label: "Review Client Decision", sub: "Hold / Feedback pending · Selected · Rejected" },
+  { id: "client_confirmation", label: "Client Confirmation & Commercial Approval", sub: "Confirm engagement terms and required approvals", approval: true },
+  { id: "agreements", label: "Complete SOW / NDA or Required Agreements" },
+  { id: "offer", label: "Offer / Engagement & Acceptance", sub: "Record HR negotiation and candidate response as applicable" },
+  { id: "documents", label: "Candidate Documents / Verification / BGV", sub: "Apply the relevant employment checklist" },
+  { id: "joining", label: "Confirm Joining", sub: "Record actual joining date" },
+  { id: "onboarding", label: "Client / Project Onboarding" },
 ];
 
-export const FINAL_STEP = { id: "requirement_status", label: "Update requirement status", sub: "Keep open for unfilled positions. Close when all openings are filled." };
+export const FINAL_STEP = { id: "requirement_status", label: "Update Requirement Status", sub: "Keep open for unfilled positions. Close when all openings are filled." };
 export const stepsFor = (path) => (path === "external" ? EXTERNAL_STEPS : INTERNAL_STEPS);
 
 // Document checklists (Employment documentation / Candidate documents / BGV).
@@ -125,7 +125,7 @@ export function flowState(applicant, ctx = {}) {
   rows.forEach((r) => { r.state = r.done ? "done" : r.id === current ? "current" : "upcoming"; });
   const requirement = [
     { ...REQUIREMENT_STEPS[0], state: ctx.opening ? "done" : "upcoming", data: ctx.opening ? { note: hiringTypeLabel(ctx.opening) + (ctx.opening.custom_client ? ` · ${ctx.opening.custom_client}` : "") } : null },
-    { ...REQUIREMENT_STEPS[1], state: !req || req.status === "Open & Approved" || req.status === "Filled" ? "done" : "current", data: req ? { note: `${req.name} · ${req.status}${req.custom_approved_by ? ` by ${req.custom_approved_by}` : ""}` } : { note: "Approved project - opening created directly" } },
+    { ...REQUIREMENT_STEPS[1], state: !req || req.status === "Open & Approved" || req.status === "Filled" ? "done" : "current", data: req ? { note: `${req.name} · ${req.status}${req.custom_approved_by ? ` by ${req.custom_approved_by}` : ""}` } : { note: "Opening created directly (no requisition)" } },
   ];
   return { path, flow, steps: rows, requirement, current, currentStep: rows.find((r) => r.id === current) || null, ended, onHold, offer, followUp: flow.client_decision?.follow_up || applicant?.custom_follow_up_on || null, complete: !ended && !current };
 }

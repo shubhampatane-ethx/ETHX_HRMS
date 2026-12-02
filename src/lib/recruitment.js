@@ -315,6 +315,14 @@ export async function feedbackFor(interviewNames) {
 }
 
 /** Interview rounds (master), with skills and default interviewers. */
+// The standard interview rounds: one screening, one technical, one managerial and one HR round.
+export const STANDARD_ROUNDS = ["1st Round - Screening", "2nd Round - Technical", "3rd Round - Managerial", "HR Round"];
+/** A round that repeats a standard one under another name (e.g. "Technical Screening Round") - not offered for new use. */
+export const isDuplicateRound = (name) => !STANDARD_ROUNDS.includes(name) && /screening|technical|managerial|\bhr\b/i.test(String(name || ""));
+
+/** The standard round a duplicate stands for. */
+export const standardRoundFor = (name) => { const n = String(name || "").toLowerCase(); return [STANDARD_ROUNDS[1], STANDARD_ROUNDS[2], STANDARD_ROUNDS[3], STANDARD_ROUNDS[0]].find((s) => n.includes(s.split(" - ").pop().replace(/ round$/i, "").toLowerCase())) || STANDARD_ROUNDS[1]; };
+
 export async function listRounds() {
   const m = await roundModel();
   const fields = m.v16 ? ["name", "interview_type_name", "designation", "expected_average_rating"] : ["name", "round_name", "designation", "interview_type", "expected_average_rating"];

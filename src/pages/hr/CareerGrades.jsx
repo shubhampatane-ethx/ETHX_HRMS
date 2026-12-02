@@ -80,22 +80,22 @@ export default function CareerGrades() {
       <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
         <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(220px,1fr)_220px]">
           <div className="relative"><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" /><input className={`${inputCls} pl-8`} placeholder="Search name, title, department, grade…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          <select className={inputCls} value={track} onChange={(e) => setTrack(e.target.value)} aria-label="Career track"><option value="">All Tracks</option>{TRACKS.map((t) => <option key={t}>{t}</option>)}</select>
+          <select className={inputCls} value={track} onChange={(e) => setTrack(e.target.value)} aria-label="Career Track"><option value="">All Tracks</option>{TRACKS.map((t) => <option key={t}>{t}</option>)}</select>
         </div>
         <div className="mb-4 flex flex-wrap gap-2">{FILTERS.map(([id, label, t]) => <button key={id} type="button" onClick={() => setFilter(id)} className={chipCls(filter === id)}>{label}<span className="ml-1.5 text-[var(--color-text-faint)]">{list.filter(t).length}</span></button>)}</div>
         <Async state={data}>
           {() => <Grid rows={rows} empty={list.length ? "No one matches." : "No active employees."} columns={[
             { key: "employee_name", label: "Employee", render: (e) => <span><b className="font-medium text-[var(--color-text)]">{e.employee_name}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{[e.name, e.department].filter(Boolean).join(" · ")}</span></span> },
             { key: "track", label: "Career Track", render: (e) => e.track || (e.suggestedTrack ? <span title="Not set yet - suggested from their title"><span className="text-[var(--color-text-muted)]">{e.suggestedTrack}</span> <span className={amber}>Suggested</span></span> : <span className="text-[var(--color-text-faint)]">Not set</span>) },
-            { key: "grade", label: "Grade", render: (e) => e.onLadder ? <span><b className="font-semibold tabular-nums">{e.grade}</b>{e.band && <span className="block text-[11px] text-[var(--color-text-faint)]">{e.band.exp} yrs</span>}</span> : e.grade ? <span className={amber} title="Not a grade on the ladder">{e.grade}</span> : <span className="text-[var(--color-text-faint)]">Not set</span> },
+            { key: "grade", label: "Grade", render: (e) => e.onLadder ? <span><b className="font-semibold tabular-nums">{e.grade}</b>{e.band && <span className="block text-[11px] text-[var(--color-text-faint)]">{e.band.exp} yrs</span>}</span> : e.grade ? <span className={amber} title="Not a Grade on the Ladder">{e.grade}</span> : <span className="text-[var(--color-text-faint)]">Not set</span> },
             { key: "designation", label: "Current Title", render: (e) => <span>{e.designation || <span className="text-[var(--color-text-faint)]">Not set</span>}{!e.matches && e.chartTitles.length > 0 && <span className="mt-0.5 block text-[11px] text-[var(--color-amber)]">Standard: {e.chartTitles.join(" / ")}</span>}</span> },
             { key: "next", label: "Next Grade", render: (e) => (e.next ? <span>{e.next}{e.due ? <span className={`${tag} ml-1.5 bg-[color-mix(in_srgb,var(--color-green)_15%,transparent)] text-[var(--color-green)]`}>Due</span> : e.dueFrom ? <span className="block text-[11px] text-[var(--color-text-faint)]">from {dmy(e.dueFrom)}</span> : null}</span> : "—") },
             { key: "target", label: "Target Position", render: (e) => e.target ? <span><span className="text-[var(--color-text)]">{e.target.titles.join(" / ")}</span><span className="block text-[11px] text-[var(--color-text-faint)]">at {e.target.grade}</span></span> : <span className="text-[var(--color-text-faint)]">{e.onLadder && (e.track || e.suggestedTrack) ? "Top of track" : "—"}</span> },
             { key: "lastPromotion", label: "Last Promotion", render: (e) => (e.lastPromotion ? dmy(e.lastPromotion) : <span className="text-[var(--color-text-faint)]">None</span>) },
             { key: "_a", label: "", render: (e) => (
               <div className="flex justify-end gap-1.5 whitespace-nowrap">
-                <button type="button" className={iconBtn} title="Set or correct track, grade and title" onClick={() => setModal({ mode: "edit", emp: e })}><Pencil size={13} /> Edit</button>
-                {e.onLadder && e.next && <button type="button" className={iconBtn} title="Promote to a higher grade" onClick={() => setModal({ mode: "promote", emp: e })}><ArrowUpRight size={13} /> Promote</button>}
+                <button type="button" className={iconBtn} title="Set or Correct Track, Grade and Title" onClick={() => setModal({ mode: "edit", emp: e })}><Pencil size={13} /> Edit</button>
+                {e.onLadder && e.next && <button type="button" className={iconBtn} title="Promote to a Higher Grade" onClick={() => setModal({ mode: "promote", emp: e })}><ArrowUpRight size={13} /> Promote</button>}
               </div>
             ) },
           ]} />}
