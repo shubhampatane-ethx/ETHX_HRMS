@@ -11,12 +11,11 @@ import { Button } from "../../components/ui/primitives";
 import { Async, Empty, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, StatusPill } from "../../components/employee/EmployeeShell";
 import { dmy, errMsg, hm, useAsync } from "../../lib/employeePortal";
 import { confirmDialog, alertDialog } from "../../components/ui/dialogs";
-import { FULL_DAY_HOURS } from "../../lib/attendanceSetup";
 
 const NOT_SET_UP = /not found|not whitelisted|has no attribute|Failed to get method|No module named/i;
 
 /**
- * Your direct reports' finished days that weren't marked automatically - under FULL_DAY_HOURS or no punch out - for
+ * Your direct reports' finished days that weren't marked automatically - under their company's full-day hours or no punch out - for
  * you, their manager, to mark Present or Absent (the ethx_team_attendance methods, attendanceSetup.js).
  */
 function TeamAttendance({ hasTeam }) {
@@ -30,7 +29,7 @@ function TeamAttendance({ hasTeam }) {
 
   async function mark(rows, status) {
     const who = rows.length === 1 ? `${rows[0].employee_name} on ${dmy(rows[0].date)}` : `all ${rows.length} days`;
-    const why = status === "Present" ? ` ${rows.length === 1 ? "This day has" : "These days have"} under ${FULL_DAY_HOURS} hours or no punch out.` : "";
+    const why = status === "Present" ? ` ${rows.length === 1 ? "This day has" : "These days have"} under a full day's hours or no punch out.` : "";
     if (!(await confirmDialog({ title: `Mark ${status}`, message: `Mark ${who} as ${status}?${why} ${rows.length === 1 ? "They are" : "Each person is"} notified.`, confirmLabel: `Mark ${status}` }))) return;
     setBusy(true);
     let failed = 0;
@@ -44,7 +43,7 @@ function TeamAttendance({ hasTeam }) {
   }
 
   return (
-    <Panel title="Attendance to Decide" hint={`Days under ${FULL_DAY_HOURS} hours or without a punch out, from the last month, of people who report to you or whose leave approver you are. They aren't marked automatically - you decide.`}
+    <Panel title="Attendance to Decide" hint={`Days under a full day's hours or without a punch out, from the last month, of people who report to you or whose leave approver you are. They aren't marked automatically - you decide.`}
       action={q.data?.length > 1 ? <div className="flex gap-2"><Button variant="secondary" disabled={busy} onClick={() => mark(q.data, "Present")}><Check size={14} /> All Present</Button><Button variant="secondary" disabled={busy} onClick={() => mark(q.data, "Absent")}><X size={14} /> All Absent</Button></div> : null}>
       <Async state={q}>
         {(rows) => rows.length === 0 ? <Empty text="Nothing to decide - every finished day of your team is marked." /> : <Grid rows={rows} rowKey={(r) => `${r.employee}-${r.date}`} columns={[

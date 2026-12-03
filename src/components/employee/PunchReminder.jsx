@@ -6,31 +6,26 @@ import { useNavigate } from "react-router-dom";
 import { BellRing, X } from "lucide-react";
 import { Button } from "../ui/primitives";
 import { useAuth } from "../../context/AuthContext";
-import { frappe } from "../../lib/api/frappeClient";
 import { getHolidays, getMyEmployee, getTodayAttendance, isoDate } from "../../lib/employeePortal";
 import { getLeaveDays } from "../../lib/timesheets";
 import { hasPermission } from "../../permissions/roles";
 import { isPageBlocked } from "../../permissions/pageAccess";
+import { loadMyHours, toMinutes } from "../../lib/officeHours";
 
 const CHECK_EVERY_MS = 60000;
-const GRACE_MINUTES = 15;
+const OUT_AFTER_MINUTES = 15; // punch-out reminder, after the day ends (as the server's reminder job)
 const SOUND_EVERY_MINUTES = 30;
-// Used when someone has no shift. Must match the server's reminder job.
-const DEFAULT_SHIFT = { start: "09:30:00", end: "18:30:00" };
-
-const toMinutes = (time) => { const [h, m] = String(time).split(":").map(Number); return h * 60 + (m || 0); };
-const clock = (time) => { const [h, m] = String(time).split(":"); return `${h.padStart(2, "0")}:${m}`; };
 const dismissKey = (email, day, type) => `punch-reminder:${email}:${day}:${type}`;
 const isDismissed = (key) => { try { return localStorage.getItem(key) === "1"; } catch { return false; } };
 const remember = (key) => { try { localStorage.setItem(key, "1"); } catch { /* ignore */ } };
 
-/** Today's shift, and whether today is a working day for this person. */
+/** Today's hours (their shift, else their company's office hours - officeHours.js), and whether they work today. */
 async function loadDay(email) {
   const employee = await getMyEmployee(email);
   if (!employee) return null;
   const day = isoDate();
-  const [shift, holidays, leave] = await Promise.all([
-    frappe.callMethod("ethx_my_shift").catch(() => null),
+  const [hours, holidays, leave] = await Promise.all([
+    loadMyHours(),
     getHolidays(employee).catch(() => null),
     getLeaveDays(employee.name, day, day).catch(() => ({})),
   ]);
@@ -38,7 +33,7 @@ async function loadDay(email) {
   const weekday = new Date().getDay();
   // Weekends are always off (only timesheets happen then), whatever the holiday list says.
   const off = weekday === 0 || weekday === 6 || list.some((h) => h.date === day) || Boolean(leave?.[day]);
-  return { day, employee: employee.name, off, start: shift?.start || DEFAULT_SHIFT.start, end: shift?.end || DEFAULT_SHIFT.end };
+  return { day, employee: employee.name, off, start: hours.start, end: hours.end, grace: hours.grace };
 }
 
 function playChime(ctx) {
@@ -93,8 +88,8 @@ export function PunchReminder() {
         if (!plan || plan.off) return setNotice(null);
         const now = new Date();
         const minutes = now.getHours() * 60 + now.getMinutes();
-        const inDue = minutes >= toMinutes(plan.start) + GRACE_MINUTES && minutes < toMinutes(plan.end);
-        const outDue = minutes >= toMinutes(plan.end) + GRACE_MINUTES;
+        const inDue = minutes >= toMinutes(plan.start) + plan.grace && minutes < toMinutes(plan.end);
+        const outDue = minutes >= toMinutes(plan.end) + OUT_AFTER_MINUTES;
         if (!inDue && !outDue) return setNotice(null);
         const { logs, logsError } = await getTodayAttendance(plan.employee);
         if (stopped) return;
@@ -103,7 +98,7 @@ export function PunchReminder() {
         const type = inDue && !logs.length ? "IN" : outDue && last?.log_type === "IN" ? "OUT" : null;
         const key = type && dismissKey(email, plan.day, type);
         if (!type || isDismissed(key)) return setNotice(null);
-        setNotice({ type, key, time: clock(type === "IN" ? plan.start : plan.end) });
+        setNotice({ type, key, time: type === "IN" ? plan.start : plan.end });
         if (lastSound.current.type !== type || minutes - lastSound.current.at >= SOUND_EVERY_MINUTES) {
           lastSound.current = { type, at: minutes };
           playChime(audio.current);
@@ -124,7 +119,7 @@ export function PunchReminder() {
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-red-wash)] text-[var(--color-red-hover)]"><BellRing size={15} /></span>
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-semibold text-[var(--color-text)]">{action} Reminder</p>
-          <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{notice.type === "IN" ? `Your shift started at ${notice.time} and you haven't punched in yet.` : `Your shift ended at ${notice.time} and you haven't punched out yet.`}</p>
+          <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{notice.type === "IN" ? `Your day started at ${notice.time} and you haven't punched in yet.` : `Your day ended at ${notice.time} and you haven't punched out yet.`}</p>
         </div>
         <button type="button" aria-label="Dismiss Reminder" onClick={dismiss} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><X size={14} /></button>
       </div>

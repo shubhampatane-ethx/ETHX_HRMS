@@ -1,10 +1,10 @@
 // Admin › Modules & People: the super admin's page for the client chosen in the sidebar - the one place a company is picked.
 // The super admin adds companies, decides which HRMS 360 modules each one has and which approval steps of each cycle it
 // follows (every step is on - the HRMS flow - unless left out for that company), and assigns the people who run it
-// (admins, HR and Project Managers are tied to their company with an ERPNext "Company" user permission). Only the
-// Administrator account can open it (permissions/pageAccess.js).
+// (admins, HR and Project Managers are tied to their company with an ERPNext "Company" user permission), and sets its
+// office hours (lib/officeHours.js) and offer letter templates. Only the Administrator account can open it (permissions/pageAccess.js).
 import { useMemo, useState } from "react";
-import { Boxes, Building2, ClipboardList, GitBranch, KeyRound, ShieldCheck, UserCog, UserPlus, Users } from "lucide-react";
+import { Boxes, Building2, ClipboardList, Clock, FileText, GitBranch, KeyRound, ShieldCheck, UserCog, UserPlus, Users } from "lucide-react";
 import { MODULE_ICONS } from "../../components/layout/navSections";
 import { frappe } from "../../lib/api/frappeClient";
 import { Button } from "../../components/ui/primitives";
@@ -15,6 +15,9 @@ import { MODULE_SETTINGS, MODULES, PRODUCT_NAME, STEP_PREFIX, STEPS, stepsOff, S
 import { clearStepsCache } from "../../lib/steps";
 import { useClientScope } from "../../lib/clientScope";
 import { setUserCompany } from "./Users";
+import { listLetterTemplates } from "../../lib/offerLetter";
+import { LetterTemplatesModal } from "../hr/recruitment/OfferLetter";
+import { checkHours, clearMyHours, hoursOf, OFFICE_DEFAULTS, saveOfficeHours, toClock, toMinutes } from "../../lib/officeHours";
 
 const ROLE_LABELS = [["System Manager", "Admin"], ["HR Manager", "HR Manager"], ["HR User", "HR User"], ["Projects Manager", "Project Manager"]];
 const STAFF_ROLES = ROLE_LABELS.map(([r]) => r);
@@ -30,6 +33,8 @@ async function load(client) {
     frappe.getList("User Permission", { filters: [["allow", "=", "Company"]], fields: ["user", "for_value"], limit: 0 }).catch(() => []),
     frappe.getDoc("Global Defaults", "Global Defaults").catch(() => null),
   ]);
+  // Office hours are fields on the Company, added the next time the Administrator signs in (setup).
+  const officeReady = await frappe.getList("Custom Field", { filters: [["dt", "=", "Company"], ["fieldname", "=", "custom_office_start"]], fields: ["name"], limit: 1 }).then((r) => r.length > 0).catch(() => false);
 
   let modulesReady = true;
   let record = null;
@@ -56,6 +61,7 @@ async function load(client) {
     company,
     isDefault,
     modulesReady,
+    officeReady,
     hasRecord: Boolean(record),
     off: parse(record?.disabled_modules),
     stepsOff: stepsOff(record?.disabled_modules),
@@ -193,6 +199,8 @@ function CompanyView({ d, reload, onAssign }) {
         </Panel>
       </div>
 
+      <OfficeHoursPanel key={d.company.modified} d={d} reload={reload} />
+      <LetterTemplatesPanel d={d} />
       {d.modulesReady && <StepsPanel d={d} store={store} reload={reload} />}
     </div>
   );
@@ -258,6 +266,117 @@ function StepsPanel({ d, store, reload }) {
         })}
       </div>
       <p className="mt-3 flex items-center gap-1.5 text-[11.5px] text-[var(--color-text-faint)]"><GitBranch size={12} />The server checks these too, so a switched-on step can't be skipped from anywhere.</p>
+    </Panel>
+  );
+}
+
+/** The company's offer letter templates (letterhead, wording and email); HR and the company's admins manage them from Offers too. */
+function LetterTemplatesPanel({ d }) {
+  const [open, setOpen] = useState(false);
+  const company = d.company.name;
+  const list = useAsync(() => (open ? new Promise(() => {}) : listLetterTemplates(company)), [company, open]);
+  return (
+    <Panel title="Offer Letter Templates" hint="The letterhead, wording and email used for this company's offer letters. The company's HR Managers, HR Users and admins can change them too, from Recruitment › Offers."
+      action={<Button variant="secondary" onClick={() => setOpen(true)}><FileText size={14} /> Manage Templates</Button>}>
+      <Async state={list}>
+        {(rows) => (rows.length === 0 ? <Empty icon={FileText} text={`No offer letter templates for ${d.company.company_name || company} yet. Use Manage Templates to add one.`} /> : (
+          <ul className="divide-y divide-[var(--color-border)]">
+            {rows.map((t) => (
+              <li key={t.name} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[12.5px]">
+                <span className="font-medium text-[var(--color-text)]">{t.template_name}</span>
+                <span className="flex items-center gap-2 text-[11.5px] text-[var(--color-text-muted)]">
+                  {Number(t.is_default) ? <span className="rounded-full bg-[var(--color-red-wash)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--color-red-hover)]">Default</span> : null}
+                  {t.company ? "This company only" : "All companies"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ))}
+      </Async>
+      {open && <LetterTemplatesModal company={company} onClose={() => setOpen(false)} />}
+    </Panel>
+  );
+}
+
+/** When this company's working day starts and ends, its late allowance and the hours that make a full day. */
+function OfficeHoursPanel({ d, reload }) {
+  const saved = hoursOf(d.company);
+  const [f, setF] = useState(() => ({ start: saved.start, end: saved.end, fullDay: String(saved.fullDay), grace: String(saved.grace) }));
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const problem = checkHours(f);
+  const changed = !saved.custom || f.start !== saved.start || f.end !== saved.end || Number(f.fullDay) !== saved.fullDay || Number(f.grace) !== saved.grace;
+  const name = d.company.company_name || d.company.name;
+  const lateAt = problem ? "" : toClock(toMinutes(f.start) + Number(f.grace));
+  const earlyAt = problem ? "" : toClock(Math.max(toMinutes(f.start), toMinutes(f.end) - Number(f.grace)));
+  const outAt = problem ? "" : toClock(toMinutes(f.end) + 15);
+  const span = problem ? "" : String(Math.round(((toMinutes(f.end) - toMinutes(f.start)) / 60) * 100) / 100);
+
+  async function save() {
+    if (problem) return notify({ tone: "error", message: problem });
+    if (!(await confirmDialog({ title: "Save Office Hours", message: `${name}: ${f.start} – ${f.end}, late after ${lateAt}, full day ${f.fullDay} hours. Applies to everyone in this company without a shift of their own - punch reminders and late marks from now, attendance from tonight.`, confirmLabel: "Save" }))) return;
+    setBusy(true);
+    try {
+      await saveOfficeHours(d.company.name, f);
+      clearMyHours();
+      notify({ tone: "success", message: `Office hours saved for ${name}.` });
+      reload();
+    } catch (e) {
+      notify({ tone: "error", message: errMsg(e, "Couldn't save the office hours.") });
+    }
+    setBusy(false);
+  }
+
+  async function reset() {
+    if (!(await confirmDialog({ title: "Use Standard Hours", message: `${name} goes back to the standard hours: ${OFFICE_DEFAULTS.start} – ${OFFICE_DEFAULTS.end}, late after ${OFFICE_DEFAULTS.grace} minutes, full day ${OFFICE_DEFAULTS.fullDay} hours.`, confirmLabel: "Use Standard Hours" }))) return;
+    setBusy(true);
+    try {
+      await saveOfficeHours(d.company.name, null);
+      clearMyHours();
+      setF({ start: OFFICE_DEFAULTS.start, end: OFFICE_DEFAULTS.end, fullDay: String(OFFICE_DEFAULTS.fullDay), grace: String(OFFICE_DEFAULTS.grace) });
+      notify({ tone: "success", message: `${name} uses the standard hours.` });
+      reload();
+    } catch (e) {
+      notify({ tone: "error", message: errMsg(e, "Couldn't reset the office hours.") });
+    }
+    setBusy(false);
+  }
+
+  return (
+    <Panel title="Office Hours" hint="When this company's working day starts and ends. Used for punch-in and punch-out reminders, late and early marks, and when a day counts as a full day. People with their own shift keep their shift times."
+      action={d.officeReady && <div className="flex gap-2">{saved.custom && <Button variant="ghost" onClick={reset} disabled={busy}>Use Standard Hours</Button>}<Button onClick={save} disabled={busy || !changed || Boolean(problem)}>{busy ? "Saving…" : "Save Office Hours"}</Button></div>}>
+      {!d.officeReady ? (
+        <Notice tone="info">Office hours are added to the site the next time you sign in to {PRODUCT_NAME}. Until then every company uses {OFFICE_DEFAULTS.start} – {OFFICE_DEFAULTS.end}.</Notice>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--color-text-muted)]">
+              <Clock size={13} />
+              <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${saved.custom ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "bg-[var(--color-surface-2)] text-[var(--color-text-muted)]"}`}>{saved.custom ? "Set for This Company" : "Standard Hours"}</span>
+              <span>{saved.start} – {saved.end} · full day {saved.fullDay} h · late after {saved.grace} min</span>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Office Starts At"><input type="time" className={inputCls} value={f.start} onChange={set("start")} required /></Field>
+              <Field label="Office Ends At"><input type="time" className={inputCls} value={f.end} onChange={set("end")} required /></Field>
+              <Field label="Hours for a Full Day"><input type="number" min="0.5" max="24" step="0.25" className={inputCls} value={f.fullDay} onChange={set("fullDay")} required /></Field>
+              <Field label="Late After (Minutes)"><input type="number" min="0" max="180" step="1" className={inputCls} value={f.grace} onChange={set("grace")} required /></Field>
+            </div>
+          </div>
+          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-3 text-[12px] leading-relaxed text-[var(--color-text-muted)]">
+            {problem ? <Notice>{problem}</Notice> : (
+              <>
+                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-faint)]">How It Works for {name}</p>
+                <ul className="list-disc space-y-1 pl-4">
+                  <li>Working day <b className="text-[var(--color-text)]">{f.start} – {f.end}</b> ({span} hours), Monday to Friday.</li>
+                  <li>Not punched in by <b className="text-[var(--color-text)]">{lateAt}</b>: a punch-in reminder. A first punch in after that is marked <b className="text-[var(--color-text)]">Late</b>.</li>
+                  <li>Still punched in at <b className="text-[var(--color-text)]">{outAt}</b>: a punch-out reminder. A last punch out before {earlyAt} is marked <b className="text-[var(--color-text)]">Early Exit</b>.</li>
+                  <li><b className="text-[var(--color-text)]">{f.fullDay} hours</b> or more punched is marked Present each night; shorter days go to the manager to decide.</li>
+                </ul>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </Panel>
   );
 }

@@ -192,20 +192,26 @@ async function getListFields(doctype, opts = {}) {
   }
 }
 
+// The server refuses request lines over 4094 bytes (gunicorn's default), so a list whose filters don't fit comfortably
+// in the URL (e.g. setup checking ~150 custom fields by name) is sent as a POST instead.
+const MAX_QUERY = 3000;
+
 async function getListOnce(doctype, { filters = [], fields = ["name"], limit = 20, orderBy, parent, groupBy }) {
-  const res = await client.get("/method/frappe.client.get_list", {
-    params: {
-      doctype,
-      filters: JSON.stringify(filters),
-      fields: JSON.stringify(fields),
-      limit_page_length: limit,
-      order_by: orderBy,
-      // totals per value, e.g. fields ["status as k", "count(name) as n"] with groupBy "status" (analytics)
-      ...(groupBy ? { group_by: groupBy } : {}),
-      // child tables (e.g. Training Event Employee) need their parent doctype for non-admin users
-      ...(parent ? { parent } : {}),
-    },
-  });
+  const params = {
+    doctype,
+    filters: JSON.stringify(filters),
+    fields: JSON.stringify(fields),
+    limit_page_length: limit,
+    // totals per value, e.g. fields ["status as k", "count(name) as n"] with groupBy "status" (analytics)
+    ...(orderBy ? { order_by: orderBy } : {}),
+    ...(groupBy ? { group_by: groupBy } : {}),
+    // child tables (e.g. Training Event Employee) need their parent doctype for non-admin users
+    ...(parent ? { parent } : {}),
+  };
+  const long = new URLSearchParams(params).toString().length > MAX_QUERY;
+  const res = long
+    ? await client.post("/method/frappe.client.get_list", params)
+    : await client.get("/method/frappe.client.get_list", { params });
   return res.data.message;
 }
 

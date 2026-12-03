@@ -10,6 +10,7 @@
 //   repeat on every page.
 import { frappe } from "./api/frappeClient";
 import { money } from "./employeePortal";
+import { getClientScope } from "./clientScope";
 import ETHX_LOGO from "../assets/ethx-letterhead.jpg?inline";
 
 export const LETTER_TEMPLATE = "HRMS 360 Letter Template";
@@ -341,7 +342,16 @@ export async function listLetterTemplates(company) {
   return usable.sort((a, b) => rank(a) - rank(b));
 }
 
-export const templatesReady = () => frappe.getList("DocType", { filters: [["name", "=", LETTER_TEMPLATE]], fields: ["name"], limit: 1 }).then((r) => r.length > 0).catch(() => false);
+// Checked by reading the templates themselves: HR accounts can't read the DocType list, so asking it always said "not set up".
+export const templatesReady = () => frappe.getList(LETTER_TEMPLATE, { fields: ["name"], limit: 1 }).then(() => true).catch((e) => e?.response?.status === 403);
+
+/** Whose templates to show: the company given, else the super admin's chosen client, else the only company the person can see. */
+export async function templateCompany(company) {
+  if (company) return company;
+  if (getClientScope()) return getClientScope();
+  const rows = await frappe.getList("Company", { fields: ["name"], limit: 2 }).catch(() => []);
+  return rows.length === 1 ? rows[0].name : null;
+}
 
 export async function saveLetterTemplate(existing, data) {
   const doc = { ...data, body: cleanHtml(data.body), email_body: cleanHtml(data.email_body), logo: safeLogo(data.logo), is_default: data.is_default ? 1 : 0 };

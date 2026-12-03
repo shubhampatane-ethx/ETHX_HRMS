@@ -1,15 +1,29 @@
 // Attendance from punches (installed from Admin › ERPNext Setup). Employees punch in / out as Employee Checkins;
 // ERPNext only turns those into Attendance when a Shift Type has auto-attendance configured. This daily job marks
 // every day of the last week that has punches but no attendance yet:
-//   - Present when the time worked (each punch in to the next punch out, added up) is FULL_DAY_HOURS or more;
+//   - Present when the time worked (each punch in to the next punch out, added up) reaches the company's full-day
+//     hours (FULL_DAY_HOURS unless the super admin set other office hours - officeHours.js);
+//   - Late when the first punch in is after the start of the day plus the company's late allowance, Early Exit when
+//     the last punch out is that long before its end (the person's shift, else the company's office hours);
 //   - shorter days, and days with no punch out, are not marked: the employee asks for a correction or HR marks them;
 //   - days that already have attendance (marked by HR, or On Leave from an approved leave) are left alone.
 // The screens show the same rule (employeePortal.punchDayStatus). HR can still change any record on the Attendance page.
 import { stepOnPy } from "./modules";
+import { companyHoursPy, OFFICE_DEFAULTS, workdayPy } from "./officeHours";
 
-export const FULL_DAY_HOURS = 8;
+/** Standard hours for a full day; each company can have its own (Admin › Modules & People › Office Hours). */
+export const FULL_DAY_HOURS = OFFICE_DEFAULTS.fullDay;
+
+// Late / Early Exit from the first punch in and last punch out against the day's hours (<wd> from workdayPy).
+const lateEarlyPy = (data, first, last, indent) => `
+if frappe.get_meta("Attendance").has_field("late_entry"):
+    if ${first} and ${first}.hour * 60 + ${first}.minute > wd["start"] + wd["grace"]:
+        ${data}["late_entry"] = 1
+    if ${last} and ${last}.hour * 60 + ${last}.minute < wd["end"] - wd["grace"]:
+        ${data}["early_exit"] = 1`.trim().split("\n").map((l) => indent + l).join("\n");
 
 const MARK_FROM_PUNCHES = `
+hours_by_company = {}
 today = frappe.utils.getdate(frappe.utils.nowdate())
 for back in range(1, 8):
     day = frappe.utils.add_days(today, -back)
@@ -25,7 +39,7 @@ for back in range(1, 8):
     for emp, rows in by_emp.items():
         if frappe.db.exists("Attendance", {"employee": emp, "attendance_date": day, "docstatus": ["<", 2]}):
             continue
-        info = frappe.db.get_value("Employee", emp, ["company", "status"], as_dict=True)
+        info = frappe.db.get_value("Employee", emp, ["company", "status", "default_shift"], as_dict=True)
         if not info or info.status == "Left":
             continue
         hours = 0
@@ -37,18 +51,23 @@ for back in range(1, 8):
             elif r.log_type == "OUT" and open_in:
                 hours += frappe.utils.time_diff_in_hours(r.time, open_in)
                 open_in = None
-        if hours < ${FULL_DAY_HOURS}:
+${workdayPy({ company: "info.company", employee: "emp", defaultShift: "info.default_shift", day: "day", cache: "hours_by_company", indent: "        " })}
+        if hours < wd["full"]:
             continue
         ins = [r.time for r in rows if r.log_type == "IN"]
         outs = [r.time for r in rows if r.log_type == "OUT"]
-        att = frappe.get_doc({"doctype": "Attendance", "employee": emp, "attendance_date": day, "status": "Present", "company": info.company, "working_hours": round(hours, 2), "in_time": min(ins), "out_time": max(outs)})
+        data = {"doctype": "Attendance", "employee": emp, "attendance_date": day, "status": "Present", "company": info.company, "working_hours": round(hours, 2), "in_time": min(ins), "out_time": max(outs)}
+${lateEarlyPy("data", "min(ins)", "max(outs)", "        ")}
+        att = frappe.get_doc(data)
         att.insert(ignore_permissions=True)
         att.submit()
 `;
 
-// Every hour: anyone working today who hasn't punched in 15 minutes after their shift starts, or out 15 minutes after it
-// ends, gets one notification per day for each. Shifts default to 09:30 - 18:30, as in PunchReminder.jsx.
+// Every hour: anyone working today who hasn't punched in by the start of their day plus the company's late allowance,
+// or out 15 minutes after the day ends, gets one notification per day for each. The day is their shift, else their
+// company's office hours, else 09:30 - 18:30 - the same as PunchReminder.jsx.
 const PUNCH_REMINDERS = `
+hours_by_company = {}
 today = frappe.utils.nowdate()
 weekday = frappe.utils.getdate(today).weekday()
 parts = str(frappe.utils.nowtime()).split(":")
@@ -66,24 +85,12 @@ for e in frappe.get_all("Employee", filters=filters, fields=["name", "user_id", 
             continue
     if frappe.db.count("Leave Application", {"employee": e.name, "status": "Approved", "docstatus": 1, "from_date": ["<=", today], "to_date": [">=", today]}):
         continue
-    shift = e.default_shift
-    for a in frappe.get_all("Shift Assignment", filters={"employee": e.name, "docstatus": 1, "status": "Active", "start_date": ["<=", today]}, fields=["shift_type", "end_date"], order_by="start_date desc"):
-        if not a.end_date or str(a.end_date) >= today:
-            shift = a.shift_type
-            break
-    start = 570
-    end = 1110
-    times = frappe.db.get_value("Shift Type", shift, ["start_time", "end_time"], as_dict=True) if shift else None
-    if times:
-        s = str(times.start_time).split(":")
-        f = str(times.end_time).split(":")
-        start = int(s[0]) * 60 + int(s[1])
-        end = int(f[0]) * 60 + int(f[1])
+${workdayPy({ company: "e.company", employee: "e.name", defaultShift: "e.default_shift", day: "today", cache: "hours_by_company", indent: "    " })}
     logs = frappe.get_all("Employee Checkin", filters={"employee": e.name, "time": [">=", today + " 00:00:00"]}, fields=["log_type"], order_by="time asc")
     subject = None
-    if current >= start + 15 and current < end and not logs:
+    if current >= wd["start"] + wd["grace"] and current < wd["end"] and not logs:
         subject = "Punch In Reminder: you haven't punched in today."
-    elif current >= end + 15 and logs and logs[len(logs) - 1].log_type == "IN":
+    elif current >= wd["end"] + 15 and logs and logs[len(logs) - 1].log_type == "IN":
         subject = "Punch Out Reminder: you haven't punched out today."
     if subject and not frappe.db.exists("Notification Log", {"for_user": e.user_id, "subject": subject, "creation": [">=", today + " 00:00:00"]}):
         frappe.get_doc({"doctype": "Notification Log", "for_user": e.user_id, "type": "Alert", "subject": subject, "document_type": "Employee", "document_name": e.name}).insert(ignore_permissions=True)
@@ -193,19 +200,23 @@ if user != "Administrator" and not doc.get("leave_application") and not doc.get(
 `;
 
 // My Team › Attendance to Decide: a manager's people (those who report to them, or whose leave approver they are) - past days in the last month that have punches but no
-// attendance and were too short to be marked automatically (under FULL_DAY_HOURS, or never punched out).
+// attendance and were too short to be marked automatically (under their company's full-day hours, or never punched out).
 const TEAM_ATTENDANCE_API = `
 user = frappe.session.user
 me = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name")
 out = []
 names = {}
+companies = {}
+hours_by_company = {}
 if me:
-    for t in frappe.get_all("Employee", filters={"reports_to": me, "status": "Active"}, fields=["name", "employee_name", "user_id"]):
+    for t in frappe.get_all("Employee", filters={"reports_to": me, "status": "Active"}, fields=["name", "employee_name", "user_id", "company"]):
         if t.user_id != user:
             names[t.name] = t.employee_name
-for t in frappe.get_all("Employee", filters={"leave_approver": user, "status": "Active"}, fields=["name", "employee_name", "user_id"]):
+            companies[t.name] = t.company
+for t in frappe.get_all("Employee", filters={"leave_approver": user, "status": "Active"}, fields=["name", "employee_name", "user_id", "company"]):
     if t.user_id != user:
         names[t.name] = t.employee_name
+        companies[t.name] = t.company
 if names:
     today = frappe.utils.nowdate()
     since = str(frappe.utils.add_days(today, -31))
@@ -232,7 +243,9 @@ if names:
             elif r.log_type == "OUT" and open_in:
                 hours += frappe.utils.time_diff_in_hours(r.time, open_in)
                 open_in = None
-        if hours >= ${FULL_DAY_HOURS}:
+        co = companies.get(emp)
+${companyHoursPy({ company: "co", cache: "hours_by_company", indent: "        " })}
+        if hours >= wd_co["full"]:
             continue
         ins = [r.time for r in rows if r.log_type == "IN"]
         outs = [r.time for r in rows if r.log_type == "OUT"]
@@ -251,7 +264,7 @@ status = frappe.form_dict.get("status")
 if status not in ("Present", "Absent"):
     frappe.throw("Choose Present or Absent.")
 me = frappe.db.get_value("Employee", {"user_id": user, "status": "Active"}, "name")
-emp = frappe.db.get_value("Employee", emp_id, ["reports_to", "leave_approver", "user_id", "company", "employee_name"], as_dict=True)
+emp = frappe.db.get_value("Employee", emp_id, ["reports_to", "leave_approver", "user_id", "company", "employee_name", "default_shift"], as_dict=True)
 if not emp or not ((me and emp.reports_to == me) or emp.leave_approver == user):
     frappe.throw("Only this person's manager can decide their attendance here.")
 if emp.user_id == user:
@@ -279,6 +292,8 @@ if status == "Present":
         data["in_time"] = min(ins)
     if outs:
         data["out_time"] = max(outs)
+${workdayPy({ company: "emp.company", employee: "emp_id", defaultShift: "emp.default_shift", day: "day", indent: "    " })}
+${lateEarlyPy("data", "(min(ins) if ins else None)", "(max(outs) if outs else None)", "    ")}
 att = frappe.get_doc(data)
 att.insert(ignore_permissions=True)
 att.flags.ignore_permissions = True
@@ -307,10 +322,10 @@ export const ATTENDANCE_SCRIPTS = [
   { name: "ETHX - Attendance request approver", script_type: "DocType Event", reference_doctype: "Attendance Request", doctype_event: "Before Insert", script: ATTENDANCE_REQUEST_ASSIGN, what: "Attendance requests go to the employee's leave approver (else their manager)" },
   { name: "ETHX - Attendance requests for me", script_type: "API", api_method: "ethx_attendance_requests", script: ATTENDANCE_REQUESTS_API, what: "Approvers see the attendance requests waiting for them" },
   { name: "ETHX - Attendance request decision", script_type: "API", api_method: "ethx_attendance_decision", script: ATTENDANCE_DECISION_API, what: "Only the assigned approver or HR approves or rejects an attendance request" },
-  { name: "ETHX - Punch reminders", script_type: "Scheduler Event", event_frequency: "Hourly", script: PUNCH_REMINDERS, what: "Employees are notified when they haven't punched in or out on time" },
+  { name: "ETHX - Punch reminders", script_type: "Scheduler Event", event_frequency: "Hourly", script: PUNCH_REMINDERS, what: "Employees are notified when they haven't punched in or out on time (their shift, else their company's office hours)" },
   { name: "ETHX - Attendance by manager", script_type: "DocType Event", reference_doctype: "Attendance", doctype_event: "Before Validate", script: ATTENDANCE_GUARD, what: "Nobody marks their own attendance; HR staff's attendance is decided by their manager" },
   { name: "ETHX - Attendance by manager (cancel)", script_type: "DocType Event", reference_doctype: "Attendance", doctype_event: "Before Cancel", script: ATTENDANCE_GUARD, what: "Nobody cancels their own attendance; HR staff's is cancelled by their manager" },
-  { name: "ETHX - Team attendance to decide", script_type: "API", api_method: "ethx_team_attendance", script: TEAM_ATTENDANCE_API, what: `Managers see their team's days under ${FULL_DAY_HOURS} hours or without a punch out` },
+  { name: "ETHX - Team attendance to decide", script_type: "API", api_method: "ethx_team_attendance", script: TEAM_ATTENDANCE_API, what: "Managers see their team's days under the company's full-day hours or without a punch out" },
   { name: "ETHX - Team attendance decision", script_type: "API", api_method: "ethx_team_attendance_decide", script: TEAM_ATTENDANCE_DECIDE_API, what: "Only a person's manager marks those days Present or Absent, never their own" },
-  { name: "ETHX - Attendance from punches", script_type: "Scheduler Event", event_frequency: "Daily", script: MARK_FROM_PUNCHES, what: `Every night, days with ${FULL_DAY_HOURS} or more hours punched are marked Present; shorter days are left for a correction` },
+  { name: "ETHX - Attendance from punches", script_type: "Scheduler Event", event_frequency: "Daily", script: MARK_FROM_PUNCHES, what: "Every night, days with the company's full-day hours punched are marked Present (and Late / Early Exit against its office hours); shorter days are left for a correction" },
 ];

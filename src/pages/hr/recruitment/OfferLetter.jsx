@@ -9,7 +9,7 @@ import { addDays, errMsg, isoDate, useAsync } from "../../../lib/employeePortal"
 import { confirmDialog, notify } from "../../../components/ui/dialogs";
 import {
   cleanHtml, computedValues, DEFAULT_TEMPLATES, fill, LETTER_TEMPLATE, letterDocument, letterEmail, letterValues, listLetterTemplates, loadLetterContext, MAX_LOGO_KB, missingIn,
-  openPreviewTab, parseOverrides, PLACEHOLDERS, placeholderLabel, placeholdersIn, previewDocument, readLogo, saveLetterTemplate, saveOfferLetter, templatesReady,
+  openPreviewTab, parseOverrides, PLACEHOLDERS, placeholderLabel, placeholdersIn, previewDocument, readLogo, saveLetterTemplate, saveOfferLetter, templateCompany, templatesReady,
 } from "../../../lib/offerLetter";
 
 /* --------------------------------- editor --------------------------------- */
@@ -237,10 +237,18 @@ const SAMPLE = (company) => ({
 });
 const BLANK = { template_name: "", company: "", is_default: 0, logo: "", header_text: "STRICTLY PRIVATE & CONFIDENTIAL", footer_text: "", probation_period: "6 months", notice_period: "60 days", signatory_name: "", signatory_designation: "HR Manager", body: DEFAULT_TEMPLATES[0].body, email_subject: DEFAULT_TEMPLATES[0].email_subject, email_body: DEFAULT_TEMPLATES[0].email_body };
 
-/** Company offer letter templates; `uploaded` is the older uploaded Word / PDF formats, shown on a second tab. */
-export function LetterTemplatesModal({ onClose, uploaded }) {
+/**
+ * Offer letter templates for one company (its own and the all-company ones): the company given (super admin, Admin ›
+ * Companies), else the client chosen in the sidebar, else the company an HR or admin account belongs to.
+ * `uploaded` is the older uploaded Word / PDF formats, shown on a second tab.
+ */
+export function LetterTemplatesModal({ onClose, uploaded, company }) {
   const ready = useAsync(templatesReady, []);
-  const list = useAsync(() => listLetterTemplates(), []);
+  const list = useAsync(async () => {
+    const co = await templateCompany(company);
+    return { co, rows: await listLetterTemplates(co || undefined) };
+  }, [company]);
+  const co = list.data?.co || "";
   const [tab, setTab] = useState("templates");
   const [editing, setEditing] = useState(null); // { template } or { copy } or { new: true }
 
@@ -256,22 +264,22 @@ export function LetterTemplatesModal({ onClose, uploaded }) {
   }
 
   if (editing) {
-    return <TemplateEditor existing={editing.template} start={editing.template || (editing.copy ? { ...editing.copy, template_name: `${editing.copy.template_name} (Copy)`, is_default: 0 } : BLANK)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />;
+    return <TemplateEditor existing={editing.template} start={editing.template || (editing.copy ? { ...editing.copy, template_name: `${editing.copy.template_name} (Copy)`, company: co || editing.copy.company, is_default: 0 } : { ...BLANK, company: co })} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />;
   }
   return (
-    <Modal title="Offer Letter Templates" onClose={onClose} wide="xl">
+    <Modal title={co ? `Offer Letter Templates · ${co}` : "Offer Letter Templates"} onClose={onClose} wide="xl">
       <div className="space-y-4">
-        <Tabs tabs={[{ id: "templates", label: "Letter Templates", count: list.data?.length }, ...(uploaded ? [{ id: "uploaded", label: "Uploaded Formats" }] : [])]} value={tab} onChange={setTab} />
+        <Tabs tabs={[{ id: "templates", label: "Letter Templates", count: list.data?.rows.length }, ...(uploaded ? [{ id: "uploaded", label: "Uploaded Formats" }] : [])]} value={tab} onChange={setTab} />
         {tab === "uploaded" ? uploaded : ready.data === false ? (
           <Notice tone="info">Offer letter templates are added to the site the next time the Administrator signs in to HRMS 360.</Notice>
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-2xl text-[12.5px] text-[var(--color-text-muted)]">Each template holds the letterhead, the letter wording with fields such as {"{{Candidate_Name}}"} and {"{{CTC}}"}, and the email that carries the letter. A template can be for one company or for all companies; the default is picked first.</p>
+              <p className="max-w-2xl text-[12.5px] text-[var(--color-text-muted)]">Each template holds the letterhead, the letter wording with fields such as {"{{Candidate_Name}}"} and {"{{CTC}}"}, and the email that carries the letter. {co ? `Showing the templates for ${co} and those for all companies; ${co}'s default is picked first.` : "A template can be for one company or for all companies; the default is picked first."}</p>
               <Button onClick={() => setEditing({ new: true })}><Plus size={14} /> New Template</Button>
             </div>
             <Async state={list}>
-              {(rows) => (rows.length === 0 ? <Notice tone="info">No templates yet. Use New Template to add your company's offer letter.</Notice> : (
+              {({ rows }) => (rows.length === 0 ? <Notice tone="info">No templates yet. Use New Template to add {co || "your company"}'s offer letter.</Notice> : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {rows.map((t) => (
                     <div key={t.name} className="flex flex-col gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">

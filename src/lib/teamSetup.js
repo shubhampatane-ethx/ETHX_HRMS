@@ -2,6 +2,7 @@
 // their team directly. These server methods return only the manager's own team (employees whose Reports To is the
 // manager, or whose Leave Approver is the manager). Only a leave application's assigned approver can decide it.
 import { DEFAULT_BIRTHDAY_SUBJECT, DEFAULT_BIRTHDAY_TEMPLATE, SETTINGS } from "./comms";
+import { workdayPy } from "./officeHours";
 
 const TEAM_API = `
 user = frappe.session.user
@@ -275,18 +276,14 @@ else:
     frappe.throw("Unknown action.")
 `;
 
-// Today's shift times for the punch reminder: an active shift assignment, then the employee's default shift.
+// Today's working hours for the punch screen and reminder: an active shift assignment, then the employee's default
+// shift, then their company's office hours (officeHours.js), then 09:30 - 18:30; with the company's late allowance
+// and full-day hours.
 const MY_SHIFT_API = `
 today = frappe.utils.nowdate()
-emp = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, ["name", "default_shift"], as_dict=True)
-shift = emp.default_shift if emp else None
-if emp:
-    for a in frappe.get_all("Shift Assignment", filters={"employee": emp.name, "docstatus": 1, "status": "Active", "start_date": ["<=", today]}, fields=["shift_type", "end_date"], order_by="start_date desc"):
-        if not a.end_date or str(a.end_date) >= today:
-            shift = a.shift_type
-            break
-times = frappe.db.get_value("Shift Type", shift, ["start_time", "end_time"], as_dict=True) if shift else None
-frappe.response["message"] = {"shift": shift, "start": str(times.start_time), "end": str(times.end_time)} if times else None
+emp = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, ["name", "default_shift", "company"], as_dict=True)
+${workdayPy({ company: "(emp.company if emp else None)", employee: "(emp.name if emp else None)", defaultShift: "(emp.default_shift if emp else None)", day: "today" })}
+frappe.response["message"] = {"shift": wd.get("shift"), "start": "%02d:%02d:00" % (int(wd["start"] / 60), wd["start"] % 60), "end": "%02d:%02d:00" % (int(wd["end"] / 60), wd["end"] % 60), "full_day_hours": wd["full"], "grace": wd["grace"], "source": wd["source"]}
 `;
 
 // HR's Employee Requests page moves requests to In Progress, which stock ERPNext Issues don't have.

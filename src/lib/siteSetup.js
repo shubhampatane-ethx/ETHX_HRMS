@@ -10,6 +10,7 @@ import { APPROVAL_FIELDS, APPROVAL_SCRIPTS, APPROVAL_TRACK } from "./approvalSet
 import { ASSET_FIELDS, ASSET_SCRIPTS, ASSET_TRACK } from "./assetSetup";
 import { OFFICE_FIELDS, OFFICE_SCRIPTS, OFFICE_TRACK } from "./officeSetup";
 import { ATTENDANCE_FIELDS, ATTENDANCE_SCRIPTS } from "./attendanceSetup";
+import { OFFICE_FIELDS as HOURS_FIELDS, OFFICE_SCRIPTS as HOURS_SCRIPTS } from "./officeHours";
 import { ADVANCE_TRAVEL_FIELDS, ADVANCE_TRAVEL_SCRIPTS } from "./advanceTravelSetup";
 import { COMMS_DOCTYPES, COMMS_FIELDS, COMMS_SCRIPTS } from "./comms";
 import { MODULE_DOCTYPES, MODULE_SCRIPTS } from "./modules";
@@ -46,6 +47,7 @@ export const MODULES = [
   { id: "assets", label: "Asset Register", fields: ASSET_FIELDS, scripts: ASSET_SCRIPTS, track: ASSET_TRACK },
   { id: "offices", label: "Office Locations & Holidays", fields: OFFICE_FIELDS, scripts: OFFICE_SCRIPTS, track: OFFICE_TRACK },
   { id: "attendance", label: "Attendance", fields: ATTENDANCE_FIELDS, scripts: ATTENDANCE_SCRIPTS, track: [] },
+  { id: "officeHours", label: "Office Hours per Company", fields: HOURS_FIELDS, scripts: HOURS_SCRIPTS, track: [] },
   { id: "advanceTravel", label: "Advances & Travel", fields: ADVANCE_TRAVEL_FIELDS, scripts: ADVANCE_TRAVEL_SCRIPTS, track: [] },
   { id: "modules", label: "Product Modules", doctypes: MODULE_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: MODULE_SCRIPTS, track: [] },
   { id: "analytics", label: "Analytics", doctypes: ANALYTICS_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: [], track: [] },

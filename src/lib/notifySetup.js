@@ -2,8 +2,8 @@
 // is waiting and tells the person when it's decided; whoever sends a request or makes a decision gets a "sent"
 // confirmation of it too (from_user = for_user, shown under Sent in the bell); daily reminders nudge approvers about anything still waiting,
 // remind people to fill in their timesheet on the Admin's reminder day, and announce today's and tomorrow's events.
-// They appear in the app's notification bell (Notification Log) - and by email where the person's notification
-// settings send alerts by email.
+// They appear in the app's notification bell (Notification Log). Offer approvals and leave decisions are also emailed
+// (mail(), through the internal mail account set in Admin › Communication).
 import { TASK_ASSIGNMENT } from "./projectWorkSetup";
 import { CAP_REQUEST, TIME_ADJUSTMENT } from "./projectTimeSetup";
 
@@ -15,6 +15,17 @@ def tell(user, subject, dt, dn):
     if not user or user == "Guest" or user == frappe.session.user or ("@" not in user and user != "Administrator"):
         return
     frappe.get_doc({"doctype": "Notification Log", "for_user": user, "from_user": frappe.session.user, "type": "Alert", "subject": subject, "document_type": dt, "document_name": dn}).insert(ignore_permissions=True)
+
+def mail(to, subject, html, dt, dn):
+    # Email one person (skips the person who did it), through the internal mail account when one is set.
+    if not to or "@" not in to or to == frappe.session.user:
+        return
+    sender = frappe.db.get_single_value("ETHX Communication Settings", "internal_sender") if frappe.db.exists("DocType", "ETHX Communication Settings") else None
+    body = "<div style='font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111'>" + html + "<p style='color:#777;font-size:12px;margin-top:18px'>Sent by HRMS 360.</p></div>"
+    if sender:
+        frappe.sendmail(recipients=[to], sender=sender, subject=subject, message=body, reference_doctype=dt, reference_name=dn)
+    else:
+        frappe.sendmail(recipients=[to], subject=subject, message=body, reference_doctype=dt, reference_name=dn)
 
 def user_of(employee):
     return frappe.db.get_value("Employee", employee, "user_id") if employee else None
@@ -65,6 +76,11 @@ def when(a, b):
 const LEAVE_DECIDED = `${TELL}
 if doc.status in ("Approved", "Rejected"):
     tell(user_of(doc.employee), "Your " + (doc.leave_type or "leave") + " (" + when(doc.from_date, doc.to_date) + ") was " + doc.status.lower() + ".", "Leave Application", doc.name)
+    span = frappe.utils.formatdate(doc.from_date, "dd MMM yyyy") + ("" if str(doc.to_date) == str(doc.from_date) else " to " + frappe.utils.formatdate(doc.to_date, "dd MMM yyyy"))
+    by = name_of(frappe.session.user)
+    html = "<p>Dear " + (doc.employee_name or "colleague") + ",</p><p>Your <b>" + (doc.leave_type or "leave") + "</b> request for <b>" + span + "</b>" + ((" (" + str(doc.total_leave_days) + " day(s))") if doc.get("total_leave_days") else "") + " has been <b>" + doc.status.lower() + "</b> by " + by + ".</p>"
+    html = html + "<p>You can see it under <b>My Leave</b> in the HRMS portal.</p>"
+    mail(user_of(doc.employee), "Leave " + doc.status.lower() + ": " + (doc.leave_type or "Leave") + ", " + span, html, "Leave Application", doc.name)
     if user_of(doc.employee) != frappe.session.user:
         sent("You " + doc.status.lower() + " " + (doc.employee_name or doc.employee) + "'s " + (doc.leave_type or "leave") + " (" + when(doc.from_date, doc.to_date) + ").", "Leave Application", doc.name)
 `;
@@ -188,12 +204,23 @@ prev = (old.get("custom_approval_status") or "") if old else ""
 new = doc.get("custom_approval_status") or ""
 if new != prev:
     who = doc.applicant_name or doc.job_applicant
+    role = doc.designation or ""
+    ctc = frappe.utils.fmt_money(doc.get("custom_ctc"), currency="INR") if doc.get("custom_ctc") else "-"
+    row_of = lambda label, value: "<tr><td style='padding:4px 14px 4px 0;color:#666'>" + label + "</td><td style='padding:4px 0'><b>" + str(value or "-").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</b></td></tr>"
+    details = "<table style='border-collapse:collapse;margin:8px 0 12px'>" + row_of("Candidate", who) + row_of("Role", role) + row_of("Company", doc.company) + row_of("CTC (per year)", ctc) + row_of("Joining date", frappe.utils.formatdate(doc.custom_joining_date, "dd MMM yyyy") if doc.get("custom_joining_date") else "") + row_of("Offer valid till", frappe.utils.formatdate(doc.custom_valid_till, "dd MMM yyyy") if doc.get("custom_valid_till") else "") + row_of("Prepared by", name_of(doc.owner)) + "</table>"
     if new == "Pending Approval":
         for u in holders("HR Manager"):
-            tell(u, "Offer waiting for approval: " + who + (" - " + doc.designation if doc.designation else ""), "Job Offer", doc.name)
+            allowed = frappe.get_all("User Permission", filters={"user": u, "allow": "Company"}, pluck="for_value")
+            if doc.company and allowed and doc.company not in allowed:
+                continue
+            tell(u, "Offer waiting for approval: " + who + (" - " + role if role else ""), "Job Offer", doc.name)
+            mail(u, "Offer letter waiting for your approval: " + who + (" - " + role if role else ""), "<p>Dear " + name_of(u) + ",</p><p>An offer letter is waiting for your approval.</p>" + details + "<p>Open <b>Recruitment › Offers › Needs Approval</b> in HRMS 360 to read the letter and approve or reject it.</p>", "Job Offer", doc.name)
         sent("Offer for " + who + " sent for approval.", "Job Offer", doc.name)
     elif new in ("Approved", "Rejected"):
         tell(doc.owner, "The offer for " + who + " was " + new.lower() + ".", "Job Offer", doc.name)
+        note = doc.get("custom_approval_note") or ""
+        nxt = "<p>You can now preview the letter and send it to the candidate from <b>Recruitment › Offers</b>.</p>" if new == "Approved" else "<p>Make the changes and send it for approval again from <b>Recruitment › Offers</b>.</p>"
+        mail(doc.owner, "Offer letter " + new.lower() + ": " + who + (" - " + role if role else ""), "<p>Dear " + name_of(doc.owner) + ",</p><p>The offer letter for <b>" + who + "</b> was <b>" + new.lower() + "</b> by " + name_of(frappe.session.user) + ".</p>" + details + (("<p>Note: " + str(note or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</p>") if note else "") + nxt, "Job Offer", doc.name)
         sent("You " + new.lower() + " the offer for " + who + ".", "Job Offer", doc.name)
 `;
 
@@ -313,7 +340,7 @@ if events:
 
 const ev = (name, doctype, event, script, what) => ({ name, script_type: "DocType Event", reference_doctype: doctype, doctype_event: event, script, what });
 export const NOTIFY_SCRIPTS = [
-  ev("ETHX - Notify leave decision", "Leave Application", "Before Submit", LEAVE_DECIDED, "The employee is told when their leave is approved or rejected"),
+  ev("ETHX - Notify leave decision", "Leave Application", "Before Submit", LEAVE_DECIDED, "The employee is notified and emailed when their leave is approved or rejected"),
   ev("ETHX - Notify leave request (HR)", "Leave Application", "After Insert", LEAVE_NEW, "HR and the Administrator hear about every new leave request"),
   ev("ETHX - Notify expense claim", "Expense Claim", "After Insert", EXPENSE_NEW, "The approver, HR and the Administrator are told about a new expense claim"),
   ev("ETHX - Notify advance request", "Employee Advance", "After Insert", ADVANCE_NEW, "HR and the Administrator hear about every new advance request"),
@@ -330,7 +357,7 @@ export const NOTIFY_SCRIPTS = [
   ev("ETHX - Notify cap decision", CAP_REQUEST, "Before Save", CAP_DECIDED, "The employee is told the decision on their cap extension request"),
   ev("ETHX - Notify adjustment request", TIME_ADJUSTMENT, "After Insert", ADJ_NEW, "The project manager is told about an adjustment request"),
   ev("ETHX - Notify adjustment decision", TIME_ADJUSTMENT, "Before Save", ADJ_DECIDED, "The employee is told the decision on their adjustment request"),
-  ev("ETHX - Notify offer approval", "Job Offer", "Before Save", OFFER_APPROVAL, "HR Managers hear about offers waiting for approval; whoever drafted it hears the decision"),
+  ev("ETHX - Notify offer approval", "Job Offer", "Before Save", OFFER_APPROVAL, "HR Managers of the offer's company are notified and emailed about offers waiting for approval; whoever drafted it is notified and emailed the decision"),
   ev("ETHX - Notify employee request", "Issue", "After Insert", ISSUE_NEW, "HR and the Administrator are told about a new employee request"),
   ev("ETHX - Notify request resolved", "Issue", "Before Save", ISSUE_DONE, "Whoever raised a request is told when it's resolved or closed"),
   ev("ETHX - Notify promotion", "Employee Promotion", "After Submit", PROMOTION_DONE, "The employee is told when their promotion is recorded"),

@@ -6,7 +6,7 @@ import { PageHeader, Panel, Stat, StatusPill } from "../../components/employee/E
 import { BarList, ColumnChart } from "../../components/charts/Charts";
 import { MonthCalendar, StatusCards, TeamToday } from "../../components/hr/AttendanceCharts";
 import { attendanceRate, hoursOf, statusMeta } from "../../lib/attendanceStatus";
-import { FULL_DAY_HOURS } from "../../lib/attendanceSetup";
+import { companyHours, fullDayOf } from "../../lib/officeHours";
 import { attendanceDecider } from "../../lib/attendanceDeciders";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
@@ -73,9 +73,10 @@ export default function Attendance() {
       let punches = [];
       try {
         const since = new Date(Date.now() - 400 * 86400000);
-        const [logs, visible] = await Promise.all([
+        const [logs, visible, hoursMap] = await Promise.all([
           getCheckinsBetween(null, `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, "0")}-${String(since.getDate()).padStart(2, "0")}`, "9999-12-31"),
           frappe.getList("Employee", { fields: ["name", "employee_name", "company", "user_id", "reports_to", "leave_approver", "status"], limit: 0 }), // only employees this HR user may see
+          companyHours(), // each company's full-day hours (Admin › Modules & People › Office Hours)
         ]);
         const decider = await attendanceDecider(visible, { admin: hasPermission(user, "dashboard.admin") });
         setDecide(() => decider);
@@ -85,7 +86,7 @@ export default function Attendance() {
         punches = summariseCheckins(logs);
         derived = summariseCheckins(logs.filter((l) => known.has(l.employee)))
           .filter((d) => !have.has(`${d.employee}|${d.attendance_date}`))
-          .map((d) => ({ ...d, name: `punch-${d.employee}-${d.attendance_date}`, employee_name: known.get(d.employee).employee_name, company: known.get(d.employee).company, status: punchDayStatus(d), derived: true, in_time: d.in_time, out_time: d.stillIn ? null : d.out_time, working_hours: d.working_hours, stillIn: d.stillIn }));
+          .map((d) => ({ ...d, name: `punch-${d.employee}-${d.attendance_date}`, employee_name: known.get(d.employee).employee_name, company: known.get(d.employee).company, status: punchDayStatus(d, fullDayOf(hoursMap, known.get(d.employee).company)), derived: true, in_time: d.in_time, out_time: d.stillIn ? null : d.out_time, working_hours: d.working_hours, stillIn: d.stillIn }));
       } catch { /* checkins not readable - show saved attendance only */ }
       setRows([...withPunchTimes(att, punches), ...derived].sort((a, b) => b.attendance_date.localeCompare(a.attendance_date)));
       setState("ready");
@@ -149,7 +150,7 @@ export default function Attendance() {
   async function confirmRows(list, status = "Present") {
     if (!list.length) return;
     const who = list.length === 1 ? `${list[0].employee_name || list[0].employee} on ${list[0].label || list[0].attendance_date}` : `${list.length} days`;
-    const why = status === "Present" && list.some((r) => r.status !== "Present") ? ` ${list.length === 1 ? "This day has" : "These days have"} under ${FULL_DAY_HOURS} hours or no punch out.` : "";
+    const why = status === "Present" && list.some((r) => r.status !== "Present") ? ` ${list.length === 1 ? "This day has" : "These days have"} under a full day's hours or no punch out.` : "";
     if (!(await confirmDialog({ title: `Mark ${status}`, message: `Mark ${who} as ${status}?${why}`, confirmLabel: `Mark ${status}` }))) return;
     setConfirming(true);
     let failed = 0;
@@ -228,7 +229,7 @@ export default function Attendance() {
       )}
       {toDecide.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--color-amber)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-amber)_8%,transparent)] px-3.5 py-2.5">
-          <p className="text-[12px] text-[var(--color-text)]"><b>{toDecide.length}</b> {toDecide.length === 1 ? "day is" : "days are"} under {FULL_DAY_HOURS} hours or missing a punch out. They aren't marked automatically - decide each one, or all of them here.</p>
+          <p className="text-[12px] text-[var(--color-text)]"><b>{toDecide.length}</b> {toDecide.length === 1 ? "day is" : "days are"} under a full day's hours (set per company) or missing a punch out. They aren't marked automatically - decide each one, or all of them here.</p>
           <div className="flex gap-2">
             <Button variant="secondary" disabled={confirming} onClick={() => confirmRows(toDecide, "Present")}><Check size={14} /> Mark All Present</Button>
             <Button variant="secondary" disabled={confirming} onClick={() => confirmRows(toDecide, "Absent")}><X size={14} /> Mark All Absent</Button>

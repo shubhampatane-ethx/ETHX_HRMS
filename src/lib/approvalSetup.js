@@ -237,6 +237,23 @@ ${indent(CANDIDATES, 8)}
         except Exception:
             pass
         frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": kind, "reference_name": rec.name, "content": "Approver changed from " + (cur or "none") + " to " + pick["email"] + " (previous approver on leave or no longer here)"}).insert(ignore_permissions=True)
+        kind_is_leave = kind == "Leave Application"
+        rec_name = rec.name
+        if kind_is_leave:
+            lv = frappe.db.get_value("Leave Application", rec_name, ["employee_name", "leave_type", "from_date", "to_date"], as_dict=True)
+            span = frappe.utils.formatdate(lv.from_date, "dd MMM yyyy") + ("" if str(lv.to_date) == str(lv.from_date) else " to " + frappe.utils.formatdate(lv.to_date, "dd MMM yyyy"))
+            to = pick["email"]
+            subject = "Leave request: " + (lv.employee_name or "") + ", " + (lv.leave_type or "Leave") + ", " + span
+            html = "<p>" + (lv.employee_name or "A colleague") + "'s <b>" + (lv.leave_type or "leave") + "</b> request for <b>" + span + "</b> now waits for your approval (the previous approver is away or has handed over).</p><p>Please approve or reject it from <b>My Approvals</b> in the HRMS portal.</p>"
+            dt = "Leave Application"
+            dn = rec_name
+            if to and "@" in to:
+                sender = frappe.db.get_single_value("ETHX Communication Settings", "internal_sender") if frappe.db.exists("DocType", "ETHX Communication Settings") else None
+                body = "<div style='font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111'>" + html + "<p style='color:#777;font-size:12px;margin-top:18px'>Sent by HRMS 360.</p></div>"
+                if sender:
+                    frappe.sendmail(recipients=[to], sender=sender, subject=subject, message=body, reference_doctype=dt, reference_name=dn)
+                else:
+                    frappe.sendmail(recipients=[to], subject=subject, message=body, reference_doctype=dt, reference_name=dn)
         moved.append(rec.name)
 `;
 
@@ -309,6 +326,25 @@ if not preview:
             except Exception:
                 pass
             frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": job[0], "reference_name": rec.name, "content": "Approver changed from " + old + " to " + to + " (handover)"}).insert(ignore_permissions=True)
+            kind_is_leave = job[0] == "Leave Application"
+            rec_name = rec.name
+            new_approver = to
+            if kind_is_leave:
+                lv = frappe.db.get_value("Leave Application", rec_name, ["employee_name", "leave_type", "from_date", "to_date"], as_dict=True)
+                span = frappe.utils.formatdate(lv.from_date, "dd MMM yyyy") + ("" if str(lv.to_date) == str(lv.from_date) else " to " + frappe.utils.formatdate(lv.to_date, "dd MMM yyyy"))
+                to = new_approver
+                subject = "Leave request: " + (lv.employee_name or "") + ", " + (lv.leave_type or "Leave") + ", " + span
+                html = "<p>" + (lv.employee_name or "A colleague") + "'s <b>" + (lv.leave_type or "leave") + "</b> request for <b>" + span + "</b> now waits for your approval (the previous approver is away or has handed over).</p><p>Please approve or reject it from <b>My Approvals</b> in the HRMS portal.</p>"
+                dt = "Leave Application"
+                dn = rec_name
+                if to and "@" in to:
+                    sender = frappe.db.get_single_value("ETHX Communication Settings", "internal_sender") if frappe.db.exists("DocType", "ETHX Communication Settings") else None
+                    body = "<div style='font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111'>" + html + "<p style='color:#777;font-size:12px;margin-top:18px'>Sent by HRMS 360.</p></div>"
+                    if sender:
+                        frappe.sendmail(recipients=[to], sender=sender, subject=subject, message=body, reference_doctype=dt, reference_name=dn)
+                    else:
+                        frappe.sendmail(recipients=[to], subject=subject, message=body, reference_doctype=dt, reference_name=dn)
+            to = new_approver
     frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": "Employee", "reference_name": src_emp.name, "content": "Work handed over from " + (src_emp.employee_name or old or src_emp.name) + " to " + to + " by " + by}).insert(ignore_permissions=True)
 frappe.response["message"] = summary
 `;

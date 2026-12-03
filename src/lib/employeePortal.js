@@ -643,12 +643,13 @@ export function getCheckinsBetween(emp, from, to) {
 
 /**
  * What a punched day with no attendance record shows as - the same rule as the nightly job (attendanceSetup.js):
- * Present at FULL_DAY_HOURS or more; otherwise Short Hours, Missed Punch Out (a past day never punched out) or
- * Working (still punched in today). Only Present days are marked automatically.
+ * Present at the company's full-day hours or more (fullDay; FULL_DAY_HOURS unless the super admin set others);
+ * otherwise Short Hours, Missed Punch Out (a past day never punched out) or Working (still punched in today).
+ * Only Present days are marked automatically.
  */
-export function punchDayStatus(d) {
+export function punchDayStatus(d, fullDay = FULL_DAY_HOURS) {
   if (d.stillIn) return d.attendance_date === isoDate() ? "Working" : "Missed Punch Out";
-  return Number(d.working_hours) >= FULL_DAY_HOURS ? "Present" : "Short Hours";
+  return Number(d.working_hours) >= fullDay ? "Present" : "Short Hours";
 }
 
 /** Group raw logs into one row per employee per day: first in, last out and hours worked. */

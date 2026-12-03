@@ -20,6 +20,7 @@ import { frappe } from "../../lib/api/frappeClient";
 import { addBills, billCounts, createExpenseClaim, getApprovers, getRejectionReasons, pickApprover } from "../../lib/approvals";
 import { ApprovalQueue, useApprovalQueue } from "../../components/approvals/ApprovalQueue";
 import { alertDialog, confirmDialog } from "../../components/ui/dialogs";
+import { loadMyHours, toClock, toMinutes, useMyHours } from "../../lib/officeHours";
 
 /* ===== EmpApprovals.jsx ===== */
 const TYPES = ["All", "Leave", "Attendance", "Timesheet", "Expense"];
@@ -127,15 +128,16 @@ export function EmpAttendance() {
   }, []);
 
   const todayQ = useAsync(() => getTodayAttendance(emp), [emp]);
+  const hours = useMyHours();
   const from = `${year}-${pad(month + 1)}-01`;
   const to = `${year}-${pad(month + 1)}-${pad(new Date(year, month + 1, 0).getDate())}`;
   const history = useAsync(async () => {
-    const [att, logs] = await Promise.all([getAttendanceHistory(emp, from, to), getCheckinsBetween(emp, from, to).catch(() => [])]);
+    const [att, logs, mine] = await Promise.all([getAttendanceHistory(emp, from, to), getCheckinsBetween(emp, from, to).catch(() => []), loadMyHours()]);
     const have = new Set(att.map((r) => r.attendance_date));
     // Days with punches but no attendance record yet still count - HR confirms them.
     const punches = new Map(summariseCheckins(logs).map((d) => [d.attendance_date, d]));
     const saved = att.map((r) => { const p = !r.in_time && punches.get(r.attendance_date); return p ? { ...r, in_time: p.in_time, out_time: p.stillIn ? null : p.out_time } : r; });
-    const derived = summariseCheckins(logs).filter((d) => !have.has(d.attendance_date)).map((d) => ({ name: `punch-${d.attendance_date}`, attendance_date: d.attendance_date, status: punchDayStatus(d), in_time: d.in_time, out_time: d.stillIn ? null : d.out_time, working_hours: d.working_hours, derived: true }));
+    const derived = summariseCheckins(logs).filter((d) => !have.has(d.attendance_date)).map((d) => ({ name: `punch-${d.attendance_date}`, attendance_date: d.attendance_date, status: punchDayStatus(d, mine.fullDay), in_time: d.in_time, out_time: d.stillIn ? null : d.out_time, working_hours: d.working_hours, derived: true }));
     return [...saved, ...derived].sort((a, b) => b.attendance_date.localeCompare(a.attendance_date));
   }, [emp, from]);
   const requests = useAsync(() => getAttendanceRequests(emp), [emp]);
@@ -174,6 +176,12 @@ export function EmpAttendance() {
           <div className="text-center">
             <p className="text-4xl font-semibold tracking-tight text-[var(--color-text)] tabular-nums">{pad(clock.getHours())}:{pad(clock.getMinutes())}<span className="text-xl text-[var(--color-text-muted)]">:{pad(clock.getSeconds())}</span></p>
             <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{WEEKDAYS[clock.getDay()]}, {dmy(isoDate(clock))}</p>
+            {hours && (
+              <div className="mt-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2 text-[11.5px] text-[var(--color-text-muted)]" title={hours.source === "shift" ? `Your shift: ${hours.shift || ""}` : hours.source === "company" ? "Your company's office hours" : "Standard office hours"}>
+                <span className="font-medium text-[var(--color-text)]">{hours.source === "shift" ? "Your Shift" : "Office Hours"} {hours.start} – {hours.end}</span>
+                <span className="block">Late after {toClock(toMinutes(hours.start) + hours.grace)} · Full day {hours.fullDay} h</span>
+              </div>
+            )}
             <Button className="mt-5 w-full py-3" onClick={punch} disabled={busy || todayQ.loading}>{nextType === "IN" ? <LogIn size={16} /> : <LogOut size={16} />}{busy ? "Recording…" : nextType === "IN" ? "Punch In" : "Punch Out"}</Button>
             {msg && <div className="mt-3 text-left"><Notice>{msg}</Notice></div>}
             {todayQ.data?.logsError && <div className="mt-3 text-left"><Notice tone="info">Punching isn't enabled for your account yet.</Notice></div>}
