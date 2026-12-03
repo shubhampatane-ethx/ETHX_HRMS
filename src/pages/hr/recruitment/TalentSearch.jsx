@@ -16,7 +16,7 @@ import { listApplicants, listOpenings, stageLabel, stageOf } from "../../../lib/
 import { CvError, readDocument } from "../../../lib/cvText";
 import { matchCandidate, parseJd, searchCandidates, splitList, yearsLabel } from "../../../lib/talent";
 import { downloadSheet } from "../../../lib/sheet";
-import { candidateUrl, StageBadge } from "./shared";
+import { AddToOpening, candidateUrl, StageBadge } from "./shared";
 import { generateJdWithAi, templateJd } from "../../../lib/comms";
 
 const EMPTY = { title: "", keywords: "", mode: "all", totalMin: "", totalMax: "", relMin: "", relMax: "", includeUnknown: false, cities: [], cityScope: "either", allowRemote: false, workMode: "", noticeMax: "", source: "", stage: "all", updatedSince: "" };
@@ -28,7 +28,7 @@ const toForm = (c) => ({ title: c.title || "", mandatory: (c.mandatory || []).jo
 const savedCriteria = (o) => { try { return o?.custom_jd_criteria ? JSON.parse(o.custom_jd_criteria) : null; } catch { return null; } };
 
 /** The JD text of an opening: what HR saved for matching, else its description and details. */
-const jdTextOf = (o) => o.custom_jd_text || [o.job_title, o.designation, (o.description || "").replace(/<[^>]+>/g, "\n"), o.custom_skills && `Key skills: ${o.custom_skills}`, o.custom_experience && `Experience: ${o.custom_experience}`, o.custom_work_mode && `Work mode: ${o.custom_work_mode}`, o.location && `Location: ${o.location}`].filter(Boolean).join("\n");
+const jdTextOf = (o) => o.custom_jd_text || [o.job_title, o.designation, (o.description || "").replace(/<[^>]+>/g, "\n"), o.custom_skills && `Key skills: ${o.custom_skills}`, o.custom_experience && `Experience: ${o.custom_experience}`, o.custom_work_mode && `Work mode: ${o.custom_work_mode}`, (o.custom_client_location || o.location) && `Location: ${o.custom_client_location || o.location}`].filter(Boolean).join("\n");
 
 /** Match criteria for an opening: the criteria HR confirmed on it, else read from its JD with its key skills as mandatory. */
 async function openingJd(name) {
@@ -425,69 +425,6 @@ function JdModal({ openings, candidates = [], preselected = [], current, onClose
           {opening && <Button type="button" variant="secondary" disabled={busy || empty || (scope === "chosen" && !chosen.size)} onClick={saveToOpening}>Save to Opening{saved ? ` (as v${(saved.version || 1) + 1})` : ""} & Score</Button>}
           <Button type="button" disabled={busy || empty || (scope === "chosen" && !chosen.size)} onClick={() => onUse({ criteria, label: form.title || o?.job_title || "Pasted JD", opening, version: opening && saved ? saved.version : null, only: scope === "chosen" ? [...chosen] : null })}>{scope === "chosen" ? `Score ${chosen.size} Candidate(s)` : "Score Candidates"}</Button>
         </div>
-      </div>
-    </Modal>
-  );
-}
-
-/* ----------------------------- add to an opening ----------------------------- */
-
-// One person can be in several openings: each opening gets its own Job Applicant record (the pipeline is per
-// application), so adding someone already in another opening creates a new application with the same details.
-function AddToOpening({ openings, candidates, onClose, onDone }) {
-  const open = openings.filter((o) => o.status === "Open");
-  const [opening, setOpening] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const COPY = ["applicant_name", "email_id", "phone_number", "source", "source_name", "resume_attachment", "resume_link", "custom_current_company", "custom_total_experience", "custom_notice_days", "custom_location", "custom_skills", "custom_current_ctc", "custom_expected_ctc",
-    "custom_current_title", "custom_target_title", "custom_relevant_experience", "custom_preferred_locations", "custom_work_mode", "custom_cv_updated_on", "custom_cv_hash", "custom_cv_text", "custom_consent", "custom_consent_on"];
-
-  async function run() {
-    setErr("");
-    setBusy(true);
-    const o = openings.find((x) => x.name === opening);
-    let added = 0;
-    let moved = 0;
-    let already = 0;
-    const failed = [];
-    for (const a of candidates) {
-      try {
-        if (a.job_title === opening) {
-          if (!["Shortlisted", "Interview", "Selected", "Offer", "Hired"].includes(stageOf(a))) { await frappe.updateDoc("Job Applicant", a.name, { custom_ethx_stage: "Shortlisted", status: "Open", custom_stage_since: nowStamp() }); moved += 1; } else already += 1;
-          continue;
-        }
-        const same = await listApplicants([["email_id", "=", a.email_id], ["job_title", "=", opening]]);
-        if (same.length) { already += 1; continue; } // HIR-02: no duplicate application for the same opening
-        if (!a.job_title) {
-          await frappe.updateDoc("Job Applicant", a.name, { job_title: opening, designation: o?.designation || null, custom_ethx_stage: "Shortlisted", status: "Open", custom_stage_since: nowStamp() });
-          moved += 1;
-          continue;
-        }
-        const doc = Object.fromEntries(COPY.filter((k) => a[k] !== undefined && a[k] !== null && a[k] !== "").map((k) => [k, k === "custom_cv_text" ? a.cv_text || a[k] : a[k]]));
-        await frappe.createDoc("Job Applicant", { ...doc, job_title: opening, designation: o?.designation || null, status: "Open", custom_ethx_stage: "Shortlisted", custom_stage_since: nowStamp() });
-        added += 1;
-      } catch (e) {
-        failed.push(`${a.applicant_name}: ${errMsg(e, "refused")}`);
-      }
-    }
-    setBusy(false);
-    const parts = [moved && `${moved} shortlisted`, added && `${added} added as new applications`, already && `${already} already in this opening`].filter(Boolean).join(", ");
-    if (failed.length) setErr(`${parts ? `${parts}. ` : ""}Couldn't add: ${failed.join("; ")}`);
-    else onDone(`${o?.job_title || opening}: ${parts}.`);
-  }
-
-  return (
-    <Modal title={`Add ${candidates.length} Candidate(s) to an Opening`} onClose={onClose}>
-      <div className="space-y-3 text-[13px]">
-        <Field label="Opening">
-          <select className={inputCls} value={opening} onChange={(e) => setOpening(e.target.value)}>
-            <option value="">Select…</option>
-            {open.map((o) => <option key={o.name} value={o.name}>{o.job_title || o.name}</option>)}
-          </select>
-        </Field>
-        <p className="text-[12px] text-[var(--color-text-muted)]">They're added as Shortlisted. Someone already in another opening gets a separate application for this one, so each pipeline keeps its own history.</p>
-        {err && <Notice>{err}</Notice>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="button" disabled={busy || !opening} onClick={run}>{busy ? "Adding…" : "Add as Shortlisted"}</Button></div>
       </div>
     </Modal>
   );

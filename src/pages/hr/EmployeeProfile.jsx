@@ -354,7 +354,7 @@ function Employment({ data }) {
         <Facts items={[["Shift", val(doc.default_shift)], ["Holiday List", val(doc.holiday_list)], ["Notice Period", has(doc.notice_number_of_days) ? `${doc.notice_number_of_days} days` : "—"], ["Probation / Confirmation", probation], ["Contract End", date(doc.contract_end_date)], ["Retirement Date", date(doc.date_of_retirement)], ["Work Email", val(doc.company_email)], ["Attendance ID", val(doc.attendance_device_id)], ["Employee Code", val(doc.employee_number)]]} />
       </Box>
       <Box title="Approvers and Groups">
-        <Facts items={[["Leave Approver", val(doc.leave_approver)], ["Expense Approver", val(doc.expense_approver)], ["Shift Approver", val(doc.shift_request_approver)], ["Employee Groups", groups.join(", ") || "—"], ["Portal Login", val(doc.user_id)]]} />
+        <Facts items={[["Leave Approver", val(doc.leave_approver)], ["Expense Approver", val(doc.expense_approver)], ["Shift Approver", val(doc.shift_request_approver)], ["Employee Groups", groups.join(", ") || "—"], ["Office Email (Login)", val(doc.user_id)]]} />
       </Box>
     </div>
   );

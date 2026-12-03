@@ -64,6 +64,8 @@ export const RECRUITMENT_FIELDS = [
   { dt: "Job Requisition", fieldname: "custom_client", label: "Client", fieldtype: "Data", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_hiring_type" },
   { dt: "Job Opening", fieldname: "custom_hiring_type", label: "Hiring Type", fieldtype: "Select", options: sel("Internal - ETHX", "External - Client"), default: "Internal - ETHX", in_list_view: 1, in_standard_filter: 1, insert_after: "designation" },
   { dt: "Job Opening", fieldname: "custom_client", label: "Client", fieldtype: "Data", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_hiring_type" },
+  // External openings: where the client's site is (free text - it's not one of ETHX's office branches).
+  { dt: "Job Opening", fieldname: "custom_client_location", label: "Client Location", fieldtype: "Data", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_client" },
   { dt: "Job Opening", fieldname: "custom_recruiter", label: "Recruiter", fieldtype: "Link", options: "User", insert_after: "custom_client" },
   { dt: "Job Opening", fieldname: "custom_work_mode", label: "Work Mode", fieldtype: "Select", options: sel("", ...WORK_MODES), insert_after: "location", in_list_view: 1 },
   { dt: "Job Applicant", fieldname: "custom_follow_up_on", label: "Follow Up On", fieldtype: "Date", in_standard_filter: 1, insert_after: "custom_stage_since", description: "Client feedback pending - when to chase it" },

@@ -1,19 +1,20 @@
 // Candidate pipeline board for one opening: a column per stage, drag a card to move the candidate.
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarClock, FileSearch, KanbanSquare, Pencil, Plus } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, CalendarClock, ExternalLink, FileSearch, KanbanSquare, Lock, Megaphone, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { frappe } from "../../../lib/api/frappeClient";
 import { Button } from "../../../components/ui/primitives";
 import { Async, Notice, PageHeader } from "../../../components/employee/EmployeeShell";
 import { daysUntil, dmy, errMsg, useAsync } from "../../../lib/employeePortal";
 import { EXITS, fmtTime, listApplicants, listInterviews, listOffers, moveStage, offerStage, roundsOf, stageOf, STAGES, vacanciesOf } from "../../../lib/recruitment";
 import { RequirementList } from "./Process";
-import { CandidateModal, candidateUrl, HiringTypeBadge, MoveStageModal, OfferModal, Rating, ScheduleModal, SetupHint, StageBadge } from "./shared";
-import { OpeningModal } from "./Openings";
-import { confirmDialog } from "../../../components/ui/dialogs";
+import { CandidateModal, candidateUrl, PickCandidates, HiringTypeBadge, MoveStageModal, OfferModal, Rating, ScheduleModal, SetupHint, StageBadge } from "./shared";
+import { OpeningModal, PostJobModal } from "./Openings";
+import { alertDialog, confirmDialog, notify } from "../../../components/ui/dialogs";
 
 export default function Board() {
   const { opening: id } = useParams();
+  const navigate = useNavigate();
   const opening = useAsync(() => frappe.getDoc("Job Opening", id), [id]);
   const apps = useAsync(() => listApplicants([["job_title", "=", id]]), [id]);
   const extra = useAsync(async () => {
@@ -37,6 +38,27 @@ export default function Board() {
   const cleared = (a) => (extra.data?.interviews || []).filter((i) => i.job_applicant === a.name && i.docstatus === 1 && i.status === "Cleared").length;
   const offerOf = (a) => (extra.data?.offers || []).find((o) => o.job_applicant === a.name);
   const reload = () => { apps.reload(); opening.reload(); };
+
+  async function setStatus(status) {
+    const o = opening.data;
+    if (!(await confirmDialog(status === "Closed" ? `Close the opening ${o.job_title}? No new candidates can be added.` : `Reopen ${o.job_title}?`))) return;
+    try {
+      await frappe.updateDoc("Job Opening", o.name, { status });
+      opening.reload();
+    } catch (e) {
+      alertDialog({ tone: "error", message: errMsg(e, "Couldn't update the opening.") });
+    }
+  }
+  async function remove() {
+    const o = opening.data;
+    if (!(await confirmDialog(`Delete ${o.job_title}? This only works when no candidates are linked to it.`))) return;
+    try {
+      await frappe.deleteDoc("Job Opening", o.name);
+      navigate("/hr/recruitment/openings");
+    } catch (e) {
+      alertDialog({ tone: "error", message: errMsg(e, "Couldn't delete this opening (it probably has candidates - close it instead).") });
+    }
+  }
 
   async function dropOn(stage) {
     const a = (apps.data || []).find((x) => x.name === drag);
@@ -70,6 +92,10 @@ export default function Board() {
           <PageHeader icon={KanbanSquare} title={o.job_title} subtitle={<span className="flex flex-wrap items-center gap-2"><HiringTypeBadge rec={o} />{[o.designation, o.department, o.company, `${vacanciesOf(o) || "?"} vacancies`, o.status].filter(Boolean).join(" · ")}</span>} actions={<>
             {o.status === "Open" && <Link to={`/hr/recruitment/candidates?view=search&opening=${encodeURIComponent(o.name)}`}><Button variant="secondary"><FileSearch size={14} /> Match CVs</Button></Link>}
             <Button variant="secondary" onClick={() => setModal({ kind: "edit" })}><Pencil size={14} /> Edit Opening</Button>
+            {o.status === "Open" && <Button variant="secondary" onClick={() => setModal({ kind: "post" })}><Megaphone size={14} /> Post Job</Button>}
+            {Number(o.publish) === 1 && o.route && o.status === "Open" && <a href={`/${o.route}`} target="_blank" rel="noreferrer"><Button variant="secondary"><ExternalLink size={14} /> Careers Page</Button></a>}
+            <Button variant="secondary" onClick={() => setStatus(o.status === "Open" ? "Closed" : "Open")}>{o.status === "Open" ? <><Lock size={14} /> Close</> : <><RotateCcw size={14} /> Reopen</>}</Button>
+            <Button variant="secondary" onClick={remove} title="Delete Opening"><Trash2 size={14} /> Delete</Button>
             <Button onClick={() => setModal({ kind: "add" })} disabled={o.status !== "Open"}><Plus size={14} /> Add Candidate</Button>
           </>} />
         )}
@@ -120,8 +146,10 @@ export default function Board() {
           </div>
         )}
       </Async>
+      {modal?.kind === "post" && <PostJobModal opening={o} onClose={() => setModal(null)} onChanged={opening.reload} />}
       {modal?.kind === "edit" && <OpeningModal opening={o} onClose={() => setModal(null)} onSaved={() => { setModal(null); opening.reload(); }} />}
-      {modal?.kind === "add" && <CandidateModal openings={[o]} defaultOpening={o.name} onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
+      {modal?.kind === "add" && <PickCandidates opening={o} onClose={() => setModal(null)} onNew={() => setModal({ kind: "new" })} onDone={(text) => { setModal(null); reload(); notify({ tone: "success", title: "Candidates Added", message: text }); }} />}
+      {modal?.kind === "new" && <CandidateModal openings={[o]} defaultOpening={o.name} lockOpening onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
       {modal?.kind === "move" && <MoveStageModal applicant={modal.applicant} to={modal.to} opening={o} onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); }} />}
       {modal?.kind === "schedule" && <ScheduleModal applicant={modal.applicant} opening={o} onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); extra.reload(); }} />}
       {modal?.kind === "offer" && <OfferModal applicant={modal.applicant} opening={o} onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); extra.reload(); }} />}

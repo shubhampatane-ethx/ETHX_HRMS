@@ -8,7 +8,7 @@ import { Button, DateField, LinkField } from "../../../components/ui/primitives"
 import { Field, inputCls, Modal, Notice } from "../../../components/employee/EmployeeShell";
 import { dmy, errMsg, isoDate, nowStamp, useAsync, isWeekendDay, noWeekend, weekendMsg, nextWorkday } from "../../../lib/employeePortal";
 import {
-  addComment, ALL_STAGES, attachedFiles, offerTemplates, stageLabel, createEmployee, decideInterview, downloadIcs, emailDocument, employeeForApplicant, feedbackFor, findSamePerson,
+  addComment, ALL_STAGES, attachedFiles, listApplicants, listOpenings, offerTemplates, stageLabel, createEmployee, decideInterview, downloadIcs, emailDocument, employeeForApplicant, feedbackFor, findSamePerson,
   fmtTime, interviewClashes, interviewersOf, isoPlus, listRounds, listUsers, moveStage, onboardingForApplicant, prepareInterviewers,
   recordJoining, recordResponse, regretEmail, roundsOf, roundsStatus, saveOffer, saveRound, scheduleInterview, stageOf, STAGE_TONE, startOnboarding, toStars, isDuplicateRound, STANDARD_ROUNDS,
 } from "../../../lib/recruitment";
@@ -98,7 +98,8 @@ function useSubmit() {
 /* -------------------------------- candidate -------------------------------- */
 
 /** Add or edit a candidate. New candidates are checked for duplicates by email and phone. */
-export function CandidateModal({ applicant, openings, defaultOpening, onClose, onSaved }) {
+/** `lockOpening`: added from an opening's own page, so they go into that opening only. */
+export function CandidateModal({ applicant, openings, defaultOpening, lockOpening = false, onClose, onSaved }) {
   const edit = Boolean(applicant);
   const a = applicant || {};
   const [f, setF] = useState({
@@ -107,6 +108,8 @@ export function CandidateModal({ applicant, openings, defaultOpening, onClose, o
     custom_notice_days: a.custom_notice_days ?? "", custom_location: a.custom_location || "", custom_skills: a.custom_skills || "", custom_current_ctc: a.custom_current_ctc ?? "",
     custom_expected_ctc: a.custom_expected_ctc ?? "", resume_link: a.resume_link || "", cover_letter: a.cover_letter || "", consent: Boolean(a.custom_consent),
   });
+  // A new candidate can go into several openings at once: one application each.
+  const [picked, setPicked] = useState(defaultOpening ? [defaultOpening] : []);
   const [file, setFile] = useState(null);
   const [dupes, setDupes] = useState(null);
   const { busy, err, setErr, run } = useSubmit();
@@ -121,13 +124,14 @@ export function CandidateModal({ applicant, openings, defaultOpening, onClose, o
   function submit(e) {
     e.preventDefault();
     if (!edit && !f.consent) return setErr("Record the candidate's consent to process their data before adding them.");
-    const sameOpening = (dupes || []).find((d) => d.job_title && d.job_title === f.job_title);
-    if (!edit && sameOpening) return setErr(`${sameOpening.applicant_name} has already applied for this opening.`);
+    const sameOpening = (dupes || []).find((d) => d.job_title && picked.includes(d.job_title));
+    if (!edit && sameOpening) return setErr(`${sameOpening.applicant_name} has already applied for ${openOnes.find((o) => o.name === sameOpening.job_title)?.job_title || "this opening"}. Untick it.`);
     run(async () => {
-      const opening = openOnes.find((o) => o.name === f.job_title);
+      const targets = edit ? [f.job_title] : picked.length ? picked : [""];
+      const opening = openOnes.find((o) => o.name === targets[0]);
       const num = (v) => (v === "" || v == null ? null : Number(v));
       const doc = {
-        applicant_name: f.applicant_name.trim(), email_id: f.email_id.trim(), phone_number: f.phone_number.trim() || null, job_title: f.job_title || null,
+        applicant_name: f.applicant_name.trim(), email_id: f.email_id.trim(), phone_number: f.phone_number.trim() || null, job_title: targets[0] || null,
         designation: opening?.designation || a.designation || null, source: f.source || null, source_name: f.source === "Employee Referral" ? f.source_name || null : null,
         custom_current_company: f.custom_current_company || null, custom_total_experience: num(f.custom_total_experience), custom_notice_days: num(f.custom_notice_days),
         custom_location: f.custom_location || null, custom_skills: f.custom_skills || null, custom_current_ctc: num(f.custom_current_ctc), custom_expected_ctc: num(f.custom_expected_ctc),
@@ -136,25 +140,38 @@ export function CandidateModal({ applicant, openings, defaultOpening, onClose, o
       if (!edit) Object.assign(doc, { status: "Open", custom_ethx_stage: "Applied", custom_stage_since: nowStamp(), custom_consent: 1, custom_consent_on: nowStamp() });
       else if (f.consent && !a.custom_consent) Object.assign(doc, { custom_consent: 1, custom_consent_on: nowStamp() });
       const saved = edit ? await frappe.updateDoc("Job Applicant", a.name, doc) : await frappe.createDoc("Job Applicant", doc);
+      let cv = null;
       if (file) {
         const up = await frappe.uploadFile(file, { doctype: "Job Applicant", docname: saved.name, isPrivate: true });
-        await frappe.updateDoc("Job Applicant", saved.name, { resume_attachment: up.file_url });
+        cv = up.file_url;
+        await frappe.updateDoc("Job Applicant", saved.name, { resume_attachment: cv });
+      }
+      // The same person's application for each further opening ticked.
+      for (const t of targets.slice(1)) {
+        const o = openOnes.find((x) => x.name === t);
+        await frappe.createDoc("Job Applicant", { ...doc, job_title: t, designation: o?.designation || null, ...(cv ? { resume_attachment: cv } : {}) });
       }
       onSaved(saved);
     }, "Couldn't save the candidate.");
   }
 
   return (
-    <Modal title={edit ? `Edit ${a.applicant_name}` : "Add candidate"} onClose={onClose} wide>
+    <Modal title={edit ? `Edit ${a.applicant_name}` : "Add Candidate"} onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-3">
         <Row>
           <Field label="Full Name"><input required className={inputCls} value={f.applicant_name} onChange={set("applicant_name")} /></Field>
-          <Field label="Opening">
-            <select className={inputCls} value={f.job_title} onChange={set("job_title")}>
-              <option value="">General / talent pool</option>
-              {openOnes.map((o) => <option key={o.name} value={o.name}>{o.job_title}{o.department ? ` · ${o.department}` : ""}</option>)}
-            </select>
-          </Field>
+          {lockOpening && !edit ? (
+            <Field label="Opening"><input readOnly className={`${inputCls} opacity-80`} value={openOnes.find((o) => o.name === defaultOpening)?.job_title || defaultOpening} /></Field>
+          ) : edit ? (
+            <Field label="Opening">
+              <select className={inputCls} value={f.job_title} onChange={set("job_title")}>
+                <option value="">General / talent pool</option>
+                {openOnes.map((o) => <option key={o.name} value={o.name}>{o.job_title}{o.department ? ` · ${o.department}` : ""}</option>)}
+              </select>
+            </Field>
+          ) : (
+            <OpeningPicker hint={picked.length > 1 ? `${picked.length} openings: one application each.` : "Tick one or more. None ticked adds them to the talent pool."} openings={openOnes} value={picked} onChange={setPicked} />
+          )}
           <Field label="Email"><input required type="email" className={inputCls} value={f.email_id} onChange={set("email_id")} onBlur={checkDupes} disabled={edit} /></Field>
           <Field label="Phone"><input className={inputCls} value={f.phone_number} onChange={set("phone_number")} onBlur={checkDupes} /></Field>
         </Row>
@@ -195,8 +212,178 @@ export function CandidateModal({ applicant, openings, defaultOpening, onClose, o
           </label>
         )}
         {err && <Notice>{err}</Notice>}
-        <Buttons onClose={onClose} busy={busy} label={edit ? "Save" : "Add candidate"} />
+        <Buttons onClose={onClose} busy={busy} label={edit ? "Save" : picked.length > 1 ? `Add to ${picked.length} Openings` : "Add Candidate"} />
       </form>
+    </Modal>
+  );
+}
+
+/* ----------------------------- add to openings ----------------------------- */
+
+// One person can be in several openings: each opening gets its own Job Applicant record (the pipeline is per
+// application), so adding someone already in another opening creates a new application with the same details.
+const COPY_FIELDS = ["applicant_name", "email_id", "phone_number", "source", "source_name", "resume_attachment", "resume_link", "custom_current_company", "custom_total_experience", "custom_notice_days", "custom_location", "custom_skills", "custom_current_ctc", "custom_expected_ctc",
+  "custom_current_title", "custom_target_title", "custom_relevant_experience", "custom_preferred_locations", "custom_work_mode", "custom_cv_updated_on", "custom_cv_hash", "custom_cv_text", "custom_consent", "custom_consent_on", "cover_letter"];
+
+/** Openings as a tick list, for putting one candidate into several openings at once. Not inside a <label>. */
+export function OpeningPicker({ label = "Openings", hint, openings, value, onChange, disabled = [] }) {
+  const toggle = (name) => onChange(value.includes(name) ? value.filter((x) => x !== name) : [...value, name]);
+  return (
+    <div role="group" aria-label={label}>
+      <span className="mb-1.5 block text-[12px] text-[var(--color-text-muted)]">{label}</span>
+      {!openings.length ? <p className="rounded-md border border-[var(--color-border)] px-3 py-2 text-[12px] text-[var(--color-text-muted)]">No open openings.</p> : (
+    <div className="max-h-48 overflow-y-auto rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)]">
+      {openings.map((o) => {
+        const off = disabled.includes(o.name);
+        return (
+          <label key={o.name} className={`flex items-center gap-2 border-b border-[var(--color-border)] px-3 py-2 text-[12.5px] last:border-0 ${off ? "opacity-50" : "cursor-pointer hover:bg-[var(--color-surface)]"}`}>
+            <input type="checkbox" disabled={off} checked={off || value.includes(o.name)} onChange={() => toggle(o.name)} />
+            <span className="min-w-0 flex-1 truncate text-[var(--color-text)]">{o.job_title || o.name}<span className="text-[var(--color-text-faint)]">{o.department ? ` · ${o.department}` : ""}{off ? " · already applied" : ""}</span></span>
+          </label>
+        );
+      })}
+    </div>
+      )}
+      {hint && <span className="mt-1 block text-[11px] text-[var(--color-text-faint)]">{hint}</span>}
+    </div>
+  );
+}
+
+/**
+ * Put existing candidates into openings (names in `picked`), as Shortlisted: a talent-pool record takes the first
+ * opening, anyone already elsewhere gets a new application with the same details, and nobody is added twice to an
+ * opening. Returns { text } on success, or { error } naming what failed.
+ */
+export async function addToOpenings(candidates, picked, openings) {
+  let added = 0;
+  let moved = 0;
+  let already = 0;
+  const failed = [];
+  const pooled = new Set(); // talent-pool records already given their first opening
+  for (const opening of picked) {
+    const o = openings.find((x) => x.name === opening);
+    for (const a of candidates) {
+      try {
+        if (a.job_title === opening) {
+          if (!["Shortlisted", "Interview", "Selected", "Offer", "Hired"].includes(stageOf(a))) { await frappe.updateDoc("Job Applicant", a.name, { custom_ethx_stage: "Shortlisted", status: "Open", custom_stage_since: nowStamp() }); moved += 1; } else already += 1;
+          continue;
+        }
+        const same = await listApplicants([["email_id", "=", a.email_id], ["job_title", "=", opening]]);
+        if (same.length) { already += 1; continue; } // HIR-02: no duplicate application for the same opening
+        if (!a.job_title && !pooled.has(a.name)) {
+          await frappe.updateDoc("Job Applicant", a.name, { job_title: opening, designation: o?.designation || null, custom_ethx_stage: "Shortlisted", status: "Open", custom_stage_since: nowStamp() });
+          pooled.add(a.name);
+          moved += 1;
+          continue;
+        }
+        const doc = Object.fromEntries(COPY_FIELDS.filter((k) => a[k] !== undefined && a[k] !== null && a[k] !== "").map((k) => [k, k === "custom_cv_text" ? a.cv_text || a[k] : a[k]]));
+        await frappe.createDoc("Job Applicant", { ...doc, job_title: opening, designation: o?.designation || null, status: "Open", custom_ethx_stage: "Shortlisted", custom_stage_since: nowStamp() });
+        added += 1;
+      } catch (e) {
+        failed.push(`${a.applicant_name} → ${o?.job_title || opening}: ${errMsg(e, "refused")}`);
+      }
+    }
+  }
+  const parts = [moved && `${moved} shortlisted`, added && `${added} added`, already && `${already} already there`].filter(Boolean).join(", ");
+  const where = picked.map((p) => openings.find((x) => x.name === p)?.job_title || p).join(", ");
+  return failed.length ? { error: `${parts ? `${parts}. ` : ""}Couldn't add: ${failed.join("; ")}` } : { text: `${where}: ${parts}.` };
+}
+
+/**
+ * Add Candidate on an opening: pick people already in the system (one row per person, newest application), search by
+ * name, email, phone or skills, and add the ticked ones as Shortlisted. `onNew` opens the form for someone new.
+ */
+export function PickCandidates({ opening, onClose, onDone, onNew }) {
+  const people = useAsync(async () => {
+    const all = await listApplicants();
+    const here = new Set(all.filter((a) => a.job_title === opening.name).map((a) => (a.email_id || a.name).toLowerCase()));
+    const byPerson = new Map();
+    for (const a of all) {
+      const key = (a.email_id || a.name).toLowerCase();
+      if (Number(a.custom_anonymised) === 1) continue;
+      const p = byPerson.get(key) || { ...a, openings: [] };
+      if (a.job_title) p.openings.push(a.job_title);
+      if (!byPerson.has(key)) byPerson.set(key, p);
+    }
+    return [...byPerson.entries()].map(([key, p]) => ({ ...p, inHere: here.has(key) }));
+  }, [opening.name]);
+  const titles = useAsync(() => listOpenings().then((r) => Object.fromEntries(r.map((o) => [o.name, o.job_title]))).catch(() => ({})), []);
+  const [q, setQ] = useState("");
+  const [picked, setPicked] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const needle = q.trim().toLowerCase();
+  const rows = (people.data || []).filter((p) => !needle || [p.applicant_name, p.email_id, p.phone_number, p.custom_skills, p.custom_current_company, p.custom_location].some((v) => String(v || "").toLowerCase().includes(needle)));
+  const toggle = (name) => setPicked((v) => (v.includes(name) ? v.filter((x) => x !== name) : [...v, name]));
+
+  async function add() {
+    setErr("");
+    setBusy(true);
+    const chosen = (people.data || []).filter((p) => picked.includes(p.name));
+    const r = await addToOpenings(chosen, [opening.name], [opening]);
+    setBusy(false);
+    if (r.error) setErr(r.error);
+    else onDone(r.text);
+  }
+
+  return (
+    <Modal title={`Add Candidates · ${opening.job_title}`} onClose={onClose} wide>
+      <div className="space-y-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <input autoFocus aria-label="Search Candidates" className={`${inputCls} min-w-[14rem] flex-1`} placeholder="Search name, email, phone, skills, company…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Button type="button" variant="secondary" onClick={onNew}>New Candidate</Button>
+        </div>
+        {people.loading ? <p className="py-6 text-center text-[12.5px] text-[var(--color-text-muted)]">Loading candidates…</p> : people.error ? <Notice>{errMsg(people.error, "Couldn't load candidates.")}</Notice> : rows.length === 0 ? (
+          <p className="rounded-md border border-[var(--color-border)] px-3 py-6 text-center text-[12.5px] text-[var(--color-text-muted)]">{needle ? "No candidates match your search." : "No candidates yet."} Use New Candidate to add someone.</p>
+        ) : (
+          <div className="max-h-[24rem] overflow-y-auto rounded-md border border-[var(--color-border)]">
+            {rows.map((p) => (
+              <label key={p.name} className={`flex items-start gap-3 border-b border-[var(--color-border)] px-3 py-2.5 last:border-0 ${p.inHere ? "opacity-55" : "cursor-pointer hover:bg-[var(--color-surface-2)]"}`}>
+                <input type="checkbox" className="mt-1" disabled={p.inHere} checked={p.inHere || picked.includes(p.name)} onChange={() => toggle(p.name)} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2"><b className="font-medium text-[var(--color-text)]">{p.applicant_name}</b>{p.inHere && <span className="text-[11px] text-[var(--color-text-faint)]">Already in this opening</span>}</span>
+                  <span className="block truncate text-[11.5px] text-[var(--color-text-muted)]">{[p.email_id, p.phone_number, p.custom_total_experience ? `${p.custom_total_experience} yrs` : null, p.custom_current_company, p.custom_location].filter(Boolean).join(" · ")}</span>
+                  {p.custom_skills && <span className="block truncate text-[11px] text-[var(--color-text-faint)]">{p.custom_skills}</span>}
+                  <span className="block text-[11px] text-[var(--color-text-faint)]">{p.openings.length ? `In: ${[...new Set(p.openings)].map((o) => titles.data?.[o] || o).join(", ")}` : "Talent pool"}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        <p className="text-[12px] text-[var(--color-text-muted)]">Ticked candidates are added to {opening.job_title} as Shortlisted. Anyone already in another opening keeps that application and gets a separate one here.</p>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="button" disabled={busy || !picked.length} onClick={add}>{busy ? "Adding…" : picked.length ? `Add ${picked.length} Candidate${picked.length === 1 ? "" : "s"}` : "Add Candidates"}</Button></div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Put candidates into one or more openings, as Shortlisted. */
+export function AddToOpening({ openings, candidates, onClose, onDone }) {
+  const open = openings.filter((o) => o.status === "Open");
+  const single = candidates.length === 1 ? candidates[0] : null;
+  const mine = useAsync(() => (single?.email_id ? findSamePerson({ email: single.email_id }).then((r) => r.map((x) => x.job_title).filter(Boolean)) : Promise.resolve([])), [single?.name]);
+  const [picked, setPicked] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function run() {
+    setErr("");
+    setBusy(true);
+    const r = await addToOpenings(candidates, picked, openings);
+    setBusy(false);
+    if (r.error) setErr(r.error);
+    else onDone(r.text);
+  }
+
+  return (
+    <Modal title={single ? `Add ${single.applicant_name} to Openings` : `Add ${candidates.length} Candidates to Openings`} onClose={onClose}>
+      <div className="space-y-3 text-[13px]">
+        <OpeningPicker label="Openings (Tick One or More)" openings={open} value={picked} onChange={setPicked} disabled={mine.data || []} />
+        <p className="text-[12px] text-[var(--color-text-muted)]">They're added as Shortlisted. Each opening gets its own application, so every pipeline keeps its own interviews, offer and history.</p>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="button" disabled={busy || !picked.length} onClick={run}>{busy ? "Adding…" : picked.length > 1 ? `Add to ${picked.length} Openings` : "Add as Shortlisted"}</Button></div>
+      </div>
     </Modal>
   );
 }

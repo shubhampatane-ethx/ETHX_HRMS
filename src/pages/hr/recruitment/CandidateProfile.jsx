@@ -2,17 +2,17 @@
 // offers, other applications from the same person, and a timeline of every change and note.
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, CalendarPlus, FileText, Gavel, Handshake, MessageSquarePlus, Pencil, ShieldOff, UserRound } from "lucide-react";
+import { ArrowLeft, Briefcase, CalendarPlus, FileText, Gavel, Handshake, MessageSquarePlus, Pencil, ShieldOff, UserRound } from "lucide-react";
 import { frappe } from "../../../lib/api/frappeClient";
 import { Button } from "../../../components/ui/primitives";
 import { Async, Empty, Field, Grid, inputCls, KeyValue, Modal, Notice, PageHeader, Panel, StatusPill } from "../../../components/employee/EmployeeShell";
 import { dmy, dmyHm, errMsg, money, useAsync } from "../../../lib/employeePortal";
 import {
   addComment, ALL_STAGES, anonymise, employeeForApplicant, feedbackFor, findSamePerson, fmtTime, interviewersOf, isClosedStage, listInterviews, listOffers, offerStage, onboardingForApplicant,
-  roundsOf, stageLabel, stageOf, timelineOf, toStars, fromStars,
+  listOpenings, roundsOf, stageLabel, stageOf, timelineOf, toStars, fromStars,
 } from "../../../lib/recruitment";
 import { ProcessTracker } from "./Process";
-import { CandidateModal, candidateUrl, DecideModal, FeedbackMatrix, HireModal, IcsButton, MoveStageModal, OfferModal, ScheduleModal, SetupHint, StageBadge, Stars } from "./shared";
+import { AddToOpening, CandidateModal, candidateUrl, DecideModal, FeedbackMatrix, HireModal, IcsButton, MoveStageModal, OfferModal, ScheduleModal, SetupHint, StageBadge, Stars } from "./shared";
 import { useAuth } from "../../../context/AuthContext";
 import { alertDialog, confirmDialog, promptDialog } from "../../../components/ui/dialogs";
 
@@ -36,6 +36,7 @@ export default function CandidateProfile() {
   const requisition = useAsync(() => (opening.data?.job_requisition ? frappe.getDoc("Job Requisition", opening.data.job_requisition).catch(() => null) : Promise.resolve(null)), [opening.data?.job_requisition]);
   const [modal, setModal] = useState(null);
   const [moveTo, setMoveTo] = useState("");
+  const allOpenings = useAsync(() => (modal?.kind === "openings" ? listOpenings() : Promise.resolve(null)), [modal?.kind]);
 
   const reloadAll = () => { app.reload(); interviews.reload(); offers.reload(); timeline.reload(); employee.reload(); onboarding.reload(); };
   const stage = a ? stageOf(a) : "";
@@ -75,6 +76,7 @@ export default function CandidateProfile() {
           <>
             <PageHeader icon={UserRound} title={a.applicant_name} subtitle={<span className="flex flex-wrap items-center gap-2"><StageBadge stage={stage} />{opening.data?.job_title || "Talent pool"}<span>·</span>{a.email_id}{a.phone_number && <><span>·</span>{a.phone_number}</>}</span>} actions={<>
               <Button variant="secondary" onClick={() => setModal({ kind: "edit" })}><Pencil size={14} /> Edit</Button>
+              {Number(a.custom_anonymised) !== 1 && <Button variant="secondary" onClick={() => setModal({ kind: "openings" })}><Briefcase size={14} /> Add to Openings</Button>}
               {!isClosedStage(stage) && <Button variant="secondary" onClick={() => setModal({ kind: "schedule" })}><CalendarPlus size={14} /> Schedule Interview</Button>}
               {!isClosedStage(stage) && !liveOffer && <Button onClick={() => setModal({ kind: "offer" })}><Handshake size={14} /> Make Offer</Button>}
               {liveOffer && <Link to={`/hr/recruitment/offers?offer=${encodeURIComponent(liveOffer.name)}`}><Button variant="secondary"><Handshake size={14} /> Offer: {offerStage(liveOffer)}</Button></Link>}
@@ -204,6 +206,7 @@ export default function CandidateProfile() {
           </>
         )}
       </Async>
+      {modal?.kind === "openings" && allOpenings.data && <AddToOpening openings={allOpenings.data} candidates={[a]} onClose={() => setModal(null)} onDone={(text) => { setModal(null); others.reload(); alertDialog({ tone: "info", title: "Added to Openings", message: text }); }} />}
     </div>
   );
 }

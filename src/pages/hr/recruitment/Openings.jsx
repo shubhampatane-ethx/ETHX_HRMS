@@ -6,8 +6,8 @@
 // and AI-written descriptions.
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
-import { ArrowDown, ArrowUp, Briefcase, Copy, ExternalLink, FileSearch, Globe, KanbanSquare, Megaphone, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowDown, ArrowUp, Briefcase, ChevronRight, Copy, ExternalLink, Globe, Pencil, Plus, Sparkles, X } from "lucide-react";
 import { frappe } from "../../../lib/api/frappeClient";
 import { Button, DateField, LinkField } from "../../../components/ui/primitives";
 import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel } from "../../../components/employee/EmployeeShell";
@@ -16,12 +16,12 @@ import { getClientScope } from "../../../lib/clientScope";
 import { isStandardDesignation } from "../../../lib/designations";
 import { commsError, generateJdWithAi, getCommsSettings, templateJd } from "../../../lib/comms";
 import { useAuth } from "../../../context/AuthContext";
-import { isDuplicateRound, listApplicants, listOffers, listOpenings, listRequisitions, listRounds, roundsOf, stageOf, vacanciesOf } from "../../../lib/recruitment";
+import { isDuplicateRound, listApplicants, placeOf, listOffers, listOpenings, listRequisitions, listRounds, roundsOf, stageOf, vacanciesOf } from "../../../lib/recruitment";
 import { useStep } from "../../../lib/steps";
 import { enc, HiringTypeBadge, SetupHint } from "./shared";
 import { HIRING_TYPES } from "../../../lib/recruitmentFlow";
 import { EMPLOYMENT_TYPES, isWorkModeBranch, LEGACY_EMPLOYMENT_TYPES, WORK_MODES } from "../../../lib/recruitmentSetup";
-import { alertDialog, confirmDialog } from "../../../components/ui/dialogs";
+import { confirmDialog } from "../../../components/ui/dialogs";
 import { RoundModal } from "./Interviews";
 
 export function useOpeningStats(openings) {
@@ -48,31 +48,12 @@ export default function Openings() {
   const stats = useOpeningStats(openings.data);
   const [filter, setFilter] = useState("Open");
   const [modal, setModal] = useState(null);
-  const [posting, setPosting] = useState(null);
+  const navigate = useNavigate();
   const requisitions = useStep("job_requisition");
   const statusOf = (o) => { if (o.status === "Closed") return "Closed"; const s = stats.data?.[o.name]; const v = vacanciesOf(o); return s && v && s.accepted >= v ? "Filled" : "Open"; };
   const FILTERS = [["Open", "Open"], ["Filled", "Filled"], ["Closed", "Closed"], ["all", "All"]];
   const count = (v) => (openings.data || []).filter((o) => v === "all" || statusOf(o) === v).length;
   const rows = (openings.data || []).filter((o) => filter === "all" || statusOf(o) === filter);
-
-  async function toggle(o, field, value) {
-    if (field === "status" && !(await confirmDialog(value === "Closed" ? `Close the opening ${o.job_title}? No new candidates can be added.` : `Reopen ${o.job_title}?`))) return;
-    try {
-      await frappe.updateDoc("Job Opening", o.name, { [field]: value });
-      openings.reload();
-    } catch (e) {
-      alertDialog({ tone: "error", message: errMsg(e, "Couldn't update the opening.") });
-    }
-  }
-  async function remove(o) {
-    if (!(await confirmDialog(`Delete ${o.job_title}? This only works when no candidates are linked to it.`))) return;
-    try {
-      await frappe.deleteDoc("Job Opening", o.name);
-      openings.reload();
-    } catch (e) {
-      alertDialog({ tone: "error", message: errMsg(e, "Couldn't delete this opening (it probably has candidates - close it instead).") });
-    }
-  }
 
   return (
     <div className="space-y-5">
@@ -81,31 +62,20 @@ export default function Openings() {
       <Panel>
         <div className="mb-4 flex flex-wrap gap-2">{FILTERS.map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}<span className="ml-1.5 text-[var(--color-text-faint)]">{count(v)}</span></button>)}</div>
         <Async state={openings}>
-          {() => <Grid rows={rows} empty="No openings here." columns={[
-            { key: "job_title", label: "Opening", render: (o) => <span><Link to={`/hr/recruitment/openings/${enc(o.name)}`} className="hover:underline"><b className="font-medium">{o.job_title}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{[o.designation, o.department, o.custom_work_mode, isWorkModeBranch(o.location) ? "" : o.location].filter(Boolean).join(" · ")}</span></Link>{o.job_requisition && <Link to="/hr/recruitment/requisitions" className="block text-[11px] text-[var(--color-text-faint)] hover:underline">From {o.job_requisition}</Link>}<span className="mt-1 block"><HiringTypeBadge rec={o} /></span></span> },
+          {() => <Grid rows={rows} empty="No openings here." onRowClick={(o) => navigate(`/hr/recruitment/openings/${enc(o.name)}`)} rowTitle="Open This Opening" columns={[
+            { key: "job_title", label: "Opening", render: (o) => <span><b className="font-medium">{o.job_title}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{[o.designation, o.department, o.custom_work_mode, isWorkModeBranch(placeOf(o)) ? "" : placeOf(o)].filter(Boolean).join(" · ")}</span>{o.job_requisition && <span className="block text-[11px] text-[var(--color-text-faint)]">From {o.job_requisition}</span>}<span className="mt-1 block"><HiringTypeBadge rec={o} /></span></span> },
             { key: "vac", label: "Filled", render: (o) => { const s = stats.data?.[o.name]; const v = vacanciesOf(o); return <span>{s ? s.accepted : stats.data ? 0 : "…"} / {v || "—"}</span>; } },
             { key: "pipe", label: "Candidates", render: (o) => { const s = stats.data?.[o.name]; return s ? <span>{s.active} active<span className="block text-[11px] text-[var(--color-text-faint)]">{s.total} total</span></span> : "0"; } },
             { key: "rounds", label: "Rounds", render: (o) => roundsOf(o).length ? <span className="text-[11.5px]">{roundsOf(o).join(" → ")}</span> : <span className="text-[11px] text-[var(--color-amber)]">Not set</span> },
             { key: "salary", label: "Salary Range", render: (o) => (o.lower_range || o.upper_range ? `${money(o.lower_range, o.currency || "INR")} – ${money(o.upper_range, o.currency || "INR")}` : "—") },
             { key: "closes_on", label: "Closes", render: (o) => (o.status === "Closed" ? `Closed ${dmy(o.closed_on)}` : dmy(o.closes_on) || "—") },
             { key: "status", label: "Status", render: (o) => <span className="flex items-center gap-1.5"><OpeningStatus status={statusOf(o)} />{Number(o.publish) === 1 && <Globe size={12} className="text-[var(--color-green)]" title="On the Careers Page" />}</span> },
-            { key: "_a", label: "", render: (o) => (
-              <div className="flex justify-end gap-1 whitespace-nowrap">
-                <Link to={`/hr/recruitment/openings/${enc(o.name)}`} title="Pipeline Board" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><KanbanSquare size={14} /></Link>
-                {o.status === "Open" && <Link to={`/hr/recruitment/candidates?view=search&opening=${enc(o.name)}`} title="Match CVs to This Opening" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><FileSearch size={14} /></Link>}
-                <button type="button" title="Edit" onClick={() => setModal({ opening: o })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Pencil size={14} /></button>
-                {o.status === "Open" && <button type="button" title="Post Job" onClick={() => setPosting(o)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Megaphone size={14} /></button>}
-                {Number(o.publish) === 1 && o.route && o.status === "Open" && <a href={`/${o.route}`} target="_blank" rel="noreferrer" title="Open on Careers Page" className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><ExternalLink size={14} /></a>}
-                <button type="button" onClick={() => toggle(o, "status", o.status === "Open" ? "Closed" : "Open")} className="rounded px-1.5 py-1 text-[11px] text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)]">{o.status === "Open" ? "Close" : "Reopen"}</button>
-                <button type="button" title="Delete" onClick={() => remove(o)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Trash2 size={14} /></button>
-              </div>
-            ) },
+            { key: "_open", label: "", className: "w-8", render: () => <ChevronRight size={16} className="text-[var(--color-text-faint)]" /> },
           ]} />}
         </Async>
       </Panel>
       {modal?.choose && <ChooseRequisition openings={openings.data || []} onClose={() => setModal(null)} onPick={(requisition) => setModal({ requisition })} />}
       {modal && !modal.choose && <OpeningModal opening={modal.opening} requisition={modal.requisition} onClose={() => setModal(null)} onSaved={() => { setModal(null); openings.reload(); }} />}
-      {posting && <PostJobModal opening={posting} onClose={() => setPosting(null)} onChanged={openings.reload} />}
     </div>
   );
 }
@@ -157,7 +127,7 @@ const parseBoards = (o) => { try { return JSON.parse(o.custom_job_boards || "[]"
 const plain = (html) => String(html || "").replace(/<\/(p|div|li|h\d)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\n{3,}/g, "\n\n").trim();
 
 /** Get an opening out: careers-page link, one-click shares, a post to paste into job boards, and where it's been posted. */
-function PostJobModal({ opening, onClose, onChanged }) {
+export function PostJobModal({ opening, onClose, onChanged }) {
   const { user } = useAuth();
   const full = useAsync(() => frappe.getDoc("Job Opening", opening.name), [opening.name]);
   const [edited, setBoards] = useState(null); // null until HR ticks a board: then the saved list comes from the record
@@ -171,14 +141,14 @@ function PostJobModal({ opening, onClose, onChanged }) {
   const post = [
     `We're hiring: ${o.job_title}${o.company ? ` at ${o.company}` : ""}`,
     "",
-    [o.location && `📍 ${o.location}`, o.employment_type && `💼 ${o.employment_type}`, o.custom_experience && `🧭 ${o.custom_experience} experience`, salary && `💰 ${salary}`].filter(Boolean).join("   "),
+    [placeOf(o) && `📍 ${placeOf(o)}`, o.employment_type && `💼 ${o.employment_type}`, o.custom_experience && `🧭 ${o.custom_experience} experience`, salary && `💰 ${salary}`].filter(Boolean).join("   "),
     o.custom_skills && `Key skills: ${o.custom_skills}`,
     "",
     plain(o.description),
     "",
     link ? `Apply here: ${link}` : "Interested? Send your CV to our HR team.",
   ].filter((l) => l !== false && l !== undefined && l !== null).join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  const shareText = `We're hiring: ${o.job_title}${o.location ? ` (${o.location})` : ""}. ${link ? `Apply: ${link}` : ""}`.trim();
+  const shareText = `We're hiring: ${o.job_title}${placeOf(o) ? ` (${placeOf(o)})` : ""}. ${link ? `Apply: ${link}` : ""}`.trim();
 
   async function copy(text, what) {
     try { await navigator.clipboard.writeText(text); setMsg({ ok: true, text: `${what} copied.` }); } catch { setMsg({ ok: false, text: "Couldn't copy - select the text and copy it manually." }); }
@@ -325,6 +295,7 @@ export function OpeningModal({ opening, requisition, onClose, onSaved }) {
     vacancies: o.vacancies || o.planned_vacancies || 1, closes_on: o.closes_on || "", currency: o.currency || "INR", lower_range: o.lower_range || "", upper_range: o.upper_range || "", salary_per: o.salary_per || "Year",
     publish_salary_range: Number(o.publish_salary_range) === 1, publish: Number(o.publish) === 1, custom_skills: o.custom_skills || "", custom_experience: o.custom_experience || "", description: "", rounds: roundsOf(o),
     custom_hiring_type: o.custom_hiring_type || "Internal - ETHX", custom_client: o.custom_client || "", custom_recruiter: o.custom_recruiter || "",
+    custom_client_location: o.custom_client_location || (o.custom_hiring_type?.startsWith("External") && !isWorkModeBranch(o.location) ? o.location || "" : ""),
   });
   const full = useAsync(() => (o.name ? frappe.getDoc("Job Opening", o.name) : r ? frappe.getDoc("Job Requisition", r.name).then((d) => ({ description: d?.description || "" })).catch(() => null) : Promise.resolve(null)), [o.name, r?.name]);
   const [busy, setBusy] = useState(false);
@@ -342,7 +313,7 @@ export function OpeningModal({ opening, requisition, onClose, onSaved }) {
     setJdMsg(null);
     if (!f.job_title.trim() && !f.custom_skills.trim()) return setJdMsg({ ok: false, text: "Fill in the job title and key skills first." });
     if (desc && !(await confirmDialog({ title: "Replace the Description?", message: "The current job description will be replaced with a new draft.", confirmLabel: "Replace" }))) return;
-    const details = { title: f.job_title, designation: f.designation, company: f.company, department: f.department, location: [f.location, f.custom_work_mode].filter(Boolean).join(" · "), work_mode: f.custom_work_mode, employment_type: f.employment_type, experience: f.custom_experience, keywords: f.custom_skills, notes,
+    const details = { title: f.job_title, designation: f.designation, company: f.company, department: f.department, location: [external ? f.custom_client_location : f.location, f.custom_work_mode].filter(Boolean).join(" · "), work_mode: f.custom_work_mode, employment_type: f.employment_type, experience: f.custom_experience, keywords: f.custom_skills, notes,
       salary: f.publish_salary_range && (f.lower_range || f.upper_range) ? `${f.lower_range}–${f.upper_range} ${f.currency} per ${f.salary_per}` : "" };
     if (!ai.data) {
       setF((v) => ({ ...v, description: templateJd(details) }));
@@ -385,7 +356,7 @@ export function OpeningModal({ opening, requisition, onClose, onSaved }) {
     try {
       const designation = await designationFor(f.designation);
       const doc = {
-        job_title: f.job_title.trim(), designation, department: external ? null : f.department || null, company, location: f.custom_work_mode === "Remote" ? null : f.location || null, custom_work_mode: f.custom_work_mode || null, employment_type: f.employment_type || null,
+        job_title: f.job_title.trim(), designation, department: external ? null : f.department || null, company, location: f.custom_work_mode === "Remote" || external ? null : f.location || null, custom_client_location: external && f.custom_work_mode !== "Remote" ? f.custom_client_location.trim() || null : null, custom_work_mode: f.custom_work_mode || null, employment_type: f.employment_type || null,
         vacancies: Number(f.vacancies) || 0, closes_on: f.closes_on || null, currency: f.currency || null, lower_range: Number(f.lower_range) || 0, upper_range: Number(f.upper_range) || 0, salary_per: f.salary_per,
         publish_salary_range: f.publish_salary_range ? 1 : 0, publish: f.publish ? 1 : 0, custom_skills: f.custom_skills || null, custom_experience: f.custom_experience || null,
         custom_interview_rounds: JSON.stringify(f.rounds), custom_hiring_type: f.custom_hiring_type, custom_client: f.custom_hiring_type.startsWith("External") ? f.custom_client.trim() || null : null, custom_recruiter: f.custom_recruiter || null, description: desc ? desc.split("\n").map((l) => `<p>${l.replace(/</g, "&lt;")}</p>`).join("") : undefined,
@@ -421,7 +392,7 @@ export function OpeningModal({ opening, requisition, onClose, onSaved }) {
             {!external && <LinkField label="Department" linkDoctype="Department" value={f.department} onChange={(v) => setF({ ...f, department: v })} frappe={frappe} />}
             {!external && <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />}
             <Field label="Work Mode"><select required className={inputCls} value={f.custom_work_mode} onChange={set("custom_work_mode")}><option value="">Choose…</option>{WORK_MODES.map((m) => <option key={m}>{m}</option>)}</select></Field>
-            {f.custom_work_mode === "Remote" ? <span /> : <LinkField label="Office Location" linkDoctype="Branch" value={f.location} onChange={(v) => setF({ ...f, location: v })} filters={[["name", "not in", ["Remote", "Work From Home", "WFH", "Hybrid", "Onsite"]]]} frappe={frappe} />}
+            {f.custom_work_mode === "Remote" ? <span /> : external ? <Field label="Client Location"><input className={inputCls} value={f.custom_client_location} onChange={set("custom_client_location")} placeholder="e.g. Bengaluru, Dubai, Client site" /></Field> : <LinkField label="Office Location" linkDoctype="Branch" value={f.location} onChange={(v) => setF({ ...f, location: v })} filters={[["name", "not in", ["Remote", "Work From Home", "WFH", "Hybrid", "Onsite"]]]} frappe={frappe} />}
             <Field label="Employment Type"><select required className={inputCls} value={f.employment_type} onChange={set("employment_type")}><option value="">Choose…</option>{[...EMPLOYMENT_TYPES, ...(f.employment_type && !EMPLOYMENT_TYPES.includes(f.employment_type) ? [f.employment_type] : [])].map((t) => <option key={t}>{t}</option>)}</select></Field>
             <Field label="Vacancies"><input type="number" min="1" className={inputCls} value={f.vacancies} onChange={set("vacancies")} /></Field>
           </div>

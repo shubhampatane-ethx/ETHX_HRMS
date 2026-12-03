@@ -123,6 +123,10 @@ const REQ_BASIC = ["name", "designation", "department", "no_of_positions", "expe
 // Recruitment process fields (recruitmentFlow.js). Asked for first; sites that haven't run the setup yet fall back.
 const REQ_FLOW = ["custom_hiring_type", "custom_client", "custom_reporting_manager", "custom_experience", "custom_key_skills"];
 const OPEN_FLOW = ["custom_hiring_type", "custom_client", "custom_recruiter"];
+// Added later: read when the site has it (an older site still gets the hiring type and client).
+const OPEN_LATER = ["custom_client_location"];
+/** Where an opening's job is: the client's location for external hiring, else the ETHX office (Branch). */
+export const placeOf = (o) => (o?.custom_client_location || o?.location || "");
 export const APP_FLOW = ["custom_follow_up_on", "custom_flow"];
 const notDenied = (e) => e?.response?.data?.exc_type !== "PermissionError";
 
@@ -155,10 +159,12 @@ const OPEN_FIELDS = ["name", "job_title", "designation", "department", "company"
 const OPEN_BASIC = ["name", "job_title", "designation", "department", "company", "status", "vacancies", "planned_vacancies", "posted_on", "closes_on", "publish", "route", "job_requisition", "creation"];
 
 export async function listOpenings(filters = []) {
-  try {
-    return await frappe.getList("Job Opening", { filters, fields: [...OPEN_FIELDS, ...OPEN_FLOW], orderBy: "creation desc", limit: 0 });
-  } catch (e) {
-    if (!notDenied(e)) throw e;
+  for (const more of [[...OPEN_FLOW, ...OPEN_LATER], OPEN_FLOW]) {
+    try {
+      return await frappe.getList("Job Opening", { filters, fields: [...OPEN_FIELDS, ...more], orderBy: "creation desc", limit: 0 });
+    } catch (e) {
+      if (!notDenied(e)) throw e;
+    }
   }
   return listTry("Job Opening", { filters, fields: OPEN_FIELDS, orderBy: "creation desc" }, OPEN_BASIC);
 }

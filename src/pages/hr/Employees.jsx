@@ -28,6 +28,16 @@ const suggestDesignations = () => frappe.getList("Designation", { fields: ["name
   .then((r) => [...new Set([...STANDARD_DESIGNATIONS, ...r.map((d) => d.name).filter(isStandardDesignation)])].sort())
   .catch(() => STANDARD_DESIGNATIONS);
 
+/** Logins to suggest for Office Email: enabled user accounts not already linked to an employee (HR may not read User: then none). */
+const freeLogins = async () => {
+  const [users, taken] = await Promise.all([
+    frappe.getList("User", { filters: [["enabled", "=", 1], ["user_type", "=", "System User"], ["name", "not in", ["Administrator", "Guest"]]], fields: ["name"], limit: 0 }).catch(() => []),
+    frappe.getList("Employee", { filters: [["user_id", "is", "set"]], fields: ["user_id"], limit: 0 }).catch(() => []),
+  ]);
+  const used = new Set(taken.map((e) => String(e.user_id).toLowerCase()));
+  return users.map((u) => u.name).filter((n) => !used.has(n.toLowerCase())).sort();
+};
+
 const FIELDS = [
   // ERPNext builds the full name (employee_name) from first / middle / last name; these three plus gender and date
   // of birth are mandatory on Employee.
@@ -56,7 +66,8 @@ const FIELDS = [
   { name: "company_email", label: "Company Email", type: "email" },
   { name: "custom_pan_number", label: "PAN Number" },
   { name: "custom_aadhaar_number", label: "Aadhaar Number" },
-  { name: "user_id", label: "User Account", type: "link", linkDoctype: "User" },
+  // The employee's sign-in (ERPNext User ID). Typed; suggestions leave out logins already given to someone else.
+  { name: "user_id", label: "Office Email", type: "suggest", placeholder: "name@ethxsoftcon.com", suggest: freeLogins },
   { name: "blood_group", label: "Blood Group", type: "select", options: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
   { name: "marital_status", label: "Marital Status", type: "select", options: ["Single", "Married", "Divorced", "Widowed"] },
   { name: "current_address", label: "Current Address", type: "textarea" },
@@ -131,6 +142,15 @@ async function validateEmployee(payload, { recordName, values = {} }) {
   if (p.custom_aadhaar_number) { p.custom_aadhaar_number = p.custom_aadhaar_number.replace(/[\s-]/g, ""); if (!/^\d{12}$/.test(p.custom_aadhaar_number)) fail("Aadhaar must be 12 digits."); }
   for (const k of ["personal_email", "company_email"]) if (p[k] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p[k])) fail(`Enter a valid ${k === "personal_email" ? "personal" : "company"} email address.`);
   if (p.cell_number && !/^\+?[\d\s-]{10,15}$/.test(p.cell_number)) fail("Enter a valid mobile number (10 to 15 digits).");
+  if (p.user_id) {
+    p.user_id = String(p.user_id).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.user_id)) fail("Enter a valid office email, e.g. name@ethxsoftcon.com.");
+    const other = await frappe.getList("Employee", { filters: [["user_id", "=", p.user_id], ...(recordName ? [["name", "!=", recordName]] : [])], fields: ["name", "employee_name"], limit: 1 }).catch(() => []);
+    if (other[0]) fail(`${p.user_id} is already the office email of ${other[0].employee_name} (${other[0].name}). Use a different one.`);
+    // A login that doesn't exist yet can't be linked; HR may not be allowed to look (then the server decides).
+    const found = await frappe.getList("User", { filters: [["name", "=", p.user_id]], fields: ["name"], limit: 1 }).then((r) => r.length > 0).catch(() => null);
+    if (found === false) fail(`There's no login for ${p.user_id} yet. Leave Office Email empty, save, then use Create Login on the employee's profile to make it.`);
+  }
   if (p.department) p.department = await ensureDepartment(p.department, p.company || values.company).catch((e) => fail(e.message));
   if (p.designation) p.designation = await ensureDesignation(p.designation).catch((e) => fail(e.message));
   if (p.department) {
