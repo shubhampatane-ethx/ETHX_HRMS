@@ -1,22 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Check, Copy, Edit3, HardHat, KeyRound, Plus, RefreshCw, Search, Trash2, TrendingUp, UserCheck, Users, UserX, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Copy, HardHat, Plus, RefreshCw, Search, Users } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
-import { dmy, dmyHm, errMsg, getMyDocuments, isoDate, useAsync } from "../../lib/employeePortal";
+import { dmy, errMsg, isoDate, useAsync } from "../../lib/employeePortal";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
 import { HrRecordForm } from "../../components/hr/HrRecordForm";
 import { Button, Card, DateField, LinkField } from "../../components/ui/primitives";
 import { Field, Grid, inputCls, Modal, Notice, Tabs } from "../../components/employee/EmployeeShell";
 import { TRACKS } from "../../lib/gradeChart";
-import CareerGrades, { CareerModal } from "./CareerGrades";
-import { ensureDepartment, ensureDesignation, standingOf } from "../../lib/careerProgress";
+import CareerGrades from "./CareerGrades";
+import { ensureDepartment, ensureDesignation } from "../../lib/careerProgress";
 import { isStandardDesignation, STANDARD_DESIGNATIONS } from "../../lib/designations";
 import { createContractor } from "../../lib/contractors";
 import { listAssignments, parseAssignment } from "../../lib/assignments";
-import { assetLabel, assetsHeldBy } from "../../lib/assetTracking";
 import { alertDialog, confirmDialog, notify } from "../../components/ui/dialogs";
-import { ProfileRecords } from "../../components/employee/ProfileRecords";
+import EmployeeProfile from "./EmployeeProfile";
 
 const ALL_DEPARTMENTS = "All Departments";
 
@@ -295,6 +294,7 @@ export default function Employees({ contractorsOnly = false }) {
     return map;
   }, [assignments.data]);
   const [state, setState] = useState("loading");
+  const [refreshKey, setRefreshKey] = useState(0);
   const [editing, setEditing] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [loginFor, setLoginFor] = useState(null);
@@ -341,6 +341,7 @@ export default function Employees({ contractorsOnly = false }) {
 
   async function load() {
     setState("loading");
+    setRefreshKey((k) => k + 1);
     try {
       const opts = { limit: 0, orderBy: "creation desc" };
       // Before setup has run there's no contractor field, so there are simply no contractors to list.
@@ -376,6 +377,7 @@ export default function Employees({ contractorsOnly = false }) {
     if (!(await confirmDialog(`Delete ${employee.employee_name || employee.name}? This cannot be undone.`))) return;
     try {
       await frappe.deleteDoc("Employee", employee.name);
+      setDetail(null);
       load();
     } catch (error) {
       alertDialog({ tone: "error", message: errMsg(error, "Couldn't delete this employee.") });
@@ -387,8 +389,16 @@ export default function Employees({ contractorsOnly = false }) {
     setEditing(null);
   }
 
+  // The open profile, kept up to date with the list after a save.
+  const profile = detail ? employees.find((e) => e.name === detail.name) || detail : null;
+
   return (
     <div className="space-y-5">
+      {profile && <EmployeeProfile employee={profile} refreshKey={refreshKey} isAdmin={isAdmin} onChanged={load} onBack={() => setDetail(null)}
+        onEdit={() => { setEditing(profile.name); setFormOpen(true); }} onLogin={() => setLoginFor(profile)} onDelete={() => removeEmployee(profile)}
+        onRejoin={() => setLeaver({ row: profile, kind: "rejoin" })} onRemove={() => setLeaver({ row: profile, kind: "remove" })} />}
+
+      {!profile && <>
       <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -407,10 +417,11 @@ export default function Employees({ contractorsOnly = false }) {
 
       {!contractorsOnly && <Tabs value={view} onChange={(v) => setParams((p) => { const next = new URLSearchParams(p); if (v === "list") next.delete("view"); else next.set("view", v); return next; })} tabs={[{ id: "list", label: "Employees" }, { id: "grades", label: "Grades & Roles" }]} />}
       {view === "grades" && <CareerGrades />}
+      </>}
 
       {formOpen && companies.data && <HrRecordForm modal title={editing ? `Edit Employee · ${employees.find((r) => r.name === editing)?.employee_name || editing}` : "New Employee"} doctype="Employee" fields={withCompanies(editing ? FIELDS : NEW_FIELDS, companies.data)} recordName={editing} defaults={companies.data.length === 1 ? { company: companies.data[0] } : undefined} validate={validateEmployee} preview={!editing} afterSave={editing ? undefined : createLoginAfterSave} onCancel={closeForm} onSaved={(saved, extra) => { closeForm(); load(); reportLogin(saved, extra); }} />}
 
-      {view === "list" && <Card className="overflow-hidden p-5">
+      {!profile && view === "list" && <Card className="overflow-hidden p-5">
         {/* search, filters, sort (BUG-005) */}
         <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(220px,2fr)_repeat(5,minmax(0,1fr))]">
           <div className="relative"><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" /><input aria-label="Search Employees" className={`${inputCls} pl-8`} placeholder="Search name, code, email, role…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
@@ -429,7 +440,7 @@ export default function Employees({ contractorsOnly = false }) {
         {state === "loading" && <div className="flex h-40 items-center justify-center text-[13px] text-[var(--color-text-muted)]">Loading employees...</div>}
         {state === "error" && <div className="p-6 text-[13px] text-[var(--color-text-muted)]">Could not load employee records. Check your permissions and connection.</div>}
         {state === "ready" && <Grid columns={[
-          { key: "employee_name", label: "Name", render: (row) => <div><button type="button" onClick={() => setDetail(row)} className="text-left font-medium text-[var(--color-text)] hover:text-[var(--color-red-hover)] hover:underline">{row.employee_name || row.name}</button><div className="text-[11px] text-[var(--color-text-faint)]">{row.name}</div>{row._issues.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{row._issues.map((i) => <span key={i} className="rounded bg-[color-mix(in_srgb,var(--color-amber)_15%,transparent)] px-1.5 py-px text-[10px] font-semibold text-[var(--color-amber)]">{i}</span>)}</div>}</div> },
+          { key: "employee_name", label: "Name", render: (row) => <div><span className="font-medium text-[var(--color-text)]">{row.employee_name || row.name}</span><div className="text-[11px] text-[var(--color-text-faint)]">{row.name}</div>{row._issues.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{row._issues.map((i) => <span key={i} className="rounded bg-[color-mix(in_srgb,var(--color-amber)_15%,transparent)] px-1.5 py-px text-[10px] font-semibold text-[var(--color-amber)]">{i}</span>)}</div>}</div> },
           ...(contractorsOnly ? [
             { key: "user_id", label: "Email" },
             { key: "_projects", label: "Projects and Roles", render: (row) => [...(projectsOf[row.user_id] || []), ...(projectsOf[row.name] || [])].join(", ") || "—" },
@@ -444,16 +455,8 @@ export default function Employees({ contractorsOnly = false }) {
             : loginEnabled[row.user_id] === 0
               ? <span className="text-[var(--color-text-muted)]" title={row.user_id}>Disabled</span>
               : <span className="text-[var(--color-green)]" title={row.user_id}>Active</span> },
-          { key: "_actions", label: "", render: (row) => <div className="flex items-center justify-end gap-1">
-            {isAdmin && row.status === "Left" && <>
-              <button type="button" title="Bring This Employee Back as Active" onClick={() => setLeaver({ row, kind: "rejoin" })} className="flex items-center gap-1 rounded px-1.5 py-1 text-[12px] text-[var(--color-green)] hover:bg-[var(--color-surface-2)]"><UserCheck size={14} /> Rejoin</button>
-              <button type="button" title="Close this employee's access, or delete the record" onClick={() => setLeaver({ row, kind: "remove" })} className="mr-1 flex items-center gap-1 rounded px-1.5 py-1 text-[12px] text-[var(--color-red-hover)] hover:bg-[var(--color-surface-2)]"><UserX size={14} /> Remove</button>
-            </>}
-            <button type="button" title={row.user_id ? "Reset password" : "Create login"} onClick={() => setLoginFor(row)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><KeyRound size={14} /></button>
-            <button type="button" title="Edit Employee" onClick={() => { setEditing(row.name); setFormOpen(true); }} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Edit3 size={14} /></button>
-            <button type="button" title="Delete Employee" onClick={() => removeEmployee(row)} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><Trash2 size={14} /></button>
-          </div> },
-        ]} rows={shown} empty={employees.length ? "No one matches these filters." : contractorsOnly ? "No contractors yet." : "No employees found."} />}
+          { key: "_open", label: "", className: "w-8", render: () => <ChevronRight size={16} className="text-[var(--color-text-faint)]" /> },
+        ]} rows={shown} onRowClick={(row) => setDetail(row)} rowTitle="Open Employee Profile" empty={employees.length ? "No one matches these filters." : contractorsOnly ? "No contractors yet." : "No employees found."} />}
         {state === "ready" && pages > 1 && (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--color-text-muted)]">
             <span>Showing {(current - 1) * PAGE_SIZE + 1}–{Math.min(current * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
@@ -466,7 +469,6 @@ export default function Employees({ contractorsOnly = false }) {
         )}
       </Card>}
 
-      {detail && <EmployeeDetail employee={detail} onChanged={load} onClose={() => setDetail(null)} onEdit={() => { setEditing(detail.name); setFormOpen(true); setDetail(null); }} onLogin={() => { setLoginFor(detail); setDetail(null); }} />}
       {loginFor && <LoginModal employee={loginFor} onClose={() => setLoginFor(null)} onDone={load} />}
       {leaver?.kind === "rejoin" && <RejoinModal employee={leaver.row} onClose={() => setLeaver(null)} onDone={(text, ok) => { setLeaver(null); load(); alertDialog({ tone: ok ? "info" : "error", title: ok ? "Employee Rejoined" : "Rejoined, With Problems", message: text }); }} />}
       {leaver?.kind === "remove" && <RemoveModal employee={leaver.row} onClose={() => setLeaver(null)} onDone={(text) => { setLeaver(null); load(); alertDialog({ tone: "info", title: "Employee Removed", message: text }); }} />}
@@ -721,203 +723,6 @@ function LoginModal({ employee, onClose, onDone }) {
   );
 }
 
-/* ----------------------------- full employee details ----------------------------- */
-
-const SKIP = new Set(["name", "owner", "creation", "modified", "modified_by", "docstatus", "idx", "doctype", "naming_series", "amended_from", "lft", "rgt", "old_parent", "image", "parent", "parentfield", "parenttype", "unsaved"]);
-const GROUPS = [
-  ["Employment", ["employee", "employee_name", "first_name", "middle_name", "last_name", "company", "department", "designation", "branch", "grade", "employment_type", "status", "date_of_joining", "scheduled_confirmation_date", "final_confirmation_date", "contract_end_date", "notice_number_of_days", "date_of_retirement", "relieving_date", "reason_for_leaving", "reports_to", "leave_policy", "holiday_list", "default_shift", "attendance_device_id", "expense_approver", "leave_approver", "shift_request_approver", "payroll_cost_center", "cost_center", "ctc", "salary_currency", "salary_mode", "bank_name", "bank_ac_no", "iban"]],
-  ["Personal", ["salutation", "gender", "date_of_birth", "blood_group", "marital_status", "family_background", "health_details", "bio"]],
-  ["Contact", ["cell_number", "personal_email", "company_email", "prefered_contact_email", "prefered_email", "current_address", "current_accommodation_type", "permanent_address", "permanent_accommodation_type"]],
-  ["Documents & insurance", ["passport_number", "valid_upto", "date_of_issue", "place_of_issue", "health_insurance_provider", "health_insurance_no"]],
-  ["Sign-in", ["user_id", "create_user_permission"]],
-];
-// Always shown at the top of the details, with "—" when not filled in, so missing contact / ID details are obvious.
-const KEY_DETAILS = [["Mobile Number", "cell_number"], ["Personal Email", "personal_email"], ["Company Email", "company_email"], ["Login Email", "user_id"], ["PAN Number", "custom_pan_number"], ["Aadhaar Number", "custom_aadhaar_number"], ["Employee Grade", "grade"]];
-const RECORD_TABLES = ["custom_family_members", "education", "external_work_history"];
-const EMERGENCY = [["Name", "person_to_be_contacted"], ["Relation", "relation"], ["Phone", "emergency_phone_number"]];
-const PROFILE_TABS = [{ id: "overview", label: "Overview" }, { id: "personal", label: "Personal & Contact" }, { id: "records", label: "Family, Education & Experience" }, { id: "more", label: "Assets & Login" }];
-const pretty = (k) => k.replace(/^custom_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-function show(v) {
-  if (v === 1 || v === "1") return "Yes";
-  if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.length > 10 ? dmyHm(v) : dmy(v);
-  return String(v).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-}
-const filled = (v) => v !== null && v !== undefined && v !== "" && v !== 0 && v !== "0" && typeof v !== "object";
-
-/** Grade, track, time in grade and next step; Promote appears once the employee is due (crossed the stage). */
-function CareerSection({ c, onPromote }) {
-  const yrs = (n) => (n == null ? "—" : n < 1 ? `${Math.round(n * 12)} month${Math.round(n * 12) === 1 ? "" : "s"}` : `${n.toFixed(1)} years`);
-  const rows = [
-    ["Grade", c.grade || "Not set"],
-    ["Career Track", c.track || (c.suggestedTrack ? `${c.suggestedTrack} (suggested)` : "Not set")],
-    ["Time in Grade", c.grade ? `${yrs(c.inGrade)}${c.lastPromotion ? ` (since promotion on ${dmy(c.lastPromotion)})` : " (since joining)"}` : "—"],
-    ["Next Grade · Target", c.next ? `${c.next}${c.target ? ` · ${c.target.titles.join(" / ")}` : ""}` : c.onLadder ? "Highest grade" : "—"],
-  ];
-  return (
-    <section>
-      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">Career</h3>
-      <dl className="grid grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2">
-        {rows.map(([k, v]) => <div key={k}><dt className="text-[11px] text-[var(--color-text-faint)]">{k}</dt><dd className="text-[13px] text-[var(--color-text)]">{v}</dd></div>)}
-      </dl>
-      {c.due ? (
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[color-mix(in_srgb,var(--color-green)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-green)_8%,transparent)] px-3 py-2.5">
-          <p className="text-[12.5px] text-[var(--color-text)]"><b className="font-semibold text-[var(--color-green)]">Due for promotion.</b> {yrs(c.inGrade)} in {c.grade}; the minimum for this grade is {c.minYears} year{c.minYears === 1 ? "" : "s"}.</p>
-          <Button onClick={onPromote}><TrendingUp size={14} /> Promote to {c.next}</Button>
-        </div>
-      ) : c.next && c.dueFrom ? (
-        <p className="mt-2 text-[12px] text-[var(--color-text-muted)]">Due for promotion from {dmy(c.dueFrom)} ({c.minYears} year{c.minYears === 1 ? "" : "s"} in {c.grade}).</p>
-      ) : !c.onLadder ? (
-        <p className="mt-2 text-[12px] text-[var(--color-text-muted)]">Set a grade under Employees › Grades &amp; Roles to track promotions.</p>
-      ) : null}
-    </section>
-  );
-}
-
-function EmployeeDetail({ employee, onClose, onEdit, onLogin, onChanged }) {
-  const [promoting, setPromoting] = useState(false);
-  const [tab, setTab] = useState("overview");
-  const q = useAsync(async () => {
-    const doc = await frappe.getDoc("Employee", employee.name);
-    const career = await standingOf(doc).catch(() => null);
-    let login = null;
-    if (doc.user_id) { try { login = await frappe.getDoc("User", doc.user_id); } catch { /* HR may not be allowed to read users */ } }
-    const groups = await frappe.getList("Employee Group Table", { parent: "Employee Group", filters: [["employee", "=", doc.name]], fields: ["parent"], limit: 0 }).then((rows) => rows.map((r) => r.parent)).catch(() => null);
-    const assets = await assetsHeldBy(doc.name).catch(() => null);
-    return { doc, login, groups, assets, career };
-  }, [employee.name]);
-  const career = q.data?.career;
-  const doc = q.data?.doc;
-  const login = q.data?.login;
-
-  const used = new Set(["custom_employee_group", ...KEY_DETAILS.map(([, k]) => k), ...EMERGENCY.map(([, k]) => k)]);
-  const memberOf = [...new Set([...(q.data?.groups || []), doc?.custom_employee_group].filter(Boolean))];
-  const keyRows = doc ? [...KEY_DETAILS.map(([label, k]) => [label, filled(doc[k]) ? show(doc[k]) : "—"]), ["Employee Group", memberOf.join(", ") || "—"]] : [];
-  const groups = doc ? GROUPS.map(([title, keys]) => {
-    const rows = keys.filter((k) => filled(doc[k])).map((k) => { used.add(k); return [pretty(k), show(doc[k])]; });
-    return [title, rows];
-  }) : [];
-  const other = doc ? Object.keys(doc).filter((k) => !used.has(k) && !SKIP.has(k) && filled(doc[k])).map((k) => [pretty(k), show(doc[k])]) : [];
-  const tables = doc ? Object.keys(doc).filter((k) => Array.isArray(doc[k]) && doc[k].length && !RECORD_TABLES.includes(k)) : [];
-  const records = doc ? { ...Object.fromEntries(RECORD_TABLES.map((k) => [k, doc[k] || []])), available: "custom_family_members" in doc } : null;
-  const emergencyRows = doc ? EMERGENCY.map(([label, k]) => [label, filled(doc[k]) ? show(doc[k]) : "—"]) : [];
-  const section = (title, rows) => (
-    <section key={title}>
-      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{title}</h3>
-      <dl className="grid grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2">
-        {rows.map(([k, v]) => <div key={k}><dt className="text-[11px] text-[var(--color-text-faint)]">{k}</dt><dd className="text-[13px] text-[var(--color-text)]">{v}</dd></div>)}
-      </dl>
-    </section>
-  );
-  const byTitle = Object.fromEntries(groups);
-  async function saveRecords(table, rows) {
-    await frappe.updateDoc("Employee", doc.name, { [table]: rows });
-    q.reload();
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-[15px] font-semibold text-[var(--color-text)]">{employee.employee_name || employee.name}</h2>
-            <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{employee.name}{employee.designation ? ` · ${employee.designation}` : ""}{employee.company ? ` · ${employee.company}` : ""}</p>
-          </div>
-          <button type="button" onClick={onClose} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><X size={16} /></button>
-        </div>
-
-        {q.loading && !doc && <p className="py-8 text-center text-[13px] text-[var(--color-text-muted)]">Loading details…</p>}
-        {q.error && <p className="text-[13px] text-[var(--color-red-hover)]">{errMsg(q.error, "Couldn't load this employee.")}</p>}
-
-        {doc && <Tabs value={tab} onChange={setTab} tabs={PROFILE_TABS.map((t) => (t.id === "records" ? { ...t, count: RECORD_TABLES.reduce((n, k) => n + (doc[k]?.length || 0), 0) || undefined } : t))} />}
-
-        {doc && tab === "overview" && (
-          <div className="space-y-5 pt-4">
-            {career && doc.status === "Active" && !Number(doc.custom_is_contractor) && <CareerSection c={career} onPromote={() => setPromoting(true)} />}
-            {section("Contact & ID", keyRows)}
-            {byTitle.Employment?.length > 0 && section("Employment", byTitle.Employment)}
-          </div>
-        )}
-
-        {doc && tab === "personal" && (
-          <div className="space-y-5 pt-4">
-            {byTitle.Personal?.length > 0 ? section("Personal", byTitle.Personal) : <p className="text-[12.5px] text-[var(--color-text-muted)]">No personal details recorded yet. Use Edit Employee to add them.</p>}
-            {byTitle.Contact?.length > 0 && section("Contact & Address", byTitle.Contact)}
-            {section("Emergency Contact", emergencyRows)}
-            {(doc.custom_family_members || []).some((m) => Number(m.emergency_contact)) && <p className="-mt-3 text-[11.5px] text-[var(--color-text-faint)]">Also marked as emergency contacts: {(doc.custom_family_members || []).filter((m) => Number(m.emergency_contact)).map((m) => `${m.member_name} (${m.relationship}${m.phone ? `, ${m.phone}` : ""})`).join("; ")}</p>}
-            {byTitle["Documents & insurance"]?.length > 0 && section("Passport & Insurance", byTitle["Documents & insurance"])}
-          </div>
-        )}
-
-        {doc && tab === "records" && (
-          <div className="pt-4">
-            <ProfileRecords records={records} onSave={saveRecords} hrView who={employee.employee_name || "this employee"} />
-          </div>
-        )}
-
-        {doc && tab === "more" && (
-          <div className="space-y-5 pt-4">
-            {q.data?.assets && (
-              <section>
-                <h3 className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">
-                  <span>Assets With {employee.employee_name?.split(" ")[0] || "This Employee"} ({q.data.assets.length})</span>
-                  <Link to="/hr/assets" className="normal-case tracking-normal text-[var(--color-red-hover)] hover:underline">Asset Management</Link>
-                </h3>
-                {q.data.assets.length === 0 ? <p className="text-[12px] text-[var(--color-text-muted)]">No company assets are with {employee.employee_name || "this employee"}.</p> : (
-                  <>
-                    {doc.status === "Left" && <p className="mb-2 rounded-md border border-[var(--color-red-deep)] bg-[var(--color-red-wash)] px-3 py-2 text-[12px] text-[var(--color-red-hover)]">This employee has left but still holds {q.data.assets.length} asset(s) - recover them and record the return on Asset Management.</p>}
-                    <div className="overflow-x-auto rounded-md border border-[var(--color-border)]">
-                      <table className="w-full text-left text-[12px]">
-                        <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-text-muted)]"><th className="px-3 py-1.5 font-medium">Asset</th><th className="px-3 py-1.5 font-medium">Where</th><th className="px-3 py-1.5 font-medium">Since</th><th className="px-3 py-1.5 font-medium">Condition</th></tr></thead>
-                        <tbody>{q.data.assets.map((a) => <tr key={a.name} className="border-b border-[var(--color-border)] last:border-0"><td className="px-3 py-1.5 text-[var(--color-text)]"><b className="font-medium">{assetLabel(a)}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{[a.asset_name, a.asset_category, a.custom_serial_number && `S/N ${a.custom_serial_number}`].filter(Boolean).join(" · ")}</span></td><td className="px-3 py-1.5 text-[var(--color-text)]">{a.location || "—"}</td><td className="px-3 py-1.5 text-[var(--color-text)]">{a.custom_assigned_on ? dmy(a.custom_assigned_on) : "—"}</td><td className="px-3 py-1.5 text-[var(--color-text)]">{Number(a.docstatus) === 0 ? "Draft" : a.custom_condition || "—"}</td></tr>)}</tbody>
-                      </table>
-                    </div>
-                  </>
-                )}
-              </section>
-            )}
-
-            {doc.user_id && (
-              <section>
-                <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">Portal Login</h3>
-                {login ? (
-                  <dl className="grid grid-cols-1 gap-x-8 gap-y-2.5 sm:grid-cols-2">
-                    {[["Account", login.enabled ? "Enabled" : "Disabled"], ["Last login", dmyHm(login.last_login) || "Never"], ["Last active", dmyHm(login.last_active) || "—"], ["Roles", (login.roles || []).map((r) => r.role).join(", ") || "—"]].map(([k, v]) => <div key={k}><dt className="text-[11px] text-[var(--color-text-faint)]">{k}</dt><dd className="text-[13px] text-[var(--color-text)]">{v}</dd></div>)}
-                  </dl>
-                ) : <p className="text-[12px] text-[var(--color-text-muted)]">Login details aren't visible to your account.</p>}
-              </section>
-            )}
-
-            {byTitle["Sign-in"]?.length > 0 && section("Sign-in", byTitle["Sign-in"])}
-            {other.length > 0 && section("Other Details", other)}
-            {tables.map((k) => {
-              const cols = [...new Set(doc[k].flatMap((r) => Object.keys(r)))].filter((c) => !SKIP.has(c) && doc[k].some((r) => filled(r[c]))).slice(0, 6);
-              return (
-                <section key={k}>
-                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{pretty(k)}</h3>
-                  <div className="overflow-x-auto rounded-md border border-[var(--color-border)]">
-                    <table className="w-full text-left text-[12px]">
-                      <thead><tr className="border-b border-[var(--color-border)] text-[var(--color-text-muted)]">{cols.map((c) => <th key={c} className="px-3 py-1.5 font-medium">{pretty(c)}</th>)}</tr></thead>
-                      <tbody>{doc[k].map((r, i) => <tr key={r.name || i} className="border-b border-[var(--color-border)] last:border-0">{cols.map((c) => <td key={c} className="px-3 py-1.5 text-[var(--color-text)]">{filled(r[c]) ? show(r[c]) : "—"}</td>)}</tr>)}</tbody>
-                    </table>
-                  </div>
-                </section>
-              );
-            })}
-            <EmployeeFiles employee={employee} />
-            <p className="text-[11px] text-[var(--color-text-faint)]">Created {dmyHm(doc.creation)} by {doc.owner} · last changed {dmyHm(doc.modified)} by {doc.modified_by}</p>
-          </div>
-        )}
-
-        {promoting && career && <CareerModal mode="promote" emp={career} onClose={() => setPromoting(false)} onSaved={(msg) => { setPromoting(false); notify({ tone: "success", title: msg }); q.reload(); onChanged?.(); }} />}
-        <div className="mt-5 flex justify-end gap-2">
-          <Button variant="secondary" onClick={onLogin}><KeyRound size={14} /> {employee.user_id ? "Reset Password" : "Create Login"}</Button>
-          <Button onClick={onEdit}><Edit3 size={14} /> Edit Employee</Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /** A contractor is created here by HR, then the Administrator or a Project Manager assigns them a role under Assignments. */
 function ContractorModal({ onClose, onSaved }) {
   const [f, setF] = useState({ name: "", email: "", password: "", company: "", branch: "", joining: new Date().toISOString().slice(0, 10) });
@@ -951,24 +756,5 @@ function ContractorModal({ onClose, onSaved }) {
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create Contractor"}</Button></div>
       </form>
     </Modal>
-  );
-}
-
-/** Documents on the employee's record: what they uploaded (PAN, Aadhaar, bank) and what HR attached. */
-function EmployeeFiles({ employee }) {
-  const files = useAsync(() => getMyDocuments(employee.name), [employee.name]);
-  if (!files.data?.length) return null;
-  return (
-    <section className="mt-4">
-      <h3 className="mb-2 text-[13px] font-semibold text-[var(--color-text)]">Documents</h3>
-      <ul className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
-        {files.data.map((d) => (
-          <li key={d.name} className="flex items-center justify-between gap-3 px-3 py-2 text-[12.5px]">
-            <span className="min-w-0 truncate text-[var(--color-text)]">{d.file_name}</span>
-            <a href={d.file_url} target="_blank" rel="noreferrer" className="shrink-0 text-[var(--color-red-hover)] hover:underline">Open</a>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

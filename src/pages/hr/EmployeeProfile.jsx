@@ -1,0 +1,645 @@
+// The full employee profile HR opens from Employees (a row, or ?open= from the app-wide search), laid out as in the
+// ETHX Employee Profile Screen Guide: a summary header shown on every section, a section list on the left, and one
+// section at a time on the right (Overview, Personal, Employment, Education, Documents, Family, Prior Employment,
+// Leave, Compensation, Journey, Separation, Audit).
+import { useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowLeft, Camera, Edit3, Eye, EyeOff, KeyRound, Trash2, TrendingUp, Upload, UserCheck, UserX } from "lucide-react";
+import { frappe } from "../../lib/api/frappeClient";
+import { dmy, dmyHm, errMsg, getLeaveApplications, getLeaveBalance, getMyDocuments, money, useAsync } from "../../lib/employeePortal";
+import { Button } from "../../components/ui/primitives";
+import { Async, Empty, Field, inputCls, Modal, Notice, StatusPill } from "../../components/employee/EmployeeShell";
+import { ProfileRecords } from "../../components/employee/ProfileRecords";
+import { CareerModal } from "./CareerGrades";
+import { standingOf } from "../../lib/careerProgress";
+import { assetLabel, assetsHeldBy } from "../../lib/assetTracking";
+import { confirmDialog, notify } from "../../components/ui/dialogs";
+
+const SECTIONS = [
+  ["Profile", [["overview", "Overview"], ["personal", "Personal"], ["employment", "Employment"], ["education", "Education"], ["documents", "Documents"], ["family", "Family & Nominees"], ["prior", "Prior Employment"]]],
+  ["Work & History", [["leave", "Leave"], ["compensation", "Compensation"], ["journey", "Journey"], ["separation", "Separation"], ["audit", "Audit"]]],
+];
+const TITLES = {
+  overview: ["Employee Overview", "The employee's summary, work snapshot and what's still missing from their record."],
+  personal: ["Personal and Contact Details", "Identity, contact information and addresses, grouped. Identity numbers are masked."],
+  employment: ["Official and Employment Details", "The employee's work assignment, reporting line and schedule."],
+  education: ["Education and Certifications", "Qualifications and credentials, most recent first."],
+  documents: ["Document Vault", "Uploads organised by document type, and what still needs action."],
+  family: ["Family, Dependants and Nominees", "Emergency contacts, dependants and family members."],
+  prior: ["Previous Employers", "Work history before joining, with prior experience counted once for overlapping periods."],
+  leave: ["Leave Balance and Requests", "The employee's current balances, requests and the next action."],
+  compensation: ["Salary Structure and Payroll Setup", "The active salary structure, past versions and payroll setup."],
+  journey: ["Employee Journey and History", "A dated timeline from joining to the latest approved change."],
+  separation: ["Separation and Exit", "The exit request, clearance and handover."],
+  audit: ["Audit and Change History", "Who changed what on this employee record, and when."],
+};
+
+const TONE = { green: "var(--color-green)", amber: "var(--color-amber)", red: "var(--color-red-hover)", blue: "var(--color-blue, #3b82f6)", muted: "var(--color-text-muted)" };
+const Pill = ({ tone = "muted", children }) => <span className="inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ background: `color-mix(in srgb, ${TONE[tone]} 14%, transparent)`, color: TONE[tone] }}>{children}</span>;
+const initials = (n) => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+const has = (v) => v !== null && v !== undefined && v !== "" && v !== 0 && v !== "0";
+const val = (v) => (has(v) ? v : "—");
+const date = (v) => (v ? dmy(v) : "—");
+const mask = (v) => (has(v) ? `•••• ${String(v).slice(-4)}` : "—");
+const yearsSince = (iso) => (iso ? (Date.now() - new Date(iso).getTime()) / (365.25 * 86400000) : null);
+function tenure(iso) {
+  const y = yearsSince(iso);
+  if (y == null || y < 0) return "—";
+  const months = Math.floor(y * 12);
+  const yy = Math.floor(months / 12), mm = months % 12;
+  return [yy && `${yy} year${yy === 1 ? "" : "s"}`, mm && `${mm} month${mm === 1 ? "" : "s"}`].filter(Boolean).join(" ") || "Less than a month";
+}
+
+/** A white card with a title, like the guide's "Work snapshot" and "Position and reporting" boxes. */
+function Box({ title, action, children, className = "" }) {
+  return (
+    <section className={`rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 ${className}`}>
+      {(title || action) && <div className="mb-3 flex items-center justify-between gap-3"><h3 className="text-[15px] font-semibold text-[var(--color-text)]">{title}</h3>{action}</div>}
+      {children}
+    </section>
+  );
+}
+
+/** Label-over-value pairs in 2 or 3 columns, with a rule under each, as in the guide. */
+function Facts({ items, cols = 3 }) {
+  return (
+    <dl className={`grid grid-cols-1 gap-x-8 sm:grid-cols-2 ${cols === 3 ? "lg:grid-cols-3" : ""}`}>
+      {items.filter(Boolean).map(([k, v]) => (
+        <div key={k} className="border-b border-[var(--color-border)] py-2.5">
+          <dt className="text-[11.5px] text-[var(--color-text-muted)]">{k}</dt>
+          <dd className="mt-0.5 break-words text-[13.5px] font-semibold text-[var(--color-text)]">{v ?? "—"}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Table({ head, rows, empty }) {
+  if (!rows.length) return <p className="py-4 text-[12.5px] text-[var(--color-text-muted)]">{empty}</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-[12.5px]">
+        <thead><tr className="bg-[var(--color-surface-2)] text-[11px] font-semibold text-[var(--color-text-muted)]">{head.map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 first:rounded-l-md last:rounded-r-md">{h}</th>)}</tr></thead>
+        <tbody className="divide-y divide-[var(--color-border)]">{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={`px-3 py-2.5 align-middle text-[var(--color-text)] ${j === 0 ? "font-semibold" : ""}`}>{c}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function Callout({ tone = "amber", title, children }) {
+  return (
+    <div className="rounded-xl px-4 py-3" style={{ background: `color-mix(in srgb, ${TONE[tone]} 10%, transparent)` }}>
+      <p className="text-[13px] font-semibold" style={{ color: TONE[tone] }}>{title}</p>
+      <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{children}</p>
+    </div>
+  );
+}
+
+function Photo({ doc, size = 128, rounded = "rounded-2xl" }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className={`flex shrink-0 items-center justify-center overflow-hidden ${rounded} bg-[var(--color-red-wash)] font-semibold text-[var(--color-red-hover)]`} style={{ width: size, height: size, fontSize: size / 3 }}>
+      {doc.image && !failed ? <img src={doc.image} alt="" className="h-full w-full object-cover" onError={() => setFailed(true)} /> : initials(doc.employee_name)}
+    </span>
+  );
+}
+
+/* ------------------------------------ the page ------------------------------------ */
+
+export default function EmployeeProfile({ employee, refreshKey, isAdmin, onBack, onEdit, onLogin, onDelete, onRejoin, onRemove, onChanged }) {
+  const [section, setSection] = useState("overview");
+  const q = useAsync(async () => {
+    const doc = await frappe.getDoc("Employee", employee.name);
+    const names = [doc.reports_to].filter(Boolean);
+    const people = names.length ? await frappe.getList("Employee", { filters: [["name", "in", names]], fields: ["name", "employee_name"], limit: 0 }).catch(() => []) : [];
+    const groups = await frappe.getList("Employee Group Table", { parent: "Employee Group", filters: [["employee", "=", doc.name]], fields: ["parent"], limit: 0 }).then((r) => r.map((x) => x.parent)).catch(() => []);
+    const files = await getMyDocuments(doc.name).catch(() => []);
+    return { doc, manager: people.find((p) => p.name === doc.reports_to)?.employee_name || doc.reports_to, groups: [...new Set([...groups, doc.custom_employee_group].filter(Boolean))], files };
+  }, [employee.name, refreshKey]);
+  const doc = q.data?.doc;
+  const name = employee.employee_name || employee.name;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--color-text-muted)]">
+        <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"><ArrowLeft size={14} /> Employees</button>
+        <span>/</span><span className="text-[var(--color-text)]">Employee Profile</span>
+      </div>
+
+      {/* Summary header, shown on every section */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-[22px] font-bold text-[var(--color-text)]">{name}</h2>
+            <StatusPill status={employee.status} />
+            {Number(employee.custom_is_contractor) ? <Pill tone="blue">Contractor</Pill> : null}
+          </div>
+          <p className="mt-1 text-[13.5px] text-[var(--color-text-muted)]">{[employee.designation, employee.department].filter(Boolean).join("  /  ") || employee.name}</p>
+        </div>
+        <div className="flex flex-wrap gap-8 border-[var(--color-border)] sm:border-l sm:pl-8">
+          <div><p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Work Location</p><p className="mt-1 text-[14px] font-semibold text-[var(--color-text)]">{doc?.branch || "—"}</p></div>
+          <div><p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Joined</p><p className="mt-1 text-[14px] font-semibold text-[var(--color-text)]">{date(employee.date_of_joining)}</p></div>
+          <div><p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Company</p><p className="mt-1 text-[14px] font-semibold text-[var(--color-text)]">{employee.company || "—"}</p></div>
+        </div>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-[230px_minmax(0,1fr)]">
+        {/* Section list */}
+        <nav className="h-fit rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 lg:sticky lg:top-4">
+          <div className="mb-3 hidden items-center gap-3 px-1 lg:flex">
+            {doc ? <Photo doc={doc} size={44} rounded="rounded-xl" /> : <span className="h-11 w-11 rounded-xl bg-[var(--color-surface-2)]" />}
+            <div className="min-w-0"><p className="truncate text-[13.5px] font-semibold text-[var(--color-text)]">{name}</p><p className="text-[11.5px] text-[var(--color-text-muted)]">{employee.name}</p></div>
+          </div>
+          <div className="flex gap-1 overflow-x-auto lg:block">
+            {SECTIONS.map(([group, items]) => (
+              <div key={group} className="flex gap-1 lg:mb-3 lg:block">
+                <p className="mb-1 mt-2 hidden px-2 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-faint)] lg:block">{group}</p>
+                {items.map(([id, label]) => (
+                  <button key={id} type="button" onClick={() => setSection(id)} className={`block shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-left text-[13px] transition-colors lg:w-full ${section === id ? "bg-[var(--color-red-wash)] font-semibold text-[var(--color-red-hover)] lg:border-l-[3px] lg:border-[var(--color-red-hover)]" : "text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"}`}>{label}</button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </nav>
+
+        <div className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-[20px] font-bold text-[var(--color-text)]">{TITLES[section][0]}</h2>
+              <p className="mt-0.5 text-[13px] text-[var(--color-text-muted)]">{TITLES[section][1]}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {isAdmin && employee.status === "Left" && <>
+                <Button variant="secondary" onClick={onRejoin}><UserCheck size={14} /> Rejoin</Button>
+                <Button variant="secondary" onClick={onRemove}><UserX size={14} /> Remove</Button>
+              </>}
+              <Button variant="secondary" onClick={onLogin}><KeyRound size={14} /> {employee.user_id ? "Reset Password" : "Create Login"}</Button>
+              <Button variant="secondary" onClick={onDelete} title="Delete Employee"><Trash2 size={14} /> Delete</Button>
+              <Button onClick={onEdit}><Edit3 size={14} /> Edit Profile</Button>
+            </div>
+          </div>
+
+          {q.loading && !doc && <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-10 text-center text-[13px] text-[var(--color-text-muted)]">Loading the profile…</div>}
+          {q.error && <Notice>{errMsg(q.error, "Couldn't load this employee.")}</Notice>}
+          {doc && (
+            <>
+              {section === "overview" && <Overview data={q.data} reload={q.reload} onChanged={onChanged} />}
+              {section === "personal" && <Personal doc={doc} />}
+              {section === "employment" && <Employment data={q.data} />}
+              {["education", "family", "prior"].includes(section) && <Records doc={doc} section={section} reload={q.reload} who={name} />}
+              {section === "documents" && <Documents data={q.data} reload={q.reload} />}
+              {section === "leave" && <Leave doc={doc} />}
+              {section === "compensation" && <Compensation doc={doc} />}
+              {section === "journey" && <Journey doc={doc} />}
+              {section === "separation" && <Separation doc={doc} />}
+              {section === "audit" && <Audit doc={doc} />}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------ overview ------------------------------------ */
+
+function checklistOf(doc, files) {
+  const file = (re) => files.some((f) => re.test(f.file_name || ""));
+  const rows = [
+    ["Employment Record", doc.department && doc.designation && doc.date_of_joining ? "Complete" : "Incomplete"],
+    ["Personal Details", doc.date_of_birth && doc.cell_number && doc.current_address ? "Complete" : "Incomplete"],
+    ["Emergency Contact", doc.person_to_be_contacted && doc.emergency_phone_number ? "Complete" : (doc.custom_family_members || []).some((m) => Number(m.emergency_contact)) ? "Complete" : "Missing"],
+    ["PAN", doc.custom_pan_number ? (file(/pan/i) ? "Verified" : "Pending Review") : "Missing"],
+    ["Aadhaar / Identity Proof", doc.custom_aadhaar_number ? (file(/aadha?ar|identity/i) ? "Verified" : "Pending Review") : "Missing"],
+    ["Bank Details", doc.bank_ac_no ? "Complete" : "Missing"],
+    ["Portal Login", doc.user_id ? "Complete" : "Missing"],
+  ];
+  return rows;
+}
+const CHECK_TONE = { Complete: "green", Verified: "green", "Pending Review": "amber", Incomplete: "amber", Missing: "red" };
+
+function Overview({ data, reload, onChanged }) {
+  const { doc, manager, files } = data;
+  const [promoting, setPromoting] = useState(false);
+  const career = useAsync(() => standingOf(doc).catch(() => null), [doc.name, doc.modified]);
+  const checks = checklistOf(doc, files);
+  const done = checks.filter(([, s]) => ["Complete", "Verified"].includes(s)).length;
+  const c = career.data;
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]">
+        <Box>
+          <PhotoEditor doc={doc} reload={reload} onChanged={onChanged} />
+          <h3 className="mt-4 text-[20px] font-bold text-[var(--color-text)]">{doc.employee_name}</h3>
+          <p className="mt-0.5 text-[13.5px] text-[var(--color-text-muted)]">{doc.designation || "No designation"}</p>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {doc.employment_type && <Pill tone="green">{doc.employment_type}</Pill>}
+            {doc.grade && <Pill tone="blue">Grade {doc.grade}</Pill>}
+            {doc.custom_career_track && <Pill>{doc.custom_career_track}</Pill>}
+          </div>
+          <div className="mt-4 border-t border-[var(--color-border)] pt-3">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Work Email</p>
+            <p className="mt-1 break-all text-[13.5px] font-semibold text-[var(--color-text)]">{doc.company_email || doc.user_id || "—"}</p>
+            {doc.cell_number && <><p className="mt-3 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Mobile</p><p className="mt-1 text-[13.5px] font-semibold text-[var(--color-text)]">{doc.cell_number}</p></>}
+          </div>
+        </Box>
+        <div className="space-y-4">
+          <Box title="Work Snapshot">
+            <Facts cols={2} items={[["Employee ID", doc.employee_number ? `${doc.name} · ${doc.employee_number}` : doc.name], ["Department", val(doc.department)], ["Reporting Manager", val(manager)], ["Location", val(doc.branch)], ["Date Joined", date(doc.date_of_joining)], ["Employment Status", val(doc.status)]]} />
+          </Box>
+          <Box title="Profile Checklist" action={<span className="text-[12px] text-[var(--color-text-muted)]">{done} of {checks.length} complete</span>}>
+            <ul className="divide-y divide-[var(--color-border)]">
+              {checks.map(([k, s]) => <li key={k} className="flex items-center justify-between gap-3 py-2.5 text-[13.5px] text-[var(--color-text)]"><span>{k}</span><Pill tone={CHECK_TONE[s]}>{s}</Pill></li>)}
+            </ul>
+          </Box>
+        </div>
+      </div>
+      {c && doc.status === "Active" && !Number(doc.custom_is_contractor) && (
+        <Box title="Career">
+          <Facts cols={2} items={[["Grade", c.grade || "Not set"], ["Career Track", c.track || (c.suggestedTrack ? `${c.suggestedTrack} (suggested)` : "Not set")], ["Time in Grade", c.grade ? `${c.inGrade == null ? "—" : c.inGrade < 1 ? `${Math.round(c.inGrade * 12)} months` : `${c.inGrade.toFixed(1)} years`}${c.lastPromotion ? ` (since ${dmy(c.lastPromotion)})` : " (since joining)"}` : "—"], ["Next Grade", c.next ? `${c.next}${c.target ? ` · ${c.target.titles.join(" / ")}` : ""}` : c.onLadder ? "Highest grade" : "—"]]} />
+          {c.due ? (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2.5" style={{ background: "color-mix(in srgb, var(--color-green) 10%, transparent)" }}>
+              <p className="text-[12.5px] text-[var(--color-text)]"><b className="text-[var(--color-green)]">Due for promotion.</b> The minimum for {c.grade} is {c.minYears} year{c.minYears === 1 ? "" : "s"}.</p>
+              <Button onClick={() => setPromoting(true)}><TrendingUp size={14} /> Promote to {c.next}</Button>
+            </div>
+          ) : c.next && c.dueFrom ? <p className="mt-2 text-[12px] text-[var(--color-text-muted)]">Due for promotion from {dmy(c.dueFrom)}.</p> : null}
+        </Box>
+      )}
+      {promoting && c && <CareerModal mode="promote" emp={c} onClose={() => setPromoting(false)} onSaved={(msg) => { setPromoting(false); notify({ tone: "success", title: msg }); reload(); onChanged?.(); }} />}
+    </div>
+  );
+}
+
+function PhotoEditor({ doc, reload, onChanged }) {
+  const input = useRef(null);
+  const [busy, setBusy] = useState(false);
+  async function upload(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type)) return notify({ tone: "error", title: "Choose an Image", message: "The photo must be a JPG, PNG or WebP image." });
+    if (file.size > 5 * 1024 * 1024) return notify({ tone: "error", title: "Photo Too Large", message: "Choose an image under 5 MB." });
+    setBusy(true);
+    try {
+      const f = await frappe.uploadFile(file, { doctype: "Employee", docname: doc.name, isPrivate: false });
+      await frappe.updateDoc("Employee", doc.name, { image: f.file_url });
+      notify({ tone: "success", title: "Photo Updated" });
+      reload(); onChanged?.();
+    } catch (x) { notify({ tone: "error", title: "Couldn't Upload the Photo", message: errMsg(x) }); }
+    setBusy(false);
+  }
+  async function remove() {
+    if (!(await confirmDialog({ title: "Remove Photo", message: `Remove ${doc.employee_name}'s photo?`, confirmLabel: "Remove", danger: true }))) return;
+    setBusy(true);
+    try { await frappe.updateDoc("Employee", doc.name, { image: null }); reload(); onChanged?.(); }
+    catch (x) { notify({ tone: "error", title: "Couldn't Remove the Photo", message: errMsg(x) }); }
+    setBusy(false);
+  }
+  return (
+    <div>
+      <Photo doc={doc} />
+      <input ref={input} type="file" accept="image/*" className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
+      <div className="mt-2 flex items-center gap-3 text-[12.5px] font-semibold">
+        <button type="button" disabled={busy} onClick={() => input.current?.click()} className="inline-flex items-center gap-1.5 text-[var(--color-red-hover)] hover:underline disabled:opacity-50"><Camera size={13} /> {busy ? "Working…" : doc.image ? "Replace Photo" : "Upload Photo"}</button>
+        {doc.image && !busy && <button type="button" onClick={remove} className="text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)] hover:underline">Remove</button>}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------ personal ------------------------------------ */
+
+function Personal({ doc }) {
+  const [reveal, setReveal] = useState(false);
+  const age = yearsSince(doc.date_of_birth);
+  const same = doc.current_address && doc.permanent_address && doc.current_address.trim() === doc.permanent_address.trim();
+  const fam = (doc.custom_family_members || []).filter((m) => Number(m.emergency_contact));
+  return (
+    <div className="space-y-4">
+      <Box title="Identity">
+        <Facts items={[["First Name", val(doc.first_name)], ["Middle Name", val(doc.middle_name)], ["Last Name", val(doc.last_name)], ["Full Name", val(doc.employee_name)], ["Gender", val(doc.gender)], ["Date of Birth", doc.date_of_birth ? `${dmy(doc.date_of_birth)}${age ? ` (${Math.floor(age)} yrs)` : ""}` : "—"], ["Blood Group", val(doc.blood_group)], ["Marital Status", val(doc.marital_status)], doc.salutation && ["Salutation", doc.salutation]]} />
+      </Box>
+      <Box title="Identity Numbers" action={<button type="button" onClick={() => setReveal(!reveal)} className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline">{reveal ? <><EyeOff size={13} /> Hide</> : <><Eye size={13} /> Show</>}</button>}>
+        <Facts items={[["PAN Number", reveal ? val(doc.custom_pan_number) : mask(doc.custom_pan_number)], ["Aadhaar Number", reveal ? val(doc.custom_aadhaar_number) : mask(doc.custom_aadhaar_number)], ["Passport Number", reveal ? val(doc.passport_number) : mask(doc.passport_number)], doc.passport_number && ["Passport Valid Until", date(doc.valid_upto)], doc.passport_number && ["Place of Issue", val(doc.place_of_issue)]]} />
+      </Box>
+      <Box title="Contact">
+        <Facts items={[["Mobile Number", val(doc.cell_number)], ["Personal Email", val(doc.personal_email)], ["Company Email", val(doc.company_email)]]} />
+      </Box>
+      <Box title="Address">
+        <div className="grid gap-4 md:grid-cols-2">
+          <div><p className="text-[11.5px] text-[var(--color-text-muted)]">Current Address</p><p className="mt-1 whitespace-pre-line text-[13.5px] font-semibold text-[var(--color-text)]">{val(doc.current_address)}</p></div>
+          <div><p className="text-[11.5px] text-[var(--color-text-muted)]">Permanent Address {same && <Pill tone="green">Same as Current</Pill>}</p><p className="mt-1 whitespace-pre-line text-[13.5px] font-semibold text-[var(--color-text)]">{val(doc.permanent_address)}</p></div>
+        </div>
+      </Box>
+      <Box title="Emergency Contact">
+        <Facts items={[["Name", val(doc.person_to_be_contacted)], ["Relation", val(doc.relation)], ["Phone", val(doc.emergency_phone_number)]]} />
+        {fam.length > 0 && <p className="mt-2 text-[12px] text-[var(--color-text-muted)]">Also marked as emergency contacts: {fam.map((m) => `${m.member_name} (${m.relationship}${m.phone ? `, ${m.phone}` : ""})`).join("; ")}</p>}
+      </Box>
+      {(doc.health_insurance_provider || doc.health_insurance_no) && <Box title="Health Insurance"><Facts items={[["Provider", val(doc.health_insurance_provider)], ["Policy Number", val(doc.health_insurance_no)]]} /></Box>}
+    </div>
+  );
+}
+
+/* ------------------------------------ employment ------------------------------------ */
+
+function Employment({ data }) {
+  const { doc, manager, groups } = data;
+  const probation = doc.custom_probation_status
+    ? `${doc.custom_probation_status}${doc.custom_confirmed_on ? ` ${dmy(doc.custom_confirmed_on)}` : doc.custom_probation_end ? ` · ends ${dmy(doc.custom_probation_end)}` : ""}`
+    : doc.final_confirmation_date ? `Confirmed ${dmy(doc.final_confirmation_date)}` : doc.scheduled_confirmation_date ? `Due ${dmy(doc.scheduled_confirmation_date)}` : "—";
+  return (
+    <div className="space-y-4">
+      <Box title="Position and Reporting">
+        <Facts items={[["Employee ID", doc.name], ["Entity", val(doc.company)], ["Joining Date", date(doc.date_of_joining)], ["Department", val(doc.department)], ["Designation", val(doc.designation)], ["Reporting Manager", val(manager)], ["Grade", val(doc.grade)], ["Career Track", val(doc.custom_career_track)], ["Branch / Location", val(doc.branch)], ["Employment Type", val(doc.employment_type)], ["Cost Centre", val(doc.payroll_cost_center)], ["Tenure", tenure(doc.date_of_joining)]]} />
+      </Box>
+      <Box title="Work Policies">
+        <Facts items={[["Shift", val(doc.default_shift)], ["Holiday List", val(doc.holiday_list)], ["Notice Period", has(doc.notice_number_of_days) ? `${doc.notice_number_of_days} days` : "—"], ["Probation / Confirmation", probation], ["Contract End", date(doc.contract_end_date)], ["Retirement Date", date(doc.date_of_retirement)], ["Work Email", val(doc.company_email)], ["Attendance ID", val(doc.attendance_device_id)], ["Employee Code", val(doc.employee_number)]]} />
+      </Box>
+      <Box title="Approvers and Groups">
+        <Facts items={[["Leave Approver", val(doc.leave_approver)], ["Expense Approver", val(doc.expense_approver)], ["Shift Approver", val(doc.shift_request_approver)], ["Employee Groups", groups.join(", ") || "—"], ["Portal Login", val(doc.user_id)]]} />
+      </Box>
+    </div>
+  );
+}
+
+/* ------------------------------ education, family, prior ------------------------------ */
+
+const ONLY = { education: "education", family: "custom_family_members", prior: "external_work_history" };
+function Records({ doc, section, reload, who }) {
+  const records = { custom_family_members: doc.custom_family_members || [], education: doc.education || [], external_work_history: doc.external_work_history || [], available: "custom_family_members" in doc };
+  async function save(table, rows) { await frappe.updateDoc("Employee", doc.name, { [table]: rows }); reload(); }
+  return (
+    <div className="space-y-4">
+      {section === "family" && (
+        <Box title="Emergency Contact"><Facts items={[["Name", val(doc.person_to_be_contacted)], ["Relation", val(doc.relation)], ["Phone", val(doc.emergency_phone_number)]]} /></Box>
+      )}
+      <ProfileRecords records={records} onSave={save} hrView who={who} only={ONLY[section]} />
+    </div>
+  );
+}
+
+/* ------------------------------------ documents ------------------------------------ */
+
+const DOC_TYPES = [
+  ["Identity Proof (Aadhaar)", "Required", /aadha?ar|identity/i, "custom_aadhaar_number"],
+  ["PAN Card", "Required", /\bpan\b|pan[\s_-]?card/i, "custom_pan_number"],
+  ["Address Proof", "Required", /address/i],
+  ["Résumé", "Required", /resume|résumé|\bcv\b/i],
+  ["Appointment / Offer Letter", "Required", /appointment|offer/i],
+  ["Experience / Relieving Letter", "If Applicable", /experience|relieving/i],
+  ["Previous Payslips", "If Applicable", /payslip|salary[\s_-]?slip/i],
+  ["Bank Proof", "If Applicable", /bank|cheque|passbook/i, "bank_ac_no"],
+  ["Passport", "If Applicable", /passport/i, "passport_number"],
+  ["Driving Licence", "If Applicable", /driving|licen[cs]e/i],
+];
+
+function Documents({ data, reload }) {
+  const { doc, files } = data;
+  const [uploading, setUploading] = useState(false);
+  const rows = DOC_TYPES.map(([label, req, re, field]) => {
+    const matched = files.filter((f) => re.test(f.file_name || ""));
+    const status = matched.length ? "Uploaded" : field && doc[field] ? "Number Only" : "Not Uploaded";
+    return { label, req, matched, status };
+  });
+  const missing = rows.filter((r) => r.req === "Required" && r.status !== "Uploaded");
+  const tone = { Uploaded: "green", "Number Only": "amber", "Not Uploaded": "muted" };
+  return (
+    <div className="space-y-4">
+      <Box title="Employee File Checklist" action={<Button onClick={() => setUploading(true)}><Upload size={14} /> Upload Document</Button>}>
+        <Table head={["Document", "Requirement", "Versions", "Latest Upload", "Status"]} empty="" rows={rows.map((r) => [
+          r.label, r.req, r.matched.length ? `v${r.matched.length}` : "—",
+          r.matched[0] ? <a href={r.matched[0].file_url} target="_blank" rel="noreferrer" className="text-[var(--color-red-hover)] hover:underline">{dmy(r.matched[0].creation)}</a> : "—",
+          <Pill tone={tone[r.status]}>{r.status}</Pill>,
+        ])} />
+      </Box>
+      {missing.length > 0 && <Callout title="Needs Action">{missing.map((r) => r.label).join(", ")} {missing.length === 1 ? "is" : "are"} still missing. Use Upload Document and pick the document type.</Callout>}
+      <Box title={`All Files (${files.length})`}>
+        <Table head={["File", "Uploaded", "By", "Access", ""]} empty="No files are attached to this employee yet." rows={files.map((f) => [
+          <span className="break-all">{f.file_name}</span>, dmyHm(f.creation), f.owner, Number(f.is_private) ? "Private" : "Public",
+          <a href={f.file_url} target="_blank" rel="noreferrer" className="font-semibold text-[var(--color-red-hover)] hover:underline">Open</a>,
+        ])} />
+      </Box>
+      {uploading && <UploadModal doc={doc} onClose={() => setUploading(false)} onDone={() => { setUploading(false); reload(); }} />}
+    </div>
+  );
+}
+
+function UploadModal({ doc, onClose, onDone }) {
+  const [type, setType] = useState(DOC_TYPES[0][0]);
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function submit(e) {
+    e.preventDefault();
+    if (!file) return setErr("Choose a file to upload.");
+    if (file.size > 10 * 1024 * 1024) return setErr("The file must be under 10 MB.");
+    setBusy(true); setErr("");
+    try {
+      // The type goes in the file name, so the checklist can match it.
+      const named = new File([file], `${type.replace(/[^\w\s-]/g, "").trim()} - ${file.name}`, { type: file.type });
+      await frappe.uploadFile(named, { doctype: "Employee", docname: doc.name, isPrivate: true });
+      notify({ tone: "success", title: "Document Uploaded", message: `${type} added to ${doc.employee_name}'s file.` });
+      onDone();
+    } catch (x) { setErr(errMsg(x, "Couldn't upload the document.")); setBusy(false); }
+  }
+  return (
+    <Modal title={`Upload Document · ${doc.employee_name}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <Field label="Document Type"><select className={inputCls} value={type} onChange={(e) => setType(e.target.value)}>{DOC_TYPES.map(([l]) => <option key={l}>{l}</option>)}</select></Field>
+        <Field label="File" hint="PDF, image or Word file, up to 10 MB. Stored privately: only HR and the employee can open it."><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx" className={inputCls} onChange={(e) => setFile(e.target.files?.[0] || null)} /></Field>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Uploading…" : "Upload"}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
+/* ------------------------------------ leave ------------------------------------ */
+
+function Leave({ doc }) {
+  const data = useAsync(async () => {
+    const [balances, apps] = await Promise.all([getLeaveBalance(doc.name).catch(() => []), getLeaveApplications(doc.name, 50).catch(() => [])]);
+    return { balances, apps };
+  }, [doc.name]);
+  return (
+    <Async state={data}>
+      {({ balances, apps }) => {
+        const pending = apps.filter((a) => a.status === "Open" && Number(a.docstatus) === 0);
+        const pendingDays = pending.reduce((n, a) => n + (Number(a.total_leave_days) || 0), 0);
+        return (
+          <div className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {balances.slice(0, 3).map((b) => <div key={b.leave_type} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3"><p className="text-[12px] text-[var(--color-text-muted)]">{b.leave_type} Available</p><p className="mt-1 text-[22px] font-bold text-[var(--color-text)]">{b.remaining} day{b.remaining === 1 ? "" : "s"}</p><p className="text-[11px] text-[var(--color-text-faint)]">{b.total} allocated · {b.taken} used</p></div>)}
+              <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3"><p className="text-[12px] text-[var(--color-text-muted)]">Leave Awaiting Approval</p><p className="mt-1 text-[22px] font-bold text-[var(--color-text)]">{pendingDays} day{pendingDays === 1 ? "" : "s"}</p><p className="text-[11px] text-[var(--color-text-faint)]">{pending.length} request{pending.length === 1 ? "" : "s"}</p></div>
+            </div>
+            {balances.length > 0 && (
+              <Box title="Balances">
+                <Table head={["Leave Type", "Entitlement", "Used", "Pending", "Available"]} empty="" rows={balances.map((b) => [b.leave_type, b.total, b.taken, b.pending, <b>{b.remaining}</b>])} />
+              </Box>
+            )}
+            <Box title="Request History">
+              <Table head={["Request", "Type", "Dates", "Duration", "Approver", "Status"]} empty="No leave requests yet." rows={apps.map((a) => [
+                a.name, a.leave_type, a.from_date === a.to_date ? dmy(a.from_date) : `${dmy(a.from_date)} – ${dmy(a.to_date)}`,
+                `${Number(a.total_leave_days) || 0} day${Number(a.total_leave_days) === 1 ? "" : "s"}${Number(a.half_day) ? " (half)" : ""}`,
+                a.leave_approver_name || a.leave_approver || "—", <StatusPill status={Number(a.docstatus) === 0 && a.status === "Open" ? "Pending" : a.status} />,
+              ])} />
+            </Box>
+            {pending[0] && <Callout tone="green" title="Approval Owner">{pending[0].name} is with {pending[0].leave_approver_name || pending[0].leave_approver || "the leave approver"}. Balances and attendance update when it's approved.</Callout>}
+            {!balances.length && <p className="text-[12px] text-[var(--color-text-muted)]">No leave is allocated to {doc.employee_name} for this period. Allocate leave from Time & Leave › Leave.</p>}
+          </div>
+        );
+      }}
+    </Async>
+  );
+}
+
+/* ------------------------------------ compensation ------------------------------------ */
+
+function Compensation({ doc }) {
+  const [reveal, setReveal] = useState(false);
+  const data = useAsync(() => frappe.getList("Salary Structure Assignment", { filters: [["employee", "=", doc.name], ["docstatus", "<", 2]], fields: ["name", "salary_structure", "from_date", "base", "variable", "currency", "docstatus"], orderBy: "from_date desc", limit: 0 }).catch((e) => (e?.response?.status === 403 ? null : [])), [doc.name]);
+  const cur = doc.salary_currency || "INR";
+  return (
+    <div className="space-y-4">
+      <Box title="Pay Summary">
+        <Facts items={[["Current CTC (Annual)", has(doc.ctc) ? money(doc.ctc, cur) : "—"], ["Monthly (CTC ÷ 12)", has(doc.ctc) ? money(doc.ctc / 12, cur) : "—"], ["Currency", cur], ["Salary Mode", val(doc.salary_mode)], ["Payroll Cost Centre", val(doc.payroll_cost_center)], ["Grade", val(doc.grade)]]} />
+      </Box>
+      <Box title="Bank and Statutory Setup" action={<button type="button" onClick={() => setReveal(!reveal)} className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline">{reveal ? <><EyeOff size={13} /> Hide</> : <><Eye size={13} /> Show</>}</button>}>
+        <Facts items={[["Bank", val(doc.bank_name)], ["Account Number", reveal ? val(doc.bank_ac_no) : mask(doc.bank_ac_no)], ["IFSC / IBAN", reveal ? val(doc.iban || doc.custom_ifsc_code) : mask(doc.iban || doc.custom_ifsc_code)], ["PAN", reveal ? val(doc.custom_pan_number) : mask(doc.custom_pan_number)], ["Bank Details", doc.bank_ac_no ? <Pill tone="green">Recorded</Pill> : <Pill tone="red">Missing</Pill>], ["PAN Status", doc.custom_pan_number ? <Pill tone="green">Recorded</Pill> : <Pill tone="red">Missing</Pill>]]} />
+      </Box>
+      <Box title="Salary Structure History">
+        {data.loading ? <p className="text-[12.5px] text-[var(--color-text-muted)]">Loading…</p> : data.data === null ? <p className="text-[12.5px] text-[var(--color-text-muted)]">Your account can't see salary structures. Payroll or the Administrator can.</p> : (
+          <Table head={["Effective From", "Structure", "Base", "Variable", "Status"]} empty="No salary structure has been assigned yet. Assign one from Expenses & Payroll › Payroll." rows={data.data.map((s, i) => [
+            dmy(s.from_date), s.salary_structure, money(s.base, s.currency || cur), has(s.variable) ? money(s.variable, s.currency || cur) : "—",
+            Number(s.docstatus) === 0 ? <Pill tone="amber">Draft</Pill> : i === data.data.findIndex((x) => Number(x.docstatus) === 1) ? <Pill tone="green">Active</Pill> : <Pill>Superseded</Pill>,
+          ])} />
+        )}
+      </Box>
+    </div>
+  );
+}
+
+/* ------------------------------------ journey ------------------------------------ */
+
+const KIND_TONE = { Joining: "blue", Employment: "green", Career: "blue", Transfer: "amber", Pay: "green", Exit: "red" };
+
+function Journey({ doc }) {
+  const [kind, setKind] = useState("");
+  const data = useAsync(async () => {
+    const list = (dt, fields, df) => frappe.getList(dt, { filters: [["employee", "=", doc.name], ["docstatus", "=", 1]], fields, orderBy: `${df} desc`, limit: 20 }).catch(() => []);
+    const [promos, transfers, pay, exits] = await Promise.all([
+      list("Employee Promotion", ["name", "promotion_date"], "promotion_date"),
+      list("Employee Transfer", ["name", "transfer_date", "new_company", "company"], "transfer_date"),
+      list("Salary Structure Assignment", ["name", "from_date", "salary_structure", "base", "currency"], "from_date"),
+      frappe.getList("Employee Separation", { filters: [["employee", "=", doc.name], ["docstatus", "<", 2]], fields: ["name", "boarding_begins_on", "resignation_letter_date", "creation"], limit: 5 }).catch(() => []),
+    ]);
+    const detail = async (dt, name, table) => (await frappe.getDoc(dt, name).catch(() => null))?.[table] || [];
+    const events = [{ date: doc.date_of_joining, kind: "Joining", title: `Joined ${doc.company}`, text: [doc.designation, doc.department, doc.branch].filter(Boolean).join(", ") }];
+    if (doc.custom_confirmed_on || doc.final_confirmation_date) events.push({ date: doc.custom_confirmed_on || doc.final_confirmation_date, kind: "Employment", title: "Probation Confirmed", text: "Employment confirmed after probation" });
+    for (const p of promos) {
+      const rows = await detail("Employee Promotion", p.name, "promotion_details");
+      events.push({ date: p.promotion_date, kind: "Career", title: "Promotion", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || p.name, ref: p.name });
+    }
+    for (const t of transfers) {
+      const rows = await detail("Employee Transfer", t.name, "transfer_details");
+      events.push({ date: t.transfer_date, kind: "Transfer", title: t.new_company && t.new_company !== t.company ? `Transferred to ${t.new_company}` : "Transfer", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || t.name, ref: t.name });
+    }
+    for (const s of pay) events.push({ date: s.from_date, kind: "Pay", title: "Salary Structure Assigned", text: `${s.salary_structure}${has(s.base) ? ` · base ${money(s.base, s.currency || "INR")}` : ""}`, ref: s.name });
+    for (const x of exits) events.push({ date: x.resignation_letter_date || x.boarding_begins_on || String(x.creation).slice(0, 10), kind: "Exit", title: "Exit Started", text: `Separation ${x.name}`, ref: x.name });
+    if (doc.relieving_date) events.push({ date: doc.relieving_date, kind: "Exit", title: "Last Working Day", text: doc.reason_for_leaving || "Relieved" });
+    return events.filter((e) => e.date).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  }, [doc.name, doc.modified]);
+  return (
+    <Async state={data}>
+      {(events) => {
+        const kinds = [...new Set(events.map((e) => e.kind))];
+        const shown = events.filter((e) => !kind || e.kind === kind);
+        return (
+          <Box title="Employee Timeline" action={<select aria-label="Event Type" className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-1 text-[12px] text-[var(--color-text)]" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All Event Types</option>{kinds.map((k) => <option key={k}>{k}</option>)}</select>}>
+            {shown.length === 0 ? <Empty text="No events yet." /> : (
+              <ol className="relative mt-2">
+                {shown.map((e, i) => (
+                  <li key={i} className="grid grid-cols-[100px_20px_minmax(0,1fr)] gap-3 pb-6 last:pb-0 sm:grid-cols-[120px_20px_minmax(0,1fr)_auto]">
+                    <span className="pt-0.5 text-[13px] font-semibold text-[var(--color-text-muted)]">{dmy(e.date)}</span>
+                    <span className="relative flex justify-center">
+                      <span className="z-10 mt-1.5 h-3 w-3 rounded-full bg-[var(--color-red-hover)]" />
+                      {i < shown.length - 1 && <span className="absolute top-3 h-[calc(100%+12px)] w-px bg-[var(--color-border-strong)]" />}
+                    </span>
+                    <div className="min-w-0"><p className="text-[14.5px] font-semibold text-[var(--color-text)]">{e.title}</p><p className="mt-0.5 text-[12.5px] text-[var(--color-text-muted)]">{e.text}</p></div>
+                    <span className="hidden sm:block"><Pill tone={KIND_TONE[e.kind]}>{e.kind}</Pill></span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Box>
+        );
+      }}
+    </Async>
+  );
+}
+
+/* ------------------------------------ separation ------------------------------------ */
+
+function Separation({ doc }) {
+  const data = useAsync(async () => {
+    const exits = await frappe.getList("Employee Separation", { filters: [["employee", "=", doc.name], ["docstatus", "<", 2]], fields: ["name", "boarding_status", "resignation_letter_date", "boarding_begins_on", "docstatus", "creation"], orderBy: "creation desc", limit: 5 }).catch(() => []);
+    const tasks = exits[0] ? ((await frappe.getDoc("Employee Separation", exits[0].name).catch(() => null))?.activities || []) : [];
+    const assets = await assetsHeldBy(doc.name).catch(() => []);
+    return { exits, tasks, assets };
+  }, [doc.name]);
+  return (
+    <Async state={data}>
+      {({ exits, tasks, assets }) => {
+        const ex = exits[0];
+        return (
+          <div className="space-y-4">
+            <Box title="Exit Request" action={<Link to="/hr/lifecycle" className="text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline">Open Lifecycle</Link>}>
+              {!ex && !doc.relieving_date ? <p className="text-[12.5px] text-[var(--color-text-muted)]">No exit is in progress for {doc.employee_name}. Start one from Lifecycle › Exits.</p> : (
+                <Facts items={[["Exit Record", ex ? ex.name : "—"], ["Status", ex ? <StatusPill status={ex.boarding_status || (Number(ex.docstatus) === 1 ? "Submitted" : "Draft")} /> : val(doc.status)], ["Resignation Date", date(ex?.resignation_letter_date || doc.resignation_letter_date)], ["Notice Period", has(doc.notice_number_of_days) ? `${doc.notice_number_of_days} days` : "—"], ["Last Working Day", date(doc.relieving_date)], ["Reason", val(doc.reason_for_leaving)]]} />
+              )}
+            </Box>
+            {tasks.length > 0 && (
+              <Box title="Clearance Tasks">
+                <Table head={["Task", "Owner", "Due", "Status"]} empty="" rows={tasks.map((t) => [t.activity_name, t.user || t.role || "—", date(t.begin_on), <Pill tone={t.task ? "amber" : "muted"}>{t.task ? "Task Created" : "Not Started"}</Pill>])} />
+              </Box>
+            )}
+            <Box title={`Assets to Return (${assets.length})`}>
+              <Table head={["Asset", "Where", "Since"]} empty={`No company assets are with ${doc.employee_name}.`} rows={assets.map((a) => [assetLabel(a), a.location || "—", date(a.custom_assigned_on)])} />
+            </Box>
+            <Box title="Access">
+              <Facts cols={2} items={[["Portal Login", doc.user_id || "No login"], ["Employment Status", val(doc.status)]]} />
+            </Box>
+          </div>
+        );
+      }}
+    </Async>
+  );
+}
+
+/* ------------------------------------ audit ------------------------------------ */
+
+const SENSITIVE = /pan|aadhaar|bank_ac|iban|passport|ctc|password/i;
+const pretty = (k) => k.replace(/^custom_/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const shown = (k, v) => (v === null || v === undefined || v === "" ? "empty" : SENSITIVE.test(k) ? "•••• (restricted)" : String(v).replace(/<[^>]*>/g, " ").slice(0, 80));
+
+function Audit({ doc }) {
+  const [field, setField] = useState("");
+  const data = useAsync(() => frappe.getList("Version", { filters: [["ref_doctype", "=", "Employee"], ["docname", "=", doc.name]], fields: ["name", "data", "owner", "creation"], orderBy: "creation desc", limit: 200 }).catch((e) => (e?.response?.status === 403 ? null : [])), [doc.name, doc.modified]);
+  const rows = useMemo(() => (data.data || []).flatMap((v) => {
+    let d; try { d = JSON.parse(v.data || "{}"); } catch { d = {}; }
+    const changes = (d.changed || []).map(([k, a, b]) => ({ k, text: `${pretty(k)}: ${shown(k, a)} → ${shown(k, b)}` }));
+    const tables = ["added", "removed", "row_changed"].flatMap((t) => (d[t] || []).map((r) => ({ k: r[0], text: `${pretty(r[0])}: row ${t === "added" ? "added" : t === "removed" ? "removed" : "changed"}` })));
+    return [...changes, ...tables].map((c) => ({ ...c, when: v.creation, who: v.owner }));
+  }), [data.data]);
+  const sections = [...new Set(rows.map((r) => pretty(r.k)))].sort();
+  const list = rows.filter((r) => !field || pretty(r.k) === field);
+  return (
+    <div className="space-y-4">
+      <Box title="Change History" action={sections.length > 0 && <select aria-label="Field" className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-1 text-[12px] text-[var(--color-text)]" value={field} onChange={(e) => setField(e.target.value)}><option value="">All Fields</option>{sections.map((s) => <option key={s}>{s}</option>)}</select>}>
+        {data.loading ? <p className="text-[12.5px] text-[var(--color-text-muted)]">Loading…</p> : data.data === null ? <p className="text-[12.5px] text-[var(--color-text-muted)]">Your account can't see the change history. The Administrator can.</p> : (
+          <Table head={["When", "Changed By", "Change"]} empty="No changes recorded since this employee was created." rows={list.map((r) => [dmyHm(r.when), r.who, <span className="font-normal">{r.text}</span>])} />
+        )}
+      </Box>
+      <p className="text-[11.5px] text-[var(--color-text-faint)]">Created {dmyHm(doc.creation)} by {doc.owner} · last changed {dmyHm(doc.modified)} by {doc.modified_by}. Identity, bank and pay values are masked.</p>
+    </div>
+  );
+}
+

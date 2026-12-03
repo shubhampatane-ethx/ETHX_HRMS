@@ -169,7 +169,9 @@ function RowForm({ table, initial, onCancel, onSubmit }) {
  * records: { custom_family_members, education, external_work_history, available }; onSave(table, rows) saves one
  * whole list. hrView adds HR checks (overlapping employment). canEdit shows Add / Edit / Remove.
  */
-export function ProfileRecords({ records, onSave, canEdit = true, hrView = false, who = "this employee" }) {
+/** `only` (a table name) shows just that section, as the HR profile does. */
+export function ProfileRecords({ records, onSave, canEdit = true, hrView = false, who = "this employee", only }) {
+  const showing = (t) => !only || only === t;
   const [editing, setEditing] = useState(null); // { table, index | null }
   const family = records?.custom_family_members || [];
   const education = records?.education || [];
@@ -195,7 +197,7 @@ export function ProfileRecords({ records, onSave, canEdit = true, hrView = false
 
   return (
     <div className="space-y-4">
-      <Section icon={Users} title="Family & Dependants" sub="Family members, dependants and who to call in an emergency" count={family.length} canEdit={canEdit} onAdd={() => add("custom_family_members")} addLabel="Add Member">
+      {showing("custom_family_members") && <Section icon={Users} title="Family & Dependants" sub="Family members, dependants and who to call in an emergency" count={family.length} canEdit={canEdit} onAdd={() => add("custom_family_members")} addLabel="Add Member">
         {family.length === 0 ? <Empty text={`No family members recorded for ${who}.`} canEdit={canEdit} onAdd={() => add("custom_family_members")} addLabel="Add Family Member" /> : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[12.5px]">
@@ -215,9 +217,9 @@ export function ProfileRecords({ records, onSave, canEdit = true, hrView = false
             </table>
           </div>
         )}
-      </Section>
+      </Section>}
 
-      <Section icon={GraduationCap} title="Education" sub="Qualifications, most recent first" count={education.length} canEdit={canEdit} onAdd={() => add("education")} addLabel="Add Qualification">
+      {showing("education") && <Section icon={GraduationCap} title="Education" sub="Qualifications, most recent first" count={education.length} canEdit={canEdit} onAdd={() => add("education")} addLabel="Add Qualification">
         {education.length === 0 ? <Empty text={`No qualifications recorded for ${who}.`} canEdit={canEdit} onAdd={() => add("education")} addLabel="Add Qualification" /> : (
           <ul className="divide-y divide-[var(--color-border)]">
             {education.map((q, i) => ({ q, i })).sort((x, y) => (Number(y.q.year_of_passing) || 0) - (Number(x.q.year_of_passing) || 0)).map(({ q, i }) => (
@@ -232,9 +234,9 @@ export function ProfileRecords({ records, onSave, canEdit = true, hrView = false
             ))}
           </ul>
         )}
-      </Section>
+      </Section>}
 
-      <Section icon={Briefcase} title="Previous Employers" sub={exp.dated ? `Prior experience: ${duration(exp.months)}${exp.overlaps.size ? " (overlapping periods counted once)" : ""}` : "Work history before joining"} count={work.length} canEdit={canEdit} onAdd={() => add("external_work_history")} addLabel="Add Employer">
+      {showing("external_work_history") && <Section icon={Briefcase} title="Previous Employers" sub={exp.dated ? `Prior experience: ${duration(exp.months)}${exp.overlaps.size ? " (overlapping periods counted once)" : ""}` : "Work history before joining"} count={work.length} canEdit={canEdit} onAdd={() => add("external_work_history")} addLabel="Add Employer">
         {work.length === 0 ? <Empty text={`No previous employers recorded for ${who}.`} canEdit={canEdit} onAdd={() => add("external_work_history")} addLabel="Add Previous Employer" /> : (
           <ul className="divide-y divide-[var(--color-border)]">
             {work.map((w, i) => ({ w, i })).sort((x, y) => String(y.w.custom_from_date || "").localeCompare(String(x.w.custom_from_date || ""))).map(({ w, i }) => (
@@ -250,7 +252,7 @@ export function ProfileRecords({ records, onSave, canEdit = true, hrView = false
             ))}
           </ul>
         )}
-      </Section>
+      </Section>}
 
       {editing && (
         <RowForm

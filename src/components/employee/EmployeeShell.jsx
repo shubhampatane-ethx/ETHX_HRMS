@@ -197,7 +197,8 @@ export const chipCls = (active) =>
   `shrink-0 rounded-md border px-2.5 py-1 text-[12px] transition-colors ${active ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`;
 
 /** The app's standard table: framed, with a shaded header row. columns: [{ key, label, render?, className? }] */
-export function Grid({ columns, rows, empty = "Nothing here yet.", rowKey = (r, i) => r.name ?? i }) {
+/** `onRowClick` makes each whole row open its record (by click, or Enter / Space when focused). */
+export function Grid({ columns, rows, empty = "Nothing here yet.", rowKey = (r, i) => r.name ?? i, onRowClick, rowTitle }) {
   if (!rows?.length) return <Empty text={empty} />;
   return (
     <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
@@ -209,7 +210,7 @@ export function Grid({ columns, rows, empty = "Nothing here yet.", rowKey = (r, 
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={rowKey(r, i)} className="border-b border-[var(--color-border)] transition-colors last:border-0 hover:bg-[color-mix(in_srgb,var(--color-surface-2)_60%,transparent)]">
+            <tr key={rowKey(r, i)} {...(onRowClick ? { onClick: () => onRowClick(r), onKeyDown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onRowClick(r); } }, tabIndex: 0, role: "button", title: rowTitle } : {})} className={`border-b border-[var(--color-border)] transition-colors last:border-0 hover:bg-[color-mix(in_srgb,var(--color-surface-2)_60%,transparent)] ${onRowClick ? "cursor-pointer outline-none focus-visible:bg-[var(--color-surface-2)]" : ""}`}>
               {columns.map((c) => <td key={c.key} className={`px-3.5 py-2.5 align-middle text-[var(--color-text)] ${c.className || ""}`}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>)}
             </tr>
           ))}
