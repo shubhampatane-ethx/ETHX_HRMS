@@ -201,7 +201,7 @@ export default function BrandStudio() {
     setError("");
     setMessage("");
     try {
-      const uploaded = await frappe.uploadFile(file, { doctype: "Company", docname: companyName, isPrivate: false });
+      const uploaded = await frappe.uploadFile(file, { doctype: "Company", docname: companyName, isPrivate: false, allowDuplicate: true });
       if (!uploaded?.file_url) throw new Error("The upload did not return a public file URL.");
       await saveLogo(slot, uploaded.file_url);
       setMessage(`${slot.title} updated for ${shownName}.`);

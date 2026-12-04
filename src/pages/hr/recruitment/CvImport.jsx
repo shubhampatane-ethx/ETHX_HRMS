@@ -128,7 +128,7 @@ export function CvImport({ openings, onDone }) {
         if (it.action === "update" && it.dupOf?.name) {
           // New CV version for an existing profile: keep the recruiter's fields, flag what the new CV says differently.
           const a = it.dupOf;
-          const up = await frappe.uploadFile(it.file, { doctype: "Job Applicant", docname: a.name, isPrivate: true });
+          const up = await frappe.uploadFile(it.file, { doctype: "Job Applicant", docname: a.name, isPrivate: true, allowDuplicate: true });
           const diffs = [["Phone", a.phone_number, f.phone], ["Experience", a.custom_total_experience, f.experience], ["Location", a.custom_location, f.location], ["Title", a.custom_current_title, f.title]]
             .filter(([, was, now]) => now !== "" && now != null && String(was ?? "").trim() && String(was).trim().toLowerCase() !== String(now).trim().toLowerCase());
           await frappe.updateDoc("Job Applicant", a.name, { resume_attachment: up.file_url, custom_cv_text: it.text.slice(0, MAX_TEXT), custom_cv_hash: it.hash, custom_cv_updated_on: nowStamp(), ...(diffs.length ? { custom_needs_review: 1 } : {}) });

@@ -624,7 +624,7 @@ export async function acceptedForOpening(opening) {
 
 /** Files attached to a record (offer letters on a Job Offer, templates in the template folder). */
 export const attachedFiles = (doctype, name) => frappe.getList("File", { filters: [["attached_to_doctype", "=", doctype], ["attached_to_name", "=", name], ["is_folder", "=", 0]], fields: ["name", "file_name", "file_url", "creation"], orderBy: "creation asc", limit: 0 });
-export const offerTemplates = () => frappe.getList("File", { filters: [["folder", "=", OFFER_TEMPLATE_FOLDER], ["is_folder", "=", 0]], fields: ["name", "file_name", "file_url", "creation", "owner"], orderBy: "creation desc", limit: 0 });
+export const offerTemplates = () => frappe.getList("File", { filters: [["folder", "=", OFFER_TEMPLATE_FOLDER], ["is_folder", "=", 0]], fields: ["name", "file_name", "file_url", "creation", "owner", "file_size", "is_private"], orderBy: "creation desc", limit: 0 });
 export async function uploadOfferTemplate(file) {
   await ensureOfferTemplateFolder();
   return frappe.uploadFile(file, { isPrivate: true, folder: OFFER_TEMPLATE_FOLDER });

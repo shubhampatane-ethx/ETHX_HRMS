@@ -15,6 +15,7 @@ import { CareerModal } from "./CareerGrades";
 import { standingOf } from "../../lib/careerProgress";
 import { assetLabel, assetsHeldBy } from "../../lib/assetTracking";
 import { confirmDialog, notify } from "../../components/ui/dialogs";
+import { FileList, FilePreview } from "../../components/ui/FileList";
 
 const SECTIONS = [
   ["Profile", [["overview", "Overview"], ["personal", "Personal"], ["employment", "Employment"], ["education", "Education"], ["documents", "Documents"], ["family", "Family & Nominees"], ["prior", "Prior Employment"]]],
@@ -372,7 +373,7 @@ function PhotoEditor({ doc, reload, onChanged }) {
     if (file.size > 5 * 1024 * 1024) return notify({ tone: "error", title: "Photo Too Large", message: "Choose an image under 5 MB." });
     setBusy(true);
     try {
-      const f = await frappe.uploadFile(file, { doctype: "Employee", docname: doc.name, isPrivate: false });
+      const f = await frappe.uploadFile(file, { doctype: "Employee", docname: doc.name, isPrivate: false, allowDuplicate: true });
       await frappe.updateDoc("Employee", doc.name, { image: f.file_url });
       notify({ tone: "success", title: "Photo Updated" });
       reload(); onChanged?.();
@@ -525,7 +526,7 @@ const DOC_TYPES = [
   ["Identity Proof (Aadhaar)", "Required", /aadha?ar|identity/i, "custom_aadhaar_number"],
   ["PAN Card", "Required", /\bpan\b|pan[\s_-]?card/i, "custom_pan_number"],
   ["Address Proof", "Required", /address/i],
-  ["Résumé", "Required", /resume|résumé|\bcv\b/i],
+  ["Résumé", "Required", /resume|résumé|\brsum\b|\bcv\b/i],
   ["Appointment / Offer Letter", "Required", /appointment|offer/i],
   ["Experience / Relieving Letter", "If Applicable", /experience|relieving/i],
   ["Previous Payslips", "If Applicable", /payslip|salary[\s_-]?slip/i],
@@ -537,21 +538,18 @@ const DOC_TYPES = [
 function Documents({ data, reload }) {
   const { doc, files } = data;
   const [uploading, setUploading] = useState(null); // null, or the document type to upload
+  const [viewing, setViewing] = useState(null);
+  // Deletes without asking (FileList asks first); the checklist row asks in removeFile.
+  async function dropFile(f) {
+    await frappe.deleteDoc("File", f.name);
+    if (doc.image && doc.image === f.file_url) await frappe.updateDoc("Employee", doc.name, { image: null }).catch(() => {});
+    notify({ tone: "success", title: "Document Deleted", message: f.file_name });
+    reload();
+  }
   async function removeFile(f) {
     if (!(await confirmDialog({ title: "Delete Document", message: `Delete ${f.file_name} from ${doc.employee_name}'s file? It can't be recovered.`, confirmLabel: "Delete", danger: true }))) return;
-    try {
-      await frappe.deleteDoc("File", f.name);
-      if (doc.image && doc.image === f.file_url) await frappe.updateDoc("Employee", doc.name, { image: null }).catch(() => {});
-      notify({ tone: "success", title: "Document Deleted", message: f.file_name });
-      reload();
-    } catch (x) { notify({ tone: "error", title: "Couldn't Delete the Document", message: errMsg(x) }); }
+    try { await dropFile(f); } catch (x) { notify({ tone: "error", title: "Couldn't Delete the Document", message: errMsg(x) }); }
   }
-  const fileActions = (f) => (
-    <span className="flex items-center gap-3 whitespace-nowrap">
-      <a href={f.file_url} target="_blank" rel="noreferrer" className="font-semibold text-[var(--color-red-hover)] hover:underline">Open</a>
-      <button type="button" onClick={() => removeFile(f)} title="Delete Document" className="inline-flex items-center gap-1 font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={13} /> Delete</button>
-    </span>
-  );
   const rows = DOC_TYPES.map(([label, req, re, field]) => {
     const matched = files.filter((f) => re.test(f.file_name || ""));
     const status = matched.length ? "Uploaded" : field && doc[field] ? "Number Only" : "Not Uploaded";
@@ -564,7 +562,7 @@ function Documents({ data, reload }) {
       <Box title="Employee File Checklist" action={<Button onClick={() => setUploading(DOC_TYPES[0][0])}><Upload size={14} /> Upload Document</Button>}>
         <Table head={["Document", "Requirement", "Versions", "Latest Upload", "Status", ""]} empty="" rows={rows.map((r) => [
           r.label, r.req, r.matched.length ? `v${r.matched.length}` : "—",
-          r.matched[0] ? <a href={r.matched[0].file_url} target="_blank" rel="noreferrer" className="text-[var(--color-red-hover)] hover:underline">{dmy(r.matched[0].creation)}</a> : "—",
+          r.matched[0] ? <button type="button" onClick={() => setViewing(r.matched[0])} className="text-[var(--color-red-hover)] hover:underline">{dmy(r.matched[0].creation)}</button> : "—",
           <Pill tone={tone[r.status]}>{r.status}</Pill>,
           <span className="flex items-center gap-3 whitespace-nowrap">
             <button type="button" onClick={() => setUploading(r.label)} className={EDIT_LINK}><Upload size={13} /> {r.matched.length ? "Replace" : "Upload"}</button>
@@ -574,10 +572,9 @@ function Documents({ data, reload }) {
       </Box>
       {missing.length > 0 && <Callout title="Needs Action">{missing.map((r) => r.label).join(", ")} {missing.length === 1 ? "is" : "are"} still missing. Use Upload on the row to add it.</Callout>}
       <Box title={`All Files (${files.length})`}>
-        <Table head={["File", "Uploaded", "By", "Access", ""]} empty="No files are attached to this employee yet." rows={files.map((f) => [
-          <span className="break-all">{f.file_name}</span>, dmyHm(f.creation), f.owner, Number(f.is_private) ? "Private" : "Public", fileActions(f),
-        ])} />
+        <FileList files={files} inUse={doc.image} onDelete={dropFile} empty="No files are attached to this employee yet." />
       </Box>
+      {viewing && <FilePreview file={viewing} onClose={() => setViewing(null)} />}
       {uploading && <UploadModal doc={doc} initialType={uploading} replacing={rows.find((r) => r.label === uploading)?.matched[0]} onClose={() => setUploading(null)} onDone={() => { setUploading(null); reload(); }} />}
     </div>
   );
@@ -598,7 +595,7 @@ function UploadModal({ doc, initialType, replacing, onClose, onDone }) {
     setBusy(true); setErr("");
     try {
       // The type goes in the file name, so the checklist can match it.
-      const named = new File([file], `${type.replace(/[^\w\s-]/g, "").trim()} - ${file.name}`, { type: file.type });
+      const named = new File([file], `${type.replace(/[^\p{L}\p{N}\s()-]/gu, " ").replace(/\s+/g, " ").trim()} - ${file.name}`, { type: file.type });
       await frappe.uploadFile(named, { doctype: "Employee", docname: doc.name, isPrivate: true });
       if (old && dropOld) await frappe.deleteDoc("File", old.name).catch(() => {});
       notify({ tone: "success", title: old && dropOld ? "Document Replaced" : "Document Uploaded", message: `${type} added to ${doc.employee_name}'s file.` });

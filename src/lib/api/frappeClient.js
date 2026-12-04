@@ -278,8 +278,22 @@ export async function shrinkImage(file) {
 }
 
 /** Upload a browser File and (optionally) attach it to a document. */
-async function uploadFile(file, { doctype, docname, isPrivate = true, folder } = {}) {
+async function uploadFile(file, { doctype, docname, isPrivate = true, folder, allowDuplicate = false } = {}) {
   file = await shrinkImage(file);
+  // The same file (size and format) already on this record or in this folder isn't stored a second time.
+  if (!allowDuplicate && ((doctype && docname) || folder)) {
+    const ext = (String(file.name).match(/\.([a-z0-9]{1,5})$/i)?.[1] || "").toLowerCase();
+    const where = doctype && docname ? [["attached_to_doctype", "=", doctype], ["attached_to_name", "=", docname]] : [["folder", "=", folder]];
+    const same = await getList("File", { filters: [...where, ["file_size", "=", file.size], ["is_folder", "=", 0]], fields: ["file_name", "creation"], limit: 20 }).catch(() => []);
+    const copy = same.find((f) => (String(f.file_name).match(/\.([a-z0-9]{1,5})$/i)?.[1] || "").toLowerCase() === ext);
+    if (copy) {
+      const [y, m, d] = String(copy.creation || "").slice(0, 10).split("-");
+      const err = new Error("duplicate file");
+      err.userMessage = `This file is already uploaded as "${copy.file_name}"${d ? ` (${d}/${m}/${y})` : ""}. Delete that one first if you want to upload it again.`;
+      err.duplicate = true;
+      throw err;
+    }
+  }
   const form = new FormData();
   form.append("file", file, file.name);
   form.append("is_private", isPrivate ? "1" : "0");

@@ -6,12 +6,13 @@
 // The Overview and Employee History tabs put those records together per employee: a career timeline from joining to
 // today, with every change shown as before → after, so HR can see how anyone got to where they are.
 import { useMemo, useRef, useState } from "react";
-import { ArrowRightLeft, CalendarClock, ExternalLink, FileDown, FilePen, History, LogOut, Paperclip, Pencil, Plus, Search, Trash2, TrendingUp, Undo2, Upload, UserCheck, UserMinus, Users } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, FileDown, FilePen, History, LogOut, Paperclip, Pencil, Plus, Search, TrendingUp, Undo2, Upload, UserCheck, UserMinus, Users } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { Async, Empty, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, Stat, StatusPill, Tabs } from "../../components/employee/EmployeeShell";
 import { dmy, errMsg, isoDate, listTry, money, useAsync } from "../../lib/employeePortal";
 import { confirmDialog } from "../../components/ui/dialogs";
+import { FileList } from "../../components/ui/FileList";
 import { HandoverModal } from "../../components/Handover";
 import { RowMenu } from "../../components/ui/RowMenu";
 import { MIN_ANNUAL_CTC } from "../../lib/peopleSetup";
@@ -678,7 +679,7 @@ function Exits({ onChanged }) {
 
 const MAX_ATTACHMENT_MB = 10;
 
-const listAttached = (doctype, name) => frappe.getList("File", { filters: [["attached_to_doctype", "=", doctype], ["attached_to_name", "=", name]], fields: ["name", "file_name", "file_url", "is_private", "creation"], orderBy: "creation asc", limit: 0 });
+const listAttached = (doctype, name) => frappe.getList("File", { filters: [["attached_to_doctype", "=", doctype], ["attached_to_name", "=", name]], fields: ["name", "file_name", "file_url", "is_private", "creation", "file_size", "owner"], orderBy: "creation asc", limit: 0 });
 const tooLarge = (file) => file.size > MAX_ATTACHMENT_MB * 1024 * 1024;
 
 /** The files on a record: open, add and remove. */
@@ -705,15 +706,11 @@ function AttachedDocuments({ doctype, name, empty }) {
     setBusy(false);
   }
 
+  // FileList asks before deleting and shows any error.
   async function remove(file) {
-    if (!(await confirmDialog({ message: `Remove "${file.file_name}"?`, danger: true, confirmLabel: "Remove" }))) return;
     setErr("");
-    try {
-      await frappe.deleteDoc("File", file.name);
-      files.reload();
-    } catch (x) {
-      setErr(errMsg(x, "Couldn't remove this document."));
-    }
+    await frappe.deleteDoc("File", file.name);
+    files.reload();
   }
 
   return (
@@ -722,19 +719,7 @@ function AttachedDocuments({ doctype, name, empty }) {
       <Button type="button" variant="secondary" disabled={busy} onClick={() => input.current?.click()}><Upload size={14} /> {busy ? "Uploading…" : "Add Documents"}</Button>
       {err && <Notice>{err}</Notice>}
       <Async state={files}>
-        {(rows) => (rows.length === 0 ? <p className="text-[13px] text-[var(--color-text-muted)]">{empty}</p> : (
-          <ul className="divide-y divide-[var(--color-border)]">
-            {rows.map((d) => (
-              <li key={d.name} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-[13px]">
-                <span className="flex min-w-0 items-center gap-2 text-[var(--color-text)]"><Paperclip size={14} className="shrink-0 text-[var(--color-text-muted)]" /><span className="truncate">{d.file_name}</span><span className="shrink-0 text-[11px] text-[var(--color-text-faint)]">{dmy(d.creation)}</span></span>
-                <span className="flex shrink-0 items-center gap-3 text-[12px]">
-                  <a href={d.file_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><ExternalLink size={13} /> Open</a>
-                  <button type="button" onClick={() => remove(d)} className="flex items-center gap-1 text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={13} /> Remove</button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        ))}
+        {(rows) => <FileList files={rows} onDelete={remove} empty={empty} />}
       </Async>
     </div>
   );

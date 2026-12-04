@@ -20,6 +20,7 @@ import { frappe } from "../../lib/api/frappeClient";
 import { addBills, billCounts, createExpenseClaim, getApprovers, getRejectionReasons, pickApprover } from "../../lib/approvals";
 import { ApprovalQueue, useApprovalQueue } from "../../components/approvals/ApprovalQueue";
 import { alertDialog, confirmDialog } from "../../components/ui/dialogs";
+import { FileList } from "../../components/ui/FileList";
 import { loadMyHours, toClock, toMinutes, useMyHours } from "../../lib/officeHours";
 
 /* ===== EmpApprovals.jsx ===== */
@@ -1040,17 +1041,8 @@ export function EmpDocuments() {
         <Panel title="Company Policies" hint={required ? `${required} awaiting acknowledgement` : "You've acknowledged everything"}>
           <Async state={policies}>
             {(rows) => rows.length === 0 ? <Empty text="No policies published yet. HR will publish company policies here." /> : (
-              <ul className="divide-y divide-[var(--color-border)]">
-                {rows.map((p) => (
-                  <li key={p.name} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div className="flex min-w-0 items-center gap-3"><FileText size={16} className="shrink-0 text-[var(--color-text-muted)]" /><div className="min-w-0"><p className="truncate text-[13px] text-[var(--color-text)]">{title(p.file_name)}</p><p className="text-[11px] text-[var(--color-text-muted)]">Published {dmy(p.creation)}</p></div></div>
-                    <div className="flex items-center gap-3">
-                      <a href={p.file_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><ExternalLink size={13} /> Read</a>
-                      {acks.error ? null : done.has(p.name) ? <span className="flex items-center gap-1 text-[12px] text-[var(--color-green)]"><BadgeCheck size={14} /> Acknowledged</span> : <span className="text-[12px] text-[var(--color-text-muted)]">Acknowledgement pending</span>}
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              <FileList files={rows} showBy={false} showAccess={false} dateLabel="Published" titleOf={(p) => title(p.file_name)}
+                extra={(p) => (acks.error ? null : done.has(p.name) ? <span className="mr-1 flex items-center gap-1 text-[12px] text-[var(--color-green)]"><BadgeCheck size={14} /> Acknowledged</span> : <span className="mr-1 text-[12px] text-[var(--color-text-muted)]">Acknowledgement Pending</span>)} />
             )}
           </Async>
         </Panel>
@@ -1677,7 +1669,7 @@ function MyDocumentsPanel({ employee }) {
     if (!(await confirmDialog({ title: `Upload ${type}`, message: `Upload "${file.name}" as your ${type}? It's stored privately on your record for HR to see.`, confirmLabel: "Upload" }))) return;
     setBusy(true);
     try {
-      await uploadMyDocument(file, type);
+      await uploadMyDocument(file, type, docs.data || []);
       docs.reload();
     } catch (x) {
       setErr(errMsg(x, "Couldn't upload this document."));
@@ -1685,15 +1677,11 @@ function MyDocumentsPanel({ employee }) {
     setBusy(false);
   }
 
+  // FileList asks before deleting and shows any error.
   async function remove(d) {
-    if (!(await confirmDialog({ message: `Remove "${d.file_name}"?`, danger: true, confirmLabel: "Remove" }))) return;
     setErr("");
-    try {
-      await removeMyDocument(d.name);
-      docs.reload();
-    } catch (x) {
-      setErr(errMsg(x, "Couldn't remove this document."));
-    }
+    await removeMyDocument(d.name);
+    docs.reload();
   }
 
   return (
@@ -1713,19 +1701,7 @@ function MyDocumentsPanel({ employee }) {
       </div>
       {err && <div className="mb-3"><Notice>{err}</Notice></div>}
       <Async state={docs}>
-        {(rows) => (rows.length === 0 ? <Empty text="No documents uploaded yet." /> : (
-          <ul className="divide-y divide-[var(--color-border)]">
-            {rows.map((d) => (
-              <li key={d.name} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-[13px]">
-                <span className="flex min-w-0 items-center gap-2 text-[var(--color-text)]"><FileText size={15} className="shrink-0 text-[var(--color-text-muted)]" /><span className="truncate">{d.file_name}</span><span className="shrink-0 text-[11px] text-[var(--color-text-faint)]">{dmy(d.creation)}</span></span>
-                <span className="flex shrink-0 items-center gap-3 text-[12px]">
-                  <a href={d.file_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><ExternalLink size={13} /> Open</a>
-                  {d.owner === user.email && <button type="button" onClick={() => remove(d)} className="flex items-center gap-1 text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={13} /> Remove</button>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ))}
+        {(rows) => <FileList files={rows} onDelete={remove} canDelete={(d) => d.owner === user.email} showAccess={false} empty="No documents uploaded yet." />}
       </Async>
     </Panel>
   );

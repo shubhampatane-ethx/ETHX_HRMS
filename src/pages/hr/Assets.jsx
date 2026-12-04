@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { AssetTracker } from "../../components/hr/AssetTracker";
 import { recentMovements, trackAssets } from "../../lib/assetTracking";
-import { AlertTriangle, ArrowRightLeft, CheckCircle2, Download, ExternalLink, FileSpreadsheet, Laptop, Loader2, MapPin, Plus, Search, Upload, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, CheckCircle2, Download, FileSpreadsheet, Laptop, Loader2, MapPin, Plus, Search, Upload, XCircle } from "lucide-react";
 import { Async, chipCls, Empty, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, StatusPill, Tabs } from "../../components/employee/EmployeeShell";
 import { Button } from "../../components/ui/primitives";
 import { ASSET_FOLDER, dmy, ensureAssetFolder, errMsg, getAssetLists, isoDate, useAsync } from "../../lib/employeePortal";
@@ -9,6 +9,7 @@ import { frappe } from "../../lib/api/frappeClient";
 import { fieldsReady } from "../../lib/siteSetup";
 import { addAsset, applyRegister, loadAssets, loadEmployees, norm, planRegister, readRegister, reassignAsset } from "../../lib/assetRegister";
 import { confirmDialog } from "../../components/ui/dialogs";
+import { FileList } from "../../components/ui/FileList";
 
 // Same columns as the company's Excel register, so HR can keep maintaining it in Excel and re-upload it. The
 // "Example" row shows the format and is skipped on import (any row whose first cell starts with "Example").
@@ -142,16 +143,7 @@ export default function Assets() {
 
       <Panel title="Uploaded Register Files" hint="Every imported register is kept here as a record of what was uploaded.">
         <Async state={files}>
-          {(list) => list.length === 0 ? <Empty text="No register files uploaded yet." /> : (
-            <ul className="divide-y divide-[var(--color-border)]">
-              {list.map((f) => (
-                <li key={f.name} className="flex items-center justify-between gap-3 py-2.5">
-                  <span className="flex min-w-0 items-center gap-2.5 text-[13px] text-[var(--color-text)]"><FileSpreadsheet size={15} className="shrink-0 text-[var(--color-text-muted)]" /><span className="truncate">{f.file_name}</span><span className="shrink-0 text-[11px] text-[var(--color-text-faint)]">{dmy(f.creation)}</span></span>
-                  <a href={f.file_url} target="_blank" rel="noreferrer" className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><ExternalLink size={13} /> Open</a>
-                </li>
-              ))}
-            </ul>
-          )}
+          {(list) => list.length === 0 ? <Empty text="No register files uploaded yet." /> : <FileList files={list} showAccess={false} />}
         </Async>
       </Panel>
 

@@ -162,7 +162,7 @@ export const ensurePolicyFolder = () => ensureHomeFolder(POLICY_FOLDER);
 export const OFFER_TEMPLATE_FOLDER = "Home/Offer Letter Templates";
 export const ensureOfferTemplateFolder = () => ensureHomeFolder(OFFER_TEMPLATE_FOLDER);
 export const getAssetLists = () =>
-  frappe.getList("File", { filters: [["is_private", "=", 1], ["folder", "=", ASSET_FOLDER], ["is_folder", "=", 0]], fields: ["name", "file_name", "file_url", "creation"], orderBy: "creation desc", limit: 0 });
+  frappe.getList("File", { filters: [["is_private", "=", 1], ["folder", "=", ASSET_FOLDER], ["is_folder", "=", 0]], fields: ["name", "file_name", "file_url", "creation", "file_size", "owner", "is_private"], orderBy: "creation desc", limit: 0 });
 
 // Reminder window for passport / contract expiry (days)
 export const EXPIRY_WARN_DAYS = 90;
@@ -487,10 +487,10 @@ export const getExpenseClaims = (emp) =>
 /* ------------------------- documents, assets, help ------------------------- */
 
 export const getPolicies = () =>
-  frappe.getList("File", { filters: [["is_private", "=", 0], ["folder", "=", POLICY_FOLDER], ["is_folder", "=", 0]], fields: ["name", "file_name", "file_url", "creation"], orderBy: "creation desc", limit: 0 });
+  frappe.getList("File", { filters: [["is_private", "=", 0], ["folder", "=", POLICY_FOLDER], ["is_folder", "=", 0]], fields: ["name", "file_name", "file_url", "creation", "file_size", "owner"], orderBy: "creation desc", limit: 0 });
 
 export const getMyDocuments = (emp) =>
-  frappe.getList("File", { filters: [["attached_to_doctype", "=", "Employee"], ["attached_to_name", "=", emp]], fields: ["name", "file_name", "file_url", "creation", "is_private", "owner"], orderBy: "creation desc", limit: 0 });
+  frappe.getList("File", { filters: [["attached_to_doctype", "=", "Employee"], ["attached_to_name", "=", emp]], fields: ["name", "file_name", "file_url", "creation", "is_private", "owner", "file_size"], orderBy: "creation desc", limit: 0 });
 
 /** Names of File records this user has acknowledged. */
 export async function getAcknowledged(user) {
@@ -570,8 +570,16 @@ async function shrinkImage(file) {
 }
 
 /** Upload privately, then attach to the signed-in employee's own record. The type goes in the file name. */
-export async function uploadMyDocument(file, type) {
+export async function uploadMyDocument(file, type, existing = []) {
   const small = await shrinkImage(file);
+  // The same file (size and format) already uploaded isn't stored a second time.
+  const ext = (n) => (String(n).match(/\.([a-z0-9]{1,5})$/i)?.[1] || "").toLowerCase();
+  const copy = existing.find((d) => Number(d.file_size) === small.size && ext(d.file_name) === ext(small.name));
+  if (copy) {
+    const err = new Error("duplicate file");
+    err.userMessage = `This file is already uploaded as "${copy.file_name}" (${dmy(copy.creation)}). Remove that one first if you want to upload it again.`;
+    throw err;
+  }
   const named = new File([small], `${type} - ${small.name}`, { type: small.type });
   const saved = await frappe.uploadFile(named, { isPrivate: true });
   try {

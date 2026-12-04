@@ -11,6 +11,7 @@ import { acceptedForOpening, attachedFiles, canApprove, offerTemplates, uploadOf
 import { useAuth } from "../../../context/AuthContext";
 import { candidateUrl, HireModal, NoShowModal, OfferModal, ResponseModal, SetupHint, StageBadge, WithApplicant } from "./shared";
 import { alertDialog, confirmDialog } from "../../../components/ui/dialogs";
+import { FileList } from "../../../components/ui/FileList";
 import { cleanHtml, fill, letterEmail, letterValues, listLetterTemplates, loadLetterContext, offerPdfUrl, openPreviewTab, parseOverrides, PRINT_FORMAT, templatesReady } from "../../../lib/offerLetter";
 import { LetterModal, LetterPreview, LetterTemplatesModal, RichEditor } from "./OfferLetter";
 
@@ -359,21 +360,15 @@ function UploadedFormats() {
     }
     setBusy(false);
   }
-  async function remove(t) {
-    if (!(await confirmDialog({ title: "Remove File", message: `Remove ${t.file_name}? Offers that already have a letter attached keep theirs.`, confirmLabel: "Remove", danger: true }))) return;
-    try { await frappe.deleteDoc("File", t.name); list.reload(); } catch (x) { setMsg({ ok: false, text: errMsg(x, "Couldn't remove it.") }); }
-  }
+  // FileList asks before deleting (offers that already have a letter attached keep theirs).
+  async function remove(t) { await frappe.deleteDoc("File", t.name); list.reload(); }
   return (
     <div className="space-y-3 text-[13px]">
       <p className="text-[12px] text-[var(--color-text-muted)]">Word or PDF formats kept for reference or special cases. Letter templates are quicker: the letter is filled in for you.</p>
       <label className="flex cursor-pointer items-center gap-2"><span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border-strong)] px-3 py-1.5 text-[12.5px] text-[var(--color-text)] hover:border-[var(--color-red)]"><Paperclip size={13} /> {busy ? "Uploading…" : "Upload File"}</span><input type="file" multiple accept=".pdf,.doc,.docx" className="hidden" disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ""; }} /></label>
       {msg && <Notice tone={msg.ok ? "info" : "error"}>{msg.text}</Notice>}
       <Async state={list}>
-        {(rows) => <Grid rows={rows} empty="No uploaded formats." columns={[
-          { key: "file_name", label: "File", render: (t) => <a href={t.file_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[var(--color-red-hover)] hover:underline"><FileDown size={13} /> {t.file_name}</a> },
-          { key: "creation", label: "Added", render: (t) => dmy(t.creation) },
-          { key: "_a", label: "", render: (t) => <button type="button" aria-label={`Remove ${t.file_name}`} onClick={() => remove(t)} className="text-[12px] text-[var(--color-text-faint)] hover:text-[var(--color-red-hover)]"><Trash2 size={13} /></button> },
-        ]} />}
+        {(rows) => <FileList files={rows} onDelete={remove} showAccess={false} empty="No uploaded formats." />}
       </Async>
     </div>
   );

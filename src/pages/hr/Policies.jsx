@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
-import { ExternalLink, FileText, Trash2, Upload } from "lucide-react";
+import { FileText, Upload } from "lucide-react";
 import { Button } from "../../components/ui/primitives";
 import { Async, Empty, Notice, PageHeader, Panel } from "../../components/employee/EmployeeShell";
-import { dmy, ensurePolicyFolder, errMsg, getPolicies, POLICY_FOLDER, useAsync } from "../../lib/employeePortal";
+import { ensurePolicyFolder, errMsg, getPolicies, POLICY_FOLDER, useAsync } from "../../lib/employeePortal";
 import { frappe } from "../../lib/api/frappeClient";
 import { confirmDialog } from "../../components/ui/dialogs";
+import { FileList } from "../../components/ui/FileList";
 
 const title = (fileName) => fileName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
 
@@ -12,7 +13,6 @@ export default function Policies() {
   const policies = useAsync(getPolicies, []);
   const fileRef = useRef(null);
   const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -36,20 +36,13 @@ export default function Policies() {
     }
   }
 
+  // FileList asks before deleting and shows any error.
   async function remove(policy) {
-    if (!(await confirmDialog(`Remove "${policy.file_name}" from published policies?`))) return;
-    setDeleting(policy.name);
     setError("");
     setMessage("");
-    try {
-      await frappe.deleteDoc("File", policy.name);
-      setMessage(`${policy.file_name} removed from published policies.`);
-      await policies.reload();
-    } catch (e) {
-      setError(errMsg(e, "Couldn't remove the policy."));
-    } finally {
-      setDeleting("");
-    }
+    await frappe.deleteDoc("File", policy.name);
+    setMessage(`${policy.file_name} removed from published policies.`);
+    await policies.reload();
   }
 
   return (
@@ -67,25 +60,7 @@ export default function Policies() {
       <Panel title="Published Company Policies" hint={`Employees can view policies in the "${POLICY_FOLDER}" folder.`}>
         <Async state={policies}>
           {(rows) => rows.length === 0 ? <Empty text="No policies published yet. Upload a policy to make it available to employees." /> : (
-            <ul className="divide-y divide-[var(--color-border)]">
-              {rows.map((policy) => (
-                <li key={policy.name} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <FileText size={16} className="shrink-0 text-[var(--color-text-muted)]" />
-                    <div className="min-w-0">
-                      <p className="truncate text-[13px] text-[var(--color-text)]">{title(policy.file_name)}</p>
-                      <p className="text-[11px] text-[var(--color-text-muted)]">Published {dmy(policy.creation)}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <a href={policy.file_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><ExternalLink size={13} /> View</a>
-                    <Button variant="ghost" onClick={() => remove(policy)} disabled={deleting === policy.name}>
-                      <Trash2 size={14} /> {deleting === policy.name ? "Removing…" : "Remove"}
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <FileList files={rows} onDelete={remove} showAccess={false} dateLabel="Published" titleOf={(p) => title(p.file_name)} />
           )}
         </Async>
       </Panel>
