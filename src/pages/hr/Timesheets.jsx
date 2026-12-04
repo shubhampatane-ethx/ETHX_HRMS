@@ -4,6 +4,7 @@ import { frappe } from "../../lib/api/frappeClient";
 import { dmy, errMsg, friendlyError, hoursLabel, MONTHS, parseWorkNote, useAsync, WEEKDAYS } from "../../lib/employeePortal";
 import { csvCell, getEntriesBetween, getReviewsSafe, listTimesheets, reviewOf, reviewTimesheet, saveCsv } from "../../lib/timesheets";
 import { useAuth } from "../../context/AuthContext";
+import { hasPermission } from "../../permissions/roles";
 import TimesheetCompliance from "./TimesheetCompliance";
 import { Button, Card } from "../../components/ui/primitives";
 import { Notice } from "../../components/employee/EmployeeShell";
@@ -150,7 +151,7 @@ function TimesheetList({ readOnly = false, hrView = false }) {
           <div>
             <div className="mb-1 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--color-red-hover)]"><Timer size={14} /> Workforce tracking</div>
             <h2 className="text-base font-semibold text-[var(--color-text)]">Timesheets</h2>
-            <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{hrView ? "Hours logged by employees, by month and employee. Project managers approve them; open a timesheet to see who approved what, or download the CSV." : readOnly ? "Hours your team logged, by month and employee. Approve hours on your projects under Approvals." : "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it (per project), return it for correction, or finalize it."}</p>
+            <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{hrView ? "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it, return it for correction, or finalize it. Project managers approve hours on their projects too." : readOnly ? "Hours your team logged, by month and employee. Approve hours on your projects under Approvals." : "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it (per project), return it for correction, or finalize it."}</p>
           </div>
           <Button variant="secondary" disabled={!visible.length} onClick={exportCsv}><Download size={14} /> Download {periodLabel} CSV</Button>
         </div>
@@ -229,7 +230,7 @@ export default function Timesheets({ readOnly = false }) {
           <button key={v} type="button" onClick={() => setTab(v)} className={`-mb-px border-b-2 px-3.5 py-2 text-[13px] font-medium ${tab === v ? "border-[var(--color-red)] text-[var(--color-text)]" : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}>{l}</button>
         ))}
       </div>
-      {tab === "sheets" ? <TimesheetList readOnly hrView /> : <TimesheetCompliance />}
+      {tab === "sheets" ? <TimesheetList hrView /> : <TimesheetCompliance />}
     </div>
   );
 }
@@ -267,8 +268,8 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  // Approvals belong to project managers. HR (and admins) only view and download timesheets.
-  const hr = false;
+  // Project managers approve hours on their projects; HR and the Administrator may approve any hours.
+  const hr = hasPermission(user, "dashboard.hr") || hasPermission(user, "dashboard.admin");
 
   const logs = (d?.time_logs || []).map((l) => ({ ...l, w: parseWorkNote(l.description, { project: l.project, task: l.task }) }));
   const hasNotes = logs.some((l) => l.w.notes);
@@ -285,7 +286,7 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
   groups.forEach((g) => {
     g.pending = fieldsMode ? g.lines.some((l) => l.custom_line_status !== "Approved") : review.key !== "approved";
     // hours without a project are the line manager's to approve - the PM queue only offers them to that manager
-    g.mine = Boolean(g.key ? g.manager === user?.email : (onlyProjects || []).includes(""));
+    g.mine = hr || Boolean(g.key ? g.manager === user?.email : (onlyProjects || []).includes(""));
   });
   const visibleGroups = onlyProjects ? groups.filter((g) => onlyProjects.includes(g.key)) : groups;
   const myPending = visibleGroups.filter((g) => g.mine && g.pending);
@@ -297,8 +298,8 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
 
   async function confirm() {
     const target = mode === "approve" ? (scope ? myPending.filter((g) => scope.includes(g.key)) : myPending) : [];
-    const needsNote = mode === "return" || mode === "reopen" || (mode === "approve" && overriding(target));
-    if (needsNote && !note.trim()) return setErr(mode === "approve" ? "Some of these hours belong to another project manager's project - give the reason for the HR override." : mode === "reopen" ? "Give the reason for reopening a finalized timesheet." : "Tell the employee what to correct.");
+    const needsNote = mode === "return" || mode === "reopen";
+    if (needsNote && !note.trim()) return setErr(mode === "reopen" ? "Give the reason for reopening a finalized timesheet." : "Tell the employee what to correct.");
     setBusy(true);
     setErr("");
     try {
@@ -362,15 +363,15 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
                 {status === "finalized" ? (hr && <Button variant="secondary" onClick={() => start("reopen")}><Undo2 size={14} /> Reopen</Button>) : <>
                   {myPending.length > 0 && <Button variant="secondary" onClick={() => start("return")}><Undo2 size={14} /> Return for Correction</Button>}
                   {hr && status === "approved" && fieldsMode && <Button variant="secondary" onClick={() => start("finalize")}><Lock size={14} /> Finalize &amp; Lock</Button>}
-                  {myPending.length > 0 && <Button onClick={() => start("approve")}><Check size={14} /> {myPending.length < visibleGroups.filter((g) => g.pending).length || !hr ? "Approve My Projects" : "Approve All"}</Button>}
+                  {myPending.length > 0 && <Button onClick={() => start("approve")}><Check size={14} /> {hr ? "Approve All" : myPending.length < visibleGroups.filter((g) => g.pending).length ? "Approve My Projects" : "Approve"}</Button>}
                   {!myPending.length && status !== "approved" && <span className="text-[12px] text-[var(--color-text-faint)]">Nothing here for you to approve.</span>}
                 </>}
               </div>
             ) : (
               <div className="space-y-2">
-                {mode === "approve" && overriding(scope ? myPending.filter((g) => scope.includes(g.key)) : myPending) && <p className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[12px] text-[var(--color-amber)]">HR override: some of these hours are on another project manager's project. The reason is recorded on the timesheet.</p>}
+                {mode === "approve" && overriding(scope ? myPending.filter((g) => scope.includes(g.key)) : myPending) && <p className="rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[12px] text-[var(--color-amber)]">You're approving as HR: some of these hours are on another project manager's project. Your name is recorded on the timesheet.</p>}
                 <label className="block text-[12px] text-[var(--color-text-muted)]">
-                  {{ approve: "Note (optional unless overriding)", return: "What should the employee correct? (required)", finalize: "Note (optional)", reopen: "Why reopen? (required)" }[mode]}
+                  {{ approve: "Note (optional)", return: "What should the employee correct? (required)", finalize: "Note (optional)", reopen: "Why reopen? (required)" }[mode]}
                   <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} autoFocus className="mt-1 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-3 py-2 text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)]" />
                 </label>
                 {mode === "return" && <p className="text-[11px] text-[var(--color-text-faint)]">This cancels {sheet.name} (including any project approvals) and gives the employee an editable corrected copy with your note, which they resubmit.</p>}
@@ -378,7 +379,7 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
                 {err && <Notice>{err}</Notice>}
                 <div className="flex justify-end gap-2">
                   <Button variant="ghost" disabled={busy} onClick={() => setMode(null)}>Back</Button>
-                  <Button disabled={busy} onClick={confirm}>{busy ? "Working…" : { approve: scope ? "Approve these hours" : "Approve", return: "Return to employee", finalize: "Finalize", reopen: "Reopen" }[mode]}</Button>
+                  <Button disabled={busy} onClick={confirm}>{busy ? "Working…" : { approve: scope ? "Approve These Hours" : "Approve", return: "Return to Employee", finalize: "Finalize", reopen: "Reopen" }[mode]}</Button>
                 </div>
               </div>
             )}

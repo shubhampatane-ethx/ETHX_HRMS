@@ -4,7 +4,7 @@
 //   Timesheet.custom_review_status   Draft → Pending Review → Partly Approved → Approved → Finalized (locked)
 //                                     or Returned (the cancelled sheet and its editable amended copy)
 //   Timesheet Detail.custom_line_*    per-line status, so each project manager approves only their project's hours
-//                                     (HR views and downloads timesheets; it doesn't approve them)
+//                                     (HR and the Administrator may approve any hours too)
 //   Project.custom_project_manager    who approves hours on that project (falls back to the project's creator)
 // All review actions go through one server method (ethx_review_timesheet) that checks who may act on which lines,
 // blocks self-review, requires a reason for HR overrides and returns, and refuses stale updates (version check).
@@ -100,7 +100,7 @@ if doc.employee:
 if owner_user and owner_user == user and user != "Administrator":
     frappe.throw("You can't review your own timesheet.")
 
-# Approvals belong to project managers only (HR views and downloads timesheets but doesn't approve them).
+# Project managers approve hours on their projects; HR and the Administrator may approve any hours (except their own).
 # Hours on a project -> that project's manager (or its creator); hours with no project -> the employee's line manager.
 managers = {}
 line_manager = None
@@ -123,7 +123,7 @@ for p in managers:
 mine = []
 for row in doc.time_logs:
     p = row.project or ""
-    if managers.get(p) and (managers.get(p) == user or covers.get(p) == user):
+    if is_hr or (managers.get(p) and (managers.get(p) == user or covers.get(p) == user)):
         if only is None or p in only:
             mine.append(row)
 
@@ -139,7 +139,6 @@ if action == "approve":
         frappe.throw("This timesheet is already finalized.")
     if not mine:
         frappe.throw("None of the hours on this timesheet are on projects you manage or are covering for.")
-    override = []
     for row in mine:
         if row.custom_line_status != "Approved":
             frappe.db.set_value("Timesheet Detail", row.name, {"custom_line_status": "Approved", "custom_line_approver": user, "custom_line_approved_on": now})
@@ -156,7 +155,7 @@ if action == "approve":
     for row in mine:
         if (row.project or "-") not in projects:
             projects.append(row.project or "-")
-    log(name, "Timesheet approved by project manager: " + ", ".join(projects) + (" - " + note if note else ""))
+    log(name, "Timesheet approved by " + ("HR" if is_hr else "project manager") + ": " + ", ".join(projects) + (" - " + note if note else ""))
     if owner_user and owner_user != user:
         frappe.get_doc({"doctype": "Notification Log", "for_user": owner_user, "from_user": user, "type": "Alert", "subject": "Your timesheet " + name + " was " + ("approved" if new == "Approved" else "partly approved") + " (" + ", ".join(projects) + ").", "document_type": "Timesheet", "document_name": name}).insert(ignore_permissions=True)
     frappe.get_doc({"doctype": "Notification Log", "for_user": user, "from_user": user, "type": "Alert", "subject": "You approved " + (doc.employee_name or doc.employee) + "'s timesheet " + name + " (" + ", ".join(projects) + ").", "document_type": "Timesheet", "document_name": name}).insert(ignore_permissions=True)
@@ -219,12 +218,25 @@ projects = frappe.get_all("Project", filters={"custom_project_manager": user}, p
 for p in frappe.get_all("Project", filters={"owner": user, "custom_project_manager": ["is", "not set"]}, pluck="name"):
     projects.append(p)
 fields = ["name", "parent", "project", "task", "from_time", "hours", "description", "custom_line_status", "custom_line_approver"]
+roles = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
+is_hr = user == "Administrator" or ("HR Manager" in roles) or ("HR User" in roles) or ("System Manager" in roles)
 rows = []
-if projects:
+if is_hr:
+    # HR and the Administrator approve any timesheet: every pending line, plus the last 90 days for the history tabs.
+    seen = []
+    for r in frappe.get_all("Timesheet Detail", filters={"parenttype": "Timesheet", "custom_line_status": "Pending"}, fields=fields, order_by="from_time asc"):
+        seen.append(r.name)
+        rows.append(r)
+    recent = frappe.get_all("Timesheet", filters={"docstatus": 1, "start_date": [">=", frappe.utils.add_days(frappe.utils.nowdate(), -90)]}, pluck="name")
+    if recent:
+        for r in frappe.get_all("Timesheet Detail", filters={"parent": ["in", recent], "parenttype": "Timesheet"}, fields=fields, order_by="from_time asc"):
+            if r.name not in seen:
+                rows.append(r)
+elif projects:
     rows = frappe.get_all("Timesheet Detail", filters={"project": ["in", projects], "parenttype": "Timesheet"}, fields=fields, order_by="from_time asc")
 # Pending hours this user covers for: their manager (or a manager above) is away or has left.
 covered = []
-for p in frappe.get_all("Timesheet Detail", filters={"parenttype": "Timesheet", "custom_line_status": "Pending", "project": ["is", "set"]}, pluck="project", distinct=True):
+for p in ([] if is_hr else frappe.get_all("Timesheet Detail", filters={"parenttype": "Timesheet", "custom_line_status": "Pending", "project": ["is", "set"]}, pluck="project", distinct=True)):
     if p in projects or p in covered:
         continue
     pm = frappe.db.get_value("Project", p, "custom_project_manager") or frappe.db.get_value("Project", p, "owner")
@@ -234,7 +246,7 @@ if covered:
     for r in frappe.get_all("Timesheet Detail", filters={"project": ["in", covered], "parenttype": "Timesheet", "custom_line_status": "Pending"}, fields=fields, order_by="from_time asc"):
         rows.append(r)
 lm_cover = {}
-for r in frappe.get_all("Timesheet Detail", filters={"parenttype": "Timesheet", "custom_line_status": "Pending", "project": ["is", "not set"]}, fields=fields, order_by="from_time asc"):
+for r in ([] if is_hr else frappe.get_all("Timesheet Detail", filters={"parenttype": "Timesheet", "custom_line_status": "Pending", "project": ["is", "not set"]}, fields=fields, order_by="from_time asc")):
     if r.parent not in lm_cover:
         lm_cover[r.parent] = None
         emp = frappe.db.get_value("Timesheet", r.parent, "employee")
@@ -246,7 +258,7 @@ for r in frappe.get_all("Timesheet Detail", filters={"parenttype": "Timesheet", 
         rows.append(r)
 # hours without a project go to the employee's line manager
 me = frappe.db.get_value("Employee", {"user_id": user}, "name")
-if me:
+if me and not is_hr:
     team = frappe.get_all("Employee", filters={"reports_to": me}, pluck="name")
     if team:
         team_sheets = frappe.get_all("Timesheet", filters={"employee": ["in", team], "docstatus": ["<", 2]}, pluck="name")
@@ -267,6 +279,9 @@ else:
     out = []
     for r in rows:
         s = sheets.get(r.parent)
+        # nobody reviews their own timesheet (HR sees everyone else's)
+        if s and is_hr and me and s.employee == me and user != "Administrator":
+            continue
         if s:
             r["sheet"] = s
             out.append(r)

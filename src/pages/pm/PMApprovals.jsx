@@ -8,7 +8,9 @@ import { Button } from "../../components/ui/primitives";
 import { dmy, errMsg, listTry, useAsync } from "../../lib/employeePortal";
 import { decideAdjustment, decideCap, listAdjustments, listCapRequests } from "../../lib/projectTime";
 import { confirmDialog, notify } from "../../components/ui/dialogs";
-import { reviewOf } from "../../lib/timesheets";
+import { reviewOf, reviewTimesheet } from "../../lib/timesheets";
+import { useAuth } from "../../context/AuthContext";
+import { hasPermission } from "../../permissions/roles";
 import { Detail } from "../hr/Timesheets";
 
 async function loadQueue() {
@@ -22,7 +24,26 @@ async function loadQueue() {
 }
 
 export default function PMApprovals() {
+  const { user } = useAuth();
+  // HR and the Administrator approve any timesheet; project managers approve hours on their projects.
+  const hr = hasPermission(user, "dashboard.hr") || hasPermission(user, "dashboard.admin");
   const q = useAsync(loadQueue, []);
+  const [busy, setBusy] = useState("");
+
+  async function approve(s) {
+    const what = hr ? "every pending hour on it" : `the hours on ${s.projects.map((p) => p || "no project").join(", ")}`;
+    if (!(await confirmDialog({ title: "Approve Timesheet", message: `Approve ${s.employee_name || s.employee}'s timesheet for ${dmy(s.start_date)} – ${dmy(s.end_date)}: ${what} (${s.hours.toFixed(2)} h)?`, confirmLabel: "Approve" }))) return;
+    setBusy(s.name);
+    try {
+      await reviewTimesheet({ name: s.name, action: "approve", version: Number(s.custom_review_version) || 0, projects: hr ? undefined : s.projects });
+      notify({ tone: "success", title: "Timesheet Approved." });
+      q.reload();
+    } catch (e) {
+      notify({ title: "Couldn't Approve", message: e.friendly || errMsg(e, "The server refused it.") });
+    } finally {
+      setBusy("");
+    }
+  }
   const [filter, setFilter] = useState("pending");
   const [open, setOpen] = useState(null);
 
@@ -45,18 +66,24 @@ export default function PMApprovals() {
 
   return (
     <>
-      <PageHeader icon={CheckCheck} title="Timesheet Approvals" subtitle="Hours logged on your projects. Approve your part; HR sees the whole timesheet." />
+      <PageHeader icon={CheckCheck} title="Timesheet Approvals" subtitle={hr ? "Every submitted timesheet. As HR you can approve any of them, or open one to approve per project or return it for correction." : "Hours logged on your projects. Approve your part; HR sees the whole timesheet."} />
       {q.data && !q.data.ready && <Notice>Per-project timesheet approval isn't enabled yet. It's set up automatically the next time the Administrator signs in (server-side rules must be enabled on the site).</Notice>}
       <Panel>
-        <div className="mb-4 flex gap-2">{[["pending", `Awaiting You${pendingCount ? ` (${pendingCount})` : ""}`], ["approved", "Approved by You"], ["all", "All"]].map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}</button>)}</div>
+        <div className="mb-4 flex gap-2">{[["pending", `${hr ? "Awaiting Approval" : "Awaiting You"}${pendingCount ? ` (${pendingCount})` : ""}`], ["approved", hr ? "Approved" : "Approved by You"], ["all", "All"]].map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}</button>)}</div>
         <Async state={q}>
           {() => shown.length === 0 ? <Empty text={filter === "pending" ? "Nothing waiting for your approval." : "Nothing here."} /> : <Grid rows={shown} columns={[
             { key: "employee_name", label: "Employee", render: (s) => <button type="button" onClick={() => setOpen(s)} className="text-left hover:underline">{s.employee_name || s.employee}<span className="block text-[11px] text-[var(--color-text-faint)]">{s.name}</span></button> },
             { key: "period", label: "Period", render: (s) => `${dmy(s.start_date)} – ${dmy(s.end_date)}` },
-            { key: "projects", label: "Your Projects", render: (s) => <span className="text-[11.5px]">{s.projects.map((p) => p || "No project (your report)").join(", ")}</span> },
+            { key: "projects", label: hr ? "Projects" : "Your Projects", render: (s) => <span className="text-[11.5px]">{s.projects.map((p) => p || "No project (your report)").join(", ")}</span> },
             { key: "hours", label: "Hours on Them", render: (s) => s.hours.toFixed(2) },
-            { key: "mine", label: "Your Approval", render: (s) => <StatusPill status={s.myState} /> },
+            { key: "mine", label: hr ? "Approval" : "Your Approval", render: (s) => <StatusPill status={s.myState} /> },
             { key: "sheet", label: "Whole Timesheet", render: (s) => <StatusPill status={s.review.label} /> },
+            { key: "_a", label: "", render: (s) => (
+              <div className="flex justify-end gap-1.5">
+                <Button variant="secondary" size="sm" onClick={() => setOpen(s)}>Review</Button>
+                {s.myState === "Pending" && !["returned", "finalized"].includes(s.review.key) && <Button size="sm" disabled={busy === s.name} onClick={() => approve(s)}>{busy === s.name ? "Approving…" : "Approve"}</Button>}
+              </div>
+            ) },
           ]} />}
         </Async>
       </Panel>
