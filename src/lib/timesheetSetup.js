@@ -58,6 +58,18 @@ for row in doc.time_logs:
     row.custom_line_status = "Pending"
     row.custom_line_approver = None
     row.custom_line_approved_on = None
+# An admin's own timesheet needs nobody's approval: it is approved as soon as it is submitted.
+owner_user = frappe.db.get_value("Employee", doc.employee, "user_id") if doc.employee else None
+if owner_user and (owner_user == "Administrator" or frappe.db.exists("Has Role", {"parent": owner_user, "parenttype": "User", "role": "System Manager"})):
+    now = frappe.utils.now()
+    doc.custom_review_status = "Approved"
+    doc.custom_reviewed_by = owner_user
+    doc.custom_reviewed_on = now
+    doc.custom_review_note = "Approved automatically (admin's own timesheet)"
+    for row in doc.time_logs:
+        row.custom_line_status = "Approved"
+        row.custom_line_approver = owner_user
+        row.custom_line_approved_on = now
 `;
 
 const ON_SAVE = `
@@ -86,6 +98,7 @@ if args.get("projects"):
 user = frappe.session.user
 roles = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
 is_hr = user == "Administrator" or ("HR Manager" in roles) or ("HR User" in roles) or ("System Manager" in roles)
+is_admin = user == "Administrator" or ("System Manager" in roles)
 
 current = frappe.db.get_value("Timesheet", name, ["docstatus", "custom_review_version", "custom_review_status"], as_dict=True, for_update=True)
 if not current:
@@ -97,7 +110,7 @@ status = doc.custom_review_status or "Pending Review"
 owner_user = None
 if doc.employee:
     owner_user = frappe.db.get_value("Employee", doc.employee, "user_id")
-if owner_user and owner_user == user and user != "Administrator":
+if owner_user and owner_user == user and not is_admin:
     frappe.throw("You can't review your own timesheet.")
 
 # Project managers approve hours on their projects; HR and the Administrator may approve any hours (except their own).
@@ -280,7 +293,7 @@ else:
     for r in rows:
         s = sheets.get(r.parent)
         # nobody reviews their own timesheet (HR sees everyone else's)
-        if s and is_hr and me and s.employee == me and user != "Administrator":
+        if s and is_hr and me and s.employee == me and user != "Administrator" and ("System Manager" not in roles):
             continue
         if s:
             r["sheet"] = s
@@ -375,7 +388,7 @@ export const TIMESHEET_SCRIPTS = [
   { name: "ETHX - Timesheet approvers", script_type: "API", api_method: "ethx_timesheet_approvers", script: APPROVERS_API, what: "Employees see who approves each project on their timesheet (with cover when the approver is away or has left)" },
   { name: "ETHX - Submit timesheet from Sunday", script_type: "DocType Event", reference_doctype: "Timesheet", doctype_event: "Before Submit", script: SUBMIT_FROM_SUNDAY, what: "Weeks run Sunday to Saturday; a week's timesheet can be submitted from its Saturday" },
   { name: "ETHX - Auto-submit timesheets", script_type: "Scheduler Event", event_frequency: "Daily", script: AUTO_SUBMIT_WEEKS, what: "Drafts are submitted automatically once their week has ended" },
-  { name: "ETHX - Timesheet submit", reference_doctype: "Timesheet", doctype_event: "Before Submit", script: ON_SUBMIT, what: "Submitting a timesheet puts every line in Pending review" },
+  { name: "ETHX - Timesheet submit", reference_doctype: "Timesheet", doctype_event: "Before Submit", script: ON_SUBMIT, what: "Submitting a timesheet puts every line in Pending review (an admin's own is approved at once)" },
   { name: "ETHX - Timesheet draft", reference_doctype: "Timesheet", doctype_event: "Before Save", script: ON_SAVE, what: "New timesheets start as Draft" },
   { name: "ETHX - Timesheet lock", reference_doctype: "Timesheet", doctype_event: "Before Cancel", script: BEFORE_CANCEL, what: "Finalized timesheets are locked; approved ones can only be returned through the app" },
   { name: "ETHX - Review timesheet", script_type: "API", api_method: "ethx_review_timesheet", script: REVIEW_API, what: "Only project managers approve / return hours on their projects (line manager for hours without a project); no self-review, no stale updates" },

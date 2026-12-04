@@ -151,7 +151,7 @@ function TimesheetList({ readOnly = false, hrView = false }) {
           <div>
             <div className="mb-1 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--color-red-hover)]"><Timer size={14} /> Workforce tracking</div>
             <h2 className="text-base font-semibold text-[var(--color-text)]">Timesheets</h2>
-            <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{hrView ? "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it, return it for correction, or finalize it. Project managers approve hours on their projects too." : readOnly ? "Hours your team logged, by month and employee. Approve hours on your projects under Approvals." : "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it (per project), return it for correction, or finalize it."}</p>
+            <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{hrView ? "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it, return it for correction, or finalize it. Project managers approve hours on their projects too." : readOnly ? "Hours your team logged, by month and employee. Approve hours on your projects under Timesheet Approvals." : "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it (per project), return it for correction, or finalize it."}</p>
           </div>
           <Button variant="secondary" disabled={!visible.length} onClick={exportCsv}><Download size={14} /> Download {periodLabel} CSV</Button>
         </div>
@@ -222,7 +222,9 @@ function TimesheetList({ readOnly = false, hrView = false }) {
 
 export default function Timesheets({ readOnly = false }) {
   const [tab, setTab] = useState("sheets");
-  if (readOnly) return <TimesheetList readOnly />;
+  const { user } = useAuth();
+  // HR and admins can approve from the team view too.
+  if (readOnly) return <TimesheetList readOnly={!(hasPermission(user, "dashboard.hr") || hasPermission(user, "dashboard.admin"))} />;
   return (
     <div className="space-y-4">
       <div className="flex gap-1 border-b border-[var(--color-border)]">
@@ -291,7 +293,8 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
   const visibleGroups = onlyProjects ? groups.filter((g) => onlyProjects.includes(g.key)) : groups;
   const myPending = visibleGroups.filter((g) => g.mine && g.pending);
   const overriding = (list) => hr && list.some((g) => g.key && g.manager && g.manager !== user?.email);
-  const isOwn = Boolean(q.data?.ownerUser) && q.data.ownerUser === user?.email && user?.email !== "Administrator";
+  // Admins approve their own timesheets (they're normally approved automatically on submit).
+  const isOwn = Boolean(q.data?.ownerUser) && q.data.ownerUser === user?.email && user?.email !== "Administrator" && !hasPermission(user, "dashboard.admin");
   const submitted = d?.docstatus === 1;
   const canAct = submitted && !readOnly && !isOwn;
   const status = review.key;
