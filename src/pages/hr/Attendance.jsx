@@ -173,7 +173,7 @@ export default function Attendance() {
 
   return <div className="space-y-5">
     <PageHeader icon={CalendarCheck} title="Attendance" subtitle="Who was in, who wasn't, and the punches behind each day" actions={<>{unconfirmed.length > 0 && <Button variant="secondary" onClick={() => confirmRows(unconfirmed)} disabled={confirming}><Check size={14} /> {confirming ? "Saving…" : `Confirm ${unconfirmed.length} full ${unconfirmed.length === 1 ? "day" : "days"}`}</Button>}<Button variant="secondary" onClick={load} disabled={state === "loading"}><RefreshCw size={14} /> Refresh</Button><Button onClick={() => { setEditing(null); setFormOpen(true); }}><Plus size={14} /> Mark Attendance</Button></>} />
-    {formOpen && <HrRecordForm doctype="Attendance" submittable fields={FIELDS} recordName={editing} validate={(p) => { if (!editing && p.status !== "On Leave") noWeekend(p.attendance_date, "Attendance"); return p; }} onCancel={closeForm} onSaved={() => { closeForm(); load(); }} />}
+    {formOpen && <HrRecordForm modal title={editing ? "Edit Attendance" : "New Attendance"} doctype="Attendance" submittable fields={FIELDS} recordName={editing} validate={(p) => { if (!editing && p.status !== "On Leave") noWeekend(p.attendance_date, "Attendance"); if (!["On Leave", "Half Day"].includes(p.status)) delete p.leave_type; return p; }} onCancel={closeForm} onSaved={() => { closeForm(); load(); }} />}
 
     {state === "loading" && <Card><div className="flex h-32 items-center justify-center text-[13px] text-[var(--color-text-muted)]">Loading attendance...</div></Card>}
     {state === "error" && <Card><div className="p-6 text-[13px] text-[var(--color-text-muted)]">Could not load attendance records. Check your permissions and connection.</div></Card>}
