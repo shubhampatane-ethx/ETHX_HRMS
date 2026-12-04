@@ -65,7 +65,8 @@ export function FilePreview({ file, onClose }) {
   );
 }
 
-const ACTION = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-[12px] font-semibold text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]";
+const ACTION = "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2.5 text-[12px] font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-red-deep)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-red)]/40";
+const DANGER = "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2.5 text-[12px] font-medium text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-red-hover)] hover:bg-[var(--color-red-wash)] hover:text-[var(--color-red-hover)] disabled:opacity-50";
 
 /**
  * The file list. files: File records (name, file_name, file_url, creation, and where known file_size, owner, is_private).
@@ -111,7 +112,7 @@ export function FileList({ files, inUse, onDelete, canDelete = () => true, showB
               <input aria-label="Search Files" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search files" className="w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] py-1.5 pl-8 pr-3 text-[12.5px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)]" />
             </label>
           ) : <span />}
-          {removable.length > 0 && <button type="button" onClick={removeDuplicates} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-border-strong)] px-3 py-1.5 text-[12px] font-semibold text-[var(--color-amber)] hover:border-[var(--color-amber)]"><Copy size={13} /> Delete {removable.length} Duplicate{removable.length === 1 ? "" : "s"}</button>}
+          {removable.length > 0 && <button type="button" onClick={removeDuplicates} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--color-amber)]/50 bg-[var(--color-surface-2)] px-3 text-[12px] font-medium text-[var(--color-amber)] hover:bg-[var(--color-amber)]/10"><Copy size={13} /> Delete {removable.length} Duplicate{removable.length === 1 ? "" : "s"}</button>}
         </div>
       )}
       {shown.length === 0 ? <p className="py-3 text-[12.5px] text-[var(--color-text-muted)]">No files match "{q}".</p> : (
@@ -134,11 +135,11 @@ export function FileList({ files, inUse, onDelete, canDelete = () => true, showB
                     {showAccess && f.is_private !== undefined && <span className="inline-flex items-center gap-1">· {Number(f.is_private) ? <><Lock size={11} /> Private</> : <><Globe size={11} /> Public</>}</span>}
                   </p>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-1">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
                   {extra?.(f)}
                   <button type="button" onClick={() => setViewing(f)} className={ACTION}><Eye size={13} /> View</button>
                   <a href={f.file_url} download={f.file_name} className={ACTION}><Download size={13} /> Download</a>
-                  {onDelete && canDelete(f) && <button type="button" disabled={busy === f.name} onClick={() => remove(f)} className={`${ACTION} hover:!text-[var(--color-red-hover)] disabled:opacity-50`}><Trash2 size={13} /> {busy === f.name ? "Deleting…" : "Delete"}</button>}
+                  {onDelete && canDelete(f) && <button type="button" disabled={busy === f.name} onClick={() => remove(f)} className={DANGER}><Trash2 size={13} /> {busy === f.name ? "Deleting…" : "Delete"}</button>}
                 </div>
               </li>
             );

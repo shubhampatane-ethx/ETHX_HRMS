@@ -106,7 +106,7 @@ function StepRow({ s, lane, action, onUndo, busy, compact, last }) {
 function CurrentAction({ s, st, applicant, interviews, employee, approver, onComplete, onSchedule, onOffer, onOpenOffer, onHire, onReject }) {
   const pending = (interviews || []).filter((i) => i.docstatus === 0);
   const btn = (label, onClick, opts = {}) => <Button type="button" variant={opts.variant || "primary"} className="!px-3 !py-1.5 !text-[12px]" onClick={onClick} disabled={opts.disabled}>{opts.icon}{label}</Button>;
-  const manual = <button type="button" onClick={onComplete} className="text-[11.5px] text-[var(--color-text-muted)] underline-offset-2 hover:underline">Mark Done Manually</button>;
+  const manual = <button type="button" onClick={onComplete} className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2 text-[11px] font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-red-deep)]">Mark Done Manually</button>;
   const row = (...xs) => <div className="flex flex-wrap items-center gap-2">{xs}</div>;
   switch (s.id) {
     case "screen":

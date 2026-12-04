@@ -41,7 +41,7 @@ function CopyBox({ label, value, mono = true }) {
       {label && <p className="mb-1 text-[11.5px] font-medium text-[var(--color-text-muted)]">{label}</p>}
       <div className="flex items-start gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-2">
         <code className={`min-w-0 flex-1 whitespace-pre-wrap break-all text-[12px] text-[var(--color-text)] ${mono ? "font-mono" : ""}`}>{value}</code>
-        <button type="button" onClick={copy} title="Copy" className="shrink-0 text-[11.5px] text-[var(--color-red-hover)] hover:underline">{done ? "Copied" : <Copy size={13} />}</button>
+        <button type="button" onClick={copy} title="Copy" className="shrink-0 inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2 text-[11px] font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-red-deep)]">{done ? "Copied" : <Copy size={13} />}</button>
       </div>
     </div>
   );

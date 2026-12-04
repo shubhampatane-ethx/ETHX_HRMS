@@ -214,7 +214,7 @@ export function EmpAttendance() {
                   { key: "in_time", label: "In", render: (r) => hm(r.in_time) || "—" },
                   { key: "out_time", label: "Out", render: (r) => hm(r.out_time) || "—" },
                   { key: "working_hours", label: "Hours", render: (r) => (r.working_hours ? hoursLabel(r.working_hours) : "—") },
-                  { key: "_a", label: "", render: (r) => <button type="button" className="text-[11px] text-[var(--color-red-hover)] hover:underline" onClick={() => setRequest({ from_date: r.attendance_date, to_date: r.attendance_date })}>Correct</button> },
+                  { key: "_a", label: "", render: (r) => <button type="button" className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2 text-[11px] font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-red-deep)]" onClick={() => setRequest({ from_date: r.attendance_date, to_date: r.attendance_date })}>Correct</button> },
                 ]} />
               </>
             )}
@@ -451,7 +451,7 @@ function CalendarTab({ employee, editor, onLists }) {
       {editor && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--color-red)_45%,transparent)] bg-[var(--color-red-wash)] px-4 py-2.5">
           <p className="flex items-center gap-2 text-[12.5px] text-[var(--color-text)]"><Pencil size={14} className="text-[var(--color-red-hover)]" /> You can edit this calendar: click any day to add or change a holiday, a weekly off or a company event.</p>
-          <button type="button" onClick={onLists} className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--color-red-hover)] hover:underline"><CalendarRange size={14} /> Holiday Lists</button>
+          <button type="button" onClick={onLists} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2.5 text-[12px] font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-red-deep)]"><CalendarRange size={14} /> Holiday Lists</button>
         </div>
       )}
       {msg && <Notice tone="info">{msg}</Notice>}

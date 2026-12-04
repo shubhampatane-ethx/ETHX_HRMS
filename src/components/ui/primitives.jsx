@@ -34,16 +34,19 @@ export function StatCard({ label, value, trend }) {
   );
 }
 
-export function Button({ children, variant = "primary", className = "", ...props }) {
-  const base = "inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-[13px] font-medium transition-colors disabled:opacity-50 disabled:pointer-events-none";
+export function Button({ children, variant = "primary", size = "md", className = "", ...props }) {
+  const base = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-red)]/40 disabled:opacity-50 disabled:pointer-events-none";
+  const sizes = { md: "px-3.5 py-2 text-[13px]", sm: "h-8 px-2.5 text-[12px]" };
   const variants = {
     primary: "bg-[var(--color-red)] text-[var(--color-on-accent)] hover:bg-[var(--color-red-hover)]",
     secondary:
       "bg-[var(--color-surface-2)] text-[var(--color-text)] border border-[var(--color-border-strong)] hover:border-[var(--color-red-deep)]",
     ghost: "text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-2)]",
+    // Destructive, but quiet until hovered (Delete next to Edit).
+    danger: "bg-[var(--color-surface-2)] text-[var(--color-text-muted)] border border-[var(--color-border-strong)] hover:border-[var(--color-red-hover)] hover:text-[var(--color-red-hover)] hover:bg-[var(--color-red-wash)]",
   };
   return (
-    <button className={`${base} ${variants[variant]} ${className}`} {...props}>
+    <button className={`${base} ${sizes[size] || sizes.md} ${variants[variant]} ${className}`} {...props}>
       {children}
     </button>
   );

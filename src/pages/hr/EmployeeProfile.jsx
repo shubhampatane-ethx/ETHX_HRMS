@@ -4,7 +4,7 @@
 // Leave, Compensation, Journey, Separation, Audit).
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Camera, Edit3, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Trash2, TrendingUp, Upload, UserCheck, UserX } from "lucide-react";
+import { ArrowLeft, Camera, Edit3, Eye, EyeOff, KeyRound, Pencil, Plus, Trash2, TrendingUp, Upload, UserCheck, UserX } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { dmy, dmyHm, errMsg, getLeaveApplications, getLeaveBalance, getMyDocuments, money, useAsync } from "../../lib/employeePortal";
 import { Button, DateField, LinkField } from "../../components/ui/primitives";
@@ -108,7 +108,9 @@ function Photo({ doc, size = 128, rounded = "rounded-2xl" }) {
 
 /* ------------------------------------ in-place editing ------------------------------------ */
 
-const EDIT_LINK = "inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline";
+// Small bordered buttons for actions inside a section (Edit, Show, Upload, Manage...), and a quiet destructive one.
+const EDIT_LINK = "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2.5 text-[12px] font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-red-deep)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-red)]/40 disabled:opacity-50";
+const DANGER_LINK = "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2.5 text-[12px] font-medium text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-red-hover)] hover:bg-[var(--color-red-wash)] hover:text-[var(--color-red-hover)] disabled:opacity-50";
 const isWeekend = (iso) => { const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number); const wd = new Date(y, m - 1, d).getDay(); return y > 0 && (wd === 0 || wd === 6); };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const emailCheck = (v) => (v && !EMAIL.test(v) ? "Enter a valid email address." : "");
@@ -164,7 +166,7 @@ function EditBox({ title, doc, fields, items, cols = 3, reload, onChanged, extra
     setBusy(false);
   }
   return (
-    <Box title={title} action={form ? null : <div className="flex items-center gap-4">{extra}{live.length > 0 && <button type="button" onClick={start} className={EDIT_LINK}><Pencil size={13} /> Edit</button>}</div>}>
+    <Box title={title} action={form ? null : <div className="flex items-center gap-2">{extra}{live.length > 0 && <button type="button" onClick={start} className={EDIT_LINK}><Pencil size={13} /> Edit</button>}</div>}>
       {form ? (
         <form onSubmit={save} className="space-y-3">
           <div className={`grid gap-3 sm:grid-cols-2 ${cols === 3 ? "lg:grid-cols-3" : ""}`}>
@@ -391,9 +393,9 @@ function PhotoEditor({ doc, reload, onChanged }) {
     <div>
       <Photo doc={doc} />
       <input ref={input} type="file" accept="image/*" className="hidden" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
-      <div className="mt-2 flex items-center gap-3 text-[12.5px] font-semibold">
-        <button type="button" disabled={busy} onClick={() => input.current?.click()} className="inline-flex items-center gap-1.5 text-[var(--color-red-hover)] hover:underline disabled:opacity-50"><Camera size={13} /> {busy ? "Working…" : doc.image ? "Replace Photo" : "Upload Photo"}</button>
-        {doc.image && !busy && <button type="button" onClick={remove} className="text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)] hover:underline">Remove</button>}
+      <div className="mt-3 flex items-center gap-2">
+        <button type="button" disabled={busy} onClick={() => input.current?.click()} className={EDIT_LINK}><Camera size={13} /> {busy ? "Working…" : doc.image ? "Replace Photo" : "Upload Photo"}</button>
+        {doc.image && !busy && <button type="button" onClick={remove} className={DANGER_LINK}><Trash2 size={13} /> Remove</button>}
       </div>
     </div>
   );
@@ -564,9 +566,9 @@ function Documents({ data, reload }) {
           r.label, r.req, r.matched.length ? `v${r.matched.length}` : "—",
           r.matched[0] ? <button type="button" onClick={() => setViewing(r.matched[0])} className="text-[var(--color-red-hover)] hover:underline">{dmy(r.matched[0].creation)}</button> : "—",
           <Pill tone={tone[r.status]}>{r.status}</Pill>,
-          <span className="flex items-center gap-3 whitespace-nowrap">
+          <span className="flex items-center gap-2 whitespace-nowrap">
             <button type="button" onClick={() => setUploading(r.label)} className={EDIT_LINK}><Upload size={13} /> {r.matched.length ? "Replace" : "Upload"}</button>
-            {r.matched[0] && <button type="button" onClick={() => removeFile(r.matched[0])} title="Delete the Latest Upload" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={13} /> Delete</button>}
+            {r.matched[0] && <button type="button" onClick={() => removeFile(r.matched[0])} title="Delete the Latest Upload" className={DANGER_LINK}><Trash2 size={13} /> Delete</button>}
           </span>,
         ])} />
       </Box>
@@ -692,10 +694,18 @@ function Compensation({ doc, reload, onChanged }) {
 
 const KIND_TONE = { Joining: "blue", Employment: "green", Career: "blue", Transfer: "amber", Pay: "green", Exit: "red", Recognition: "green", Training: "blue", Other: "muted" };
 const EVENT_KINDS = ["Employment", "Career", "Transfer", "Pay", "Recognition", "Training", "Exit", "Other"];
-// Approved records can't be changed in place (ERPNext keeps them as submitted); where to change them instead.
-const LOCKED = { Career: "an approved promotion: change it from Career & Grades", Transfer: "an approved transfer: change it from Lifecycle", Pay: "a submitted salary assignment: change it from Payroll", Exit: "the exit record: change it from Lifecycle" };
-/** Events HR added by hand, kept on the Employee record as JSON. */
+/** Events HR added by hand (and the joining position, id "joining"), kept on the Employee record as JSON. */
 const journeyOf = (doc) => { try { const v = JSON.parse(doc.custom_journey_events || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+// The position at joining: these employee fields.
+const POSITION = [["designation", "Designation", "Designation"], ["department", "Department", "Department"], ["branch", "Branch / Location", "Branch"], ["employment_type", "Employment Type", "Employment Type"], ["grade", "Grade", "Employee Grade"]];
+// Fields a promotion or transfer row can change, and the record each one links to.
+const LINK_OF = { designation: "Designation", department: "Department", grade: "Employee Grade", branch: "Branch", employment_type: "Employment Type", reports_to: "Employee", company: "Company", holiday_list: "Holiday List", default_shift: "Shift Type", payroll_cost_center: "Cost Center" };
+// Approved records: the date field, the table of changes, and the words for them.
+const RECORD = {
+  "Employee Promotion": { date: "promotion_date", table: "promotion_details", noun: "promotion" },
+  "Employee Transfer": { date: "transfer_date", table: "transfer_details", noun: "transfer" },
+  "Salary Structure Assignment": { date: "from_date", noun: "salary assignment" },
+};
 
 function Journey({ doc, reload, onChanged }) {
   const [kind, setKind] = useState("");
@@ -710,24 +720,33 @@ function Journey({ doc, reload, onChanged }) {
       frappe.getList("Employee Separation", { filters: [["employee", "=", doc.name], ["docstatus", "<", 2]], fields: ["name", "boarding_begins_on", "resignation_letter_date", "creation"], limit: 5 }).catch(() => []),
     ]);
     const detail = async (dt, name, table) => (await frappe.getDoc(dt, name).catch(() => null))?.[table] || [];
-    const events = [{ date: doc.date_of_joining, kind: "Joining", title: `Joined ${doc.company}`, text: [doc.designation, doc.department, doc.branch].filter(Boolean).join(", "), edit: "joining" }];
-    if (doc.custom_confirmed_on || doc.final_confirmation_date) events.push({ date: doc.custom_confirmed_on || doc.final_confirmation_date, kind: "Employment", title: "Probation Confirmed", text: "Employment confirmed after probation", edit: "confirm" });
+    const moves = []; // promotions and transfers, with their rows
+    const events = [];
     for (const p of promos) {
       const rows = await detail("Employee Promotion", p.name, "promotion_details");
-      events.push({ date: p.promotion_date, kind: "Career", title: "Promotion", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || p.name, ref: p.name, locked: true });
+      moves.push({ date: p.promotion_date, rows });
+      events.push({ date: p.promotion_date, kind: "Career", title: "Promotion", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || p.name, ref: p.name, refDt: "Employee Promotion" });
     }
     for (const t of transfers) {
       const rows = await detail("Employee Transfer", t.name, "transfer_details");
-      events.push({ date: t.transfer_date, kind: "Transfer", title: t.new_company && t.new_company !== t.company ? `Transferred to ${t.new_company}` : "Transfer", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || t.name, ref: t.name, locked: true });
+      moves.push({ date: t.transfer_date, rows });
+      events.push({ date: t.transfer_date, kind: "Transfer", title: t.new_company && t.new_company !== t.company ? `Transferred to ${t.new_company}` : "Transfer", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || t.name, ref: t.name, refDt: "Employee Transfer" });
     }
-    for (const s of pay) events.push({ date: s.from_date, kind: "Pay", title: "Salary Structure Assigned", text: `${s.salary_structure}${has(s.base) ? ` · base ${money(s.base, s.currency || "INR")}` : ""}`, ref: s.name, locked: true });
-    for (const x of exits) events.push({ date: x.resignation_letter_date || x.boarding_begins_on || String(x.creation).slice(0, 10), kind: "Exit", title: "Exit Started", text: `Separation ${x.name}`, ref: x.name, locked: true });
+    // Position at joining: what HR recorded, else each field's value before its first change, else today's value.
+    const saved = journeyOf(doc).find((m) => m.id === "joining") || {};
+    const first = {};
+    for (const m of [...moves].sort((a, b) => String(a.date).localeCompare(String(b.date)))) for (const r of m.rows) if (r.fieldname && !(r.fieldname in first)) first[r.fieldname] = r.current;
+    const pos = Object.fromEntries(POSITION.map(([f]) => [f, saved[f] ?? first[f] ?? doc[f] ?? ""]));
+    events.push({ date: doc.date_of_joining, kind: "Joining", title: `Joined ${doc.company}`, text: [pos.designation, pos.department, pos.branch].filter(Boolean).join(", "), edit: "joining", pos, moved: moves.length > 0 });
+    if (doc.custom_confirmed_on || doc.final_confirmation_date) events.push({ date: doc.custom_confirmed_on || doc.final_confirmation_date, kind: "Employment", title: "Probation Confirmed", text: "Employment confirmed after probation", edit: "confirm" });
+    for (const s of pay) events.push({ date: s.from_date, kind: "Pay", title: "Salary Structure Assigned", text: `${s.salary_structure}${has(s.base) ? ` · base ${money(s.base, s.currency || "INR")}` : ""}`, ref: s.name, refDt: "Salary Structure Assignment" });
+    for (const x of exits) events.push({ date: x.resignation_letter_date || x.boarding_begins_on || String(x.creation).slice(0, 10), kind: "Exit", title: "Exit Started", text: `Separation ${x.name}`, ref: x.name, lifecycle: true });
     if (doc.relieving_date) events.push({ date: doc.relieving_date, kind: "Exit", title: "Last Working Day", text: doc.reason_for_leaving || "Relieved", edit: "exit" });
-    for (const m of journeyOf(doc)) events.push({ ...m, manual: true });
+    for (const m of journeyOf(doc)) if (m.id !== "joining") events.push({ ...m, manual: true });
     return events.filter((e) => e.date).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   }, [doc.name, doc.modified]);
 
-  const done = (msg) => { setEditing(null); notify({ tone: "success", title: msg }); (onChanged || reload)(); };
+  const done = (msg) => { setEditing(null); notify({ tone: "success", title: msg }); (onChanged || reload)(); data.reload(); };
   async function remove(e) {
     if (!(await confirmDialog({ title: "Delete Event", message: `Delete "${e.title}" (${dmy(e.date)}) from ${doc.employee_name}'s journey?`, confirmLabel: "Delete", danger: true }))) return;
     try {
@@ -744,9 +763,9 @@ function Journey({ doc, reload, onChanged }) {
         const shown = events.filter((e) => !kind || e.kind === kind);
         return (
           <Box title="Employee Timeline" action={
-            <div className="flex items-center gap-3">
-              <select aria-label="Event Type" className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-1 text-[12px] text-[var(--color-text)]" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All Event Types</option>{kinds.map((k) => <option key={k}>{k}</option>)}</select>
-              <Button onClick={add}><Plus size={14} /> Add Event</Button>
+            <div className="flex items-center gap-2">
+              <select aria-label="Event Type" className="h-8 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2.5 text-[12px] text-[var(--color-text)]" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All Event Types</option>{kinds.map((k) => <option key={k}>{k}</option>)}</select>
+              <Button size="sm" onClick={add}><Plus size={14} /> Add Event</Button>
             </div>
           }>
             {shown.length === 0 ? <Empty text="No events yet." /> : (
@@ -759,22 +778,22 @@ function Journey({ doc, reload, onChanged }) {
                       {i < shown.length - 1 && <span className="absolute top-3 h-[calc(100%+12px)] w-px bg-[var(--color-border-strong)]" />}
                     </span>
                     <div className="min-w-0">
-                      <p className="text-[14.5px] font-semibold text-[var(--color-text)]">{e.title}</p>
+                      <div className="flex flex-wrap items-center gap-2"><p className="text-[14.5px] font-semibold text-[var(--color-text)]">{e.title}</p><Pill tone={KIND_TONE[e.kind]}>{e.kind}</Pill></div>
                       {e.text && <p className="mt-0.5 whitespace-pre-line text-[12.5px] text-[var(--color-text-muted)]">{e.text}</p>}
-                      <div className="mt-1 flex items-center gap-3 sm:hidden"><Pill tone={KIND_TONE[e.kind]}>{e.kind}</Pill></div>
                     </div>
-                    <span className="col-start-3 flex items-center gap-3 sm:col-start-auto sm:items-start">
-                      <span className="hidden sm:block"><Pill tone={KIND_TONE[e.kind]}>{e.kind}</Pill></span>
-                      {e.locked
-                        ? <span title={`This is ${LOCKED[e.kind] || "an approved record"}.`} className="inline-flex items-center gap-1 text-[12px] text-[var(--color-text-faint)]"><Lock size={13} /> Approved</span>
-                        : <button type="button" onClick={() => setEditing({ event: e })} className={EDIT_LINK}><Pencil size={13} /> Edit</button>}
-                      {e.manual && <button type="button" onClick={() => remove(e)} title="Delete Event" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={13} /> Delete</button>}
+                    <span className="col-start-3 flex flex-wrap items-start gap-2 sm:col-start-auto">
+                      {e.lifecycle
+                        ? <Link to="/hr/lifecycle" className={EDIT_LINK}><Pencil size={13} /> Edit in Lifecycle</Link>
+                        : <Button size="sm" variant="secondary" onClick={() => setEditing({ event: e })}><Pencil size={13} /> Edit</Button>}
+                      {e.manual && <Button size="sm" variant="danger" onClick={() => remove(e)} title="Delete Event"><Trash2 size={13} /> Delete</Button>}
                     </span>
                   </li>
                 ))}
               </ol>
             )}
-            {editing && <EventModal doc={doc} event={editing.event} onClose={() => setEditing(null)} onDone={done} />}
+            {editing && (editing.event?.refDt
+              ? <RecordModal doc={doc} event={editing.event} onClose={() => setEditing(null)} onDone={done} />
+              : <EventModal doc={doc} event={editing.event} ready={ready} onClose={() => setEditing(null)} onDone={done} />)}
           </Box>
         );
       }}
@@ -782,11 +801,13 @@ function Journey({ doc, reload, onChanged }) {
   );
 }
 
-/** Edit a journey event: the joining, confirmation and exit dates on the record, or an event HR added. */
-function EventModal({ doc, event, onClose, onDone }) {
+const MODAL_ACTIONS = "flex justify-end gap-2 border-t border-[var(--color-border)] pt-3";
+
+/** Edit a journey event: joining (date and position), confirmation, last working day, or an event HR added. */
+function EventModal({ doc, event, ready, onClose, onDone }) {
   const mode = event?.edit || "manual";
   const [f, setF] = useState(() => (
-    mode === "joining" ? { date: doc.date_of_joining || "" }
+    mode === "joining" ? { date: doc.date_of_joining || "", ...event.pos }
       : mode === "confirm" ? { date: doc.final_confirmation_date || doc.custom_confirmed_on || "" }
         : mode === "exit" ? { date: doc.relieving_date || "", text: doc.reason_for_leaving || "" }
           : { date: event?.date || "", kind: event?.kind || "Employment", title: event?.title || "", text: event?.text || "" }
@@ -799,10 +820,22 @@ function EventModal({ doc, event, onClose, onDone }) {
     if (!f.date) return setErr("Choose the date.");
     if (mode === "manual" && !f.title.trim()) return setErr("Give the event a title.");
     if (mode === "joining" && isWeekend(f.date)) return setErr("The date of joining can't be a Saturday or Sunday. Choose a working day.");
+    if (mode === "joining" && !f.designation) return setErr("Choose the designation at joining.");
     if (mode === "exit" && doc.date_of_joining && f.date < doc.date_of_joining) return setErr("The last working day can't be before the joining date.");
     let changes;
-    if (mode === "joining") changes = { date_of_joining: f.date };
-    else if (mode === "confirm") changes = "custom_confirmed_on" in doc && doc.custom_confirmed_on ? { custom_confirmed_on: f.date } : { final_confirmation_date: f.date };
+    if (mode === "joining") {
+      changes = { date_of_joining: f.date };
+      const pos = Object.fromEntries(POSITION.map(([k]) => [k, f[k] || ""]));
+      const changed = POSITION.some(([k]) => (pos[k] || "") !== (event.pos[k] || ""));
+      if (changed && !event.moved) {
+        // No promotion or transfer since joining: the position at joining is today's position.
+        for (const [k] of POSITION) if (k in doc) changes[k] = pos[k] || null;
+      } else if (changed) {
+        // Later promotions changed the position: keep the joining position as part of the journey.
+        if (!ready) return setErr("The joining position can be saved after the Administrator next signs in (Journey events aren't set up yet). The date can be saved now: put the position back to save only the date.");
+        changes.custom_journey_events = JSON.stringify([...journeyOf(doc).filter((m) => m.id !== "joining"), { id: "joining", ...pos }]);
+      }
+    } else if (mode === "confirm") changes = "custom_confirmed_on" in doc && doc.custom_confirmed_on ? { custom_confirmed_on: f.date } : { final_confirmation_date: f.date };
     else if (mode === "exit") changes = { relieving_date: f.date, reason_for_leaving: f.text.trim() || null };
     else {
       const row = { id: event?.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, date: f.date, kind: f.kind, title: f.title.trim(), text: f.text.trim() };
@@ -815,20 +848,98 @@ function EventModal({ doc, event, onClose, onDone }) {
       onDone(event ? "Event Updated" : "Event Added");
     } catch (x) { setErr(errMsg(x, "Couldn't save the event.")); setBusy(false); }
   }
-  const title = mode === "joining" ? "Edit Joining Date" : mode === "confirm" ? "Edit Confirmation Date" : mode === "exit" ? "Edit Last Working Day" : event ? "Edit Event" : "Add Event";
+  const title = mode === "joining" ? "Edit Joining" : mode === "confirm" ? "Edit Confirmation" : mode === "exit" ? "Edit Last Working Day" : event ? "Edit Event" : "Add Event";
   return (
-    <Modal title={`${title} · ${doc.employee_name}`} onClose={onClose}>
+    <Modal title={`${title} · ${doc.employee_name}`} onClose={onClose} wide={mode === "joining"}>
       <form onSubmit={submit} className="space-y-3">
-        <DateField label={mode === "exit" ? "Last Working Day" : "Date"} value={f.date} onChange={set("date")} required />
+        <DateField label={mode === "joining" ? "Date of Joining" : mode === "exit" ? "Last Working Day" : "Date"} value={f.date} onChange={set("date")} required />
+        {mode === "joining" && <>
+          <p className="pt-1 text-[12px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Position at Joining</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {POSITION.filter(([k]) => k in doc).map(([k, label, link]) => <LinkField key={k} label={label} linkDoctype={link} value={f[k] || ""} onChange={set(k)} frappe={frappe} />)}
+          </div>
+          <p className="text-[11.5px] text-[var(--color-text-faint)]">{event.moved ? "Promotions or transfers changed the position since joining, so this only corrects the journey. Today's position is on the Employment section." : "No promotion or transfer since joining, so this is also the employee's current position."} The joining date is used for tenure, leave and payroll.</p>
+        </>}
         {mode === "manual" && <>
           <Field label="Event Type"><select className={inputCls} value={f.kind} onChange={set("kind")}>{EVENT_KINDS.map((k) => <option key={k}>{k}</option>)}</select></Field>
           <Field label="Title"><input className={inputCls} value={f.title} onChange={set("title")} placeholder="e.g. Employee of the Quarter, Moved to Project Atlas" /></Field>
         </>}
         {(mode === "manual" || mode === "exit") && <Field label={mode === "exit" ? "Reason for Leaving" : "Details (Optional)"}><textarea rows={3} className={inputCls} value={f.text} onChange={set("text")} /></Field>}
-        {mode === "joining" && <p className="text-[11.5px] text-[var(--color-text-faint)]">This changes the employee's date of joining everywhere: tenure, leave and payroll use it.</p>}
         {err && <Notice>{err}</Notice>}
-        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
+        <div className={MODAL_ACTIONS}><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save Changes"}</Button></div>
       </form>
+    </Modal>
+  );
+}
+
+/**
+ * Edit an approved promotion, transfer or salary assignment. ERPNext doesn't change approved records in place, so
+ * saving cancels the original (kept in the history as Cancelled) and approves the corrected copy in its place.
+ */
+function RecordModal({ doc, event, onClose, onDone }) {
+  const spec = RECORD[event.refDt];
+  const original = useAsync(() => frappe.getDoc(event.refDt, event.ref), [event.refDt, event.ref]);
+  const [f, setF] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const o = original.data;
+  if (o && !f) {
+    setF({ date: o[spec.date] || "", rows: (spec.table ? o[spec.table] || [] : []).map((r) => ({ property: r.property, fieldname: r.fieldname, current: r.current ?? "", new: r.new ?? "" })), base: o.base ?? "", variable: o.variable ?? "" });
+  }
+  const setRow = (i, k) => (v) => setF((x) => ({ ...x, rows: x.rows.map((r, j) => (j === i ? { ...r, [k]: v?.target ? v.target.value : v } : r)) }));
+  async function submit(e) {
+    e.preventDefault();
+    if (!f.date) return setErr("Choose the date.");
+    if (f.date < (doc.date_of_joining || "")) return setErr("The date can't be before the employee joined.");
+    if (f.rows.some((r) => !String(r.new).trim())) return setErr("Every change needs its new value.");
+    if (spec.date === "from_date" && !(Number(f.base) > 0)) return setErr("Enter the base pay.");
+    setBusy(true); setErr("");
+    let cancelled = false;
+    try {
+      await frappe.cancelDoc(event.refDt, event.ref);
+      cancelled = true;
+      const copy = Object.fromEntries(Object.entries(o).filter(([k, v]) => !["name", "docstatus", "creation", "modified", "modified_by", "owner", "idx", "amended_from", "_user_tags", "_comments", "_assign", "_liked_by"].includes(k) && !Array.isArray(v)));
+      copy.amended_from = event.ref;
+      copy[spec.date] = f.date;
+      if (spec.table) copy[spec.table] = f.rows.map((r) => ({ property: r.property, fieldname: r.fieldname, current: r.current, new: String(r.new).trim() }));
+      if (spec.date === "from_date") { copy.base = Number(f.base); copy.variable = f.variable === "" ? 0 : Number(f.variable); }
+      const saved = await frappe.createDoc(event.refDt, copy);
+      await frappe.submitDoc({ ...saved, doctype: event.refDt });
+      onDone(`${spec.noun[0].toUpperCase()}${spec.noun.slice(1)} Corrected`);
+    } catch (x) {
+      setErr(cancelled ? `${event.ref} was cancelled, but the corrected ${spec.noun} couldn't be approved: ${errMsg(x)} Record it again from ${spec.noun === "salary assignment" ? "Payroll" : spec.noun === "transfer" ? "Lifecycle" : "Career & Grades"}.` : errMsg(x, `Couldn't change this ${spec.noun}.`));
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={`Edit ${event.title} · ${doc.employee_name}`} onClose={onClose} wide>
+      {original.loading || !f ? <p className="py-6 text-center text-[13px] text-[var(--color-text-muted)]">{original.error ? errMsg(original.error, "Couldn't open this record.") : "Loading…"}</p> : (
+        <form onSubmit={submit} className="space-y-3">
+          <DateField label={spec.date === "from_date" ? "Effective From" : `${spec.noun[0].toUpperCase()}${spec.noun.slice(1)} Date`} value={f.date} onChange={(v) => setF({ ...f, date: v })} required />
+          {f.rows.length > 0 && (
+            <div className="space-y-2">
+              <p className="pt-1 text-[12px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Changes</p>
+              {f.rows.map((r, i) => (
+                <div key={i} className="grid items-end gap-3 rounded-lg border border-[var(--color-border)] p-3 sm:grid-cols-[140px_1fr_1fr]">
+                  <p className="pb-2 text-[13px] font-semibold text-[var(--color-text)]">{r.property}</p>
+                  {LINK_OF[r.fieldname]
+                    ? <><LinkField label="From" linkDoctype={LINK_OF[r.fieldname]} value={r.current} onChange={setRow(i, "current")} frappe={frappe} /><LinkField label="To" linkDoctype={LINK_OF[r.fieldname]} value={r.new} onChange={setRow(i, "new")} frappe={frappe} /></>
+                    : <><Field label="From"><input className={inputCls} value={r.current} onChange={setRow(i, "current")} /></Field><Field label="To"><input className={inputCls} value={r.new} onChange={setRow(i, "new")} /></Field></>}
+                </div>
+              ))}
+            </div>
+          )}
+          {spec.date === "from_date" && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={`Base (${o.currency || "INR"})`}><input type="number" min="0" className={inputCls} value={f.base} onChange={(e) => setF({ ...f, base: e.target.value })} /></Field>
+              <Field label={`Variable (${o.currency || "INR"})`}><input type="number" min="0" className={inputCls} value={f.variable} onChange={(e) => setF({ ...f, variable: e.target.value })} /></Field>
+            </div>
+          )}
+          <p className="text-[11.5px] text-[var(--color-text-faint)]">This {spec.noun} is approved. Saving cancels {event.ref} (kept in the history as Cancelled) and approves the corrected one in its place, updating the employee record.</p>
+          {err && <Notice>{err}</Notice>}
+          <div className={MODAL_ACTIONS}><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save Correction"}</Button></div>
+        </form>
+      )}
     </Modal>
   );
 }
@@ -849,7 +960,7 @@ function Separation({ doc, reload, onChanged }) {
         return (
           <div className="space-y-4">
             <EditBox title="Exit Request" doc={doc} reload={reload} onChanged={onChanged}
-              extra={<Link to="/hr/lifecycle" className="text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline">Open Lifecycle</Link>}
+              extra={<Link to="/hr/lifecycle" className={EDIT_LINK}>Open Lifecycle</Link>}
               note="Setting a last working day doesn't mark the employee as Left. Change the status on the Overview when they've gone."
               fields={[
                 { name: "resignation_letter_date", label: "Resignation Date", type: "date" },
