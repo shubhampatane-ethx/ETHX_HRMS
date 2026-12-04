@@ -7,7 +7,7 @@ import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
 import TimesheetCompliance from "./TimesheetCompliance";
 import { Button, Card } from "../../components/ui/primitives";
-import { Notice } from "../../components/employee/EmployeeShell";
+import { Notice, PageHeader } from "../../components/employee/EmployeeShell";
 
 const SORTS = [
   ["employee", "Employee (A-Z)"],
@@ -146,16 +146,8 @@ function TimesheetList({ readOnly = false, hrView = false }) {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="mb-1 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--color-red-hover)]"><Timer size={14} /> Workforce tracking</div>
-            <h2 className="text-base font-semibold text-[var(--color-text)]">Timesheets</h2>
-            <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{hrView ? "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it, return it for correction, or finalize it. Project managers approve hours on their projects too." : readOnly ? "Hours your team logged, by month and employee. Approve hours on your projects under Timesheet Approvals." : "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it (per project), return it for correction, or finalize it."}</p>
-          </div>
-          <Button variant="secondary" disabled={!visible.length} onClick={exportCsv}><Download size={14} /> Download {periodLabel} CSV</Button>
-        </div>
-      </section>
+      <PageHeader icon={Timer} title="Timesheets" subtitle={hrView ? "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it, return it for correction, or finalize it. Project managers approve hours on their projects too." : readOnly ? "Hours your team logged, by month and employee. Approve hours on your projects under Timesheet Approvals." : "Hours logged by employees, by month and employee. Open a submitted timesheet to approve it (per project), return it for correction, or finalize it."}
+        actions={<Button variant="secondary" disabled={!visible.length} onClick={exportCsv}><Download size={14} /> Download {periodLabel} CSV</Button>} />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <select value={year} onChange={(e) => { setYear(Number(e.target.value)); setMonthSel(null); }} aria-label="Year" className={select}>
@@ -240,10 +232,11 @@ export default function Timesheets({ readOnly = false }) {
 /** Project → { label, manager } for the projects on a timesheet. */
 async function projectInfo(ids) {
   if (!ids.length) return {};
-  const rows = await frappe.getList("Project", { filters: [["name", "in", ids]], fields: ["name", "project_name", "custom_project_manager", "owner"], limit: 0 })
+  const rows = await frappe.getList("Project", { filters: [["name", "in", ids]], fields: ["name", "project_name", "custom_project_manager", "owner", "custom_other_managers"], limit: 0 })
+    .catch(() => frappe.getList("Project", { filters: [["name", "in", ids]], fields: ["name", "project_name", "custom_project_manager", "owner"], limit: 0 }))
     .catch(() => frappe.getList("Project", { filters: [["name", "in", ids]], fields: ["name", "project_name", "owner"], limit: 0 }))
     .catch(() => []);
-  return Object.fromEntries(rows.map((p) => [p.name, { label: p.project_name || p.name, manager: p.custom_project_manager || p.owner }]));
+  return Object.fromEntries(rows.map((p) => [p.name, { label: p.project_name || p.name, manager: p.custom_project_manager || p.owner, managers: [p.custom_project_manager || p.owner, ...String(p.custom_other_managers || "").split(",")].filter(Boolean) }]));
 }
 
 const LINE_TONE = { Approved: "var(--color-green)", Pending: "var(--color-amber)" };
@@ -288,7 +281,7 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
   groups.forEach((g) => {
     g.pending = fieldsMode ? g.lines.some((l) => l.custom_line_status !== "Approved") : review.key !== "approved";
     // hours without a project are the line manager's to approve - the PM queue only offers them to that manager
-    g.mine = hr || Boolean(g.key ? g.manager === user?.email : (onlyProjects || []).includes(""));
+    g.mine = hr || Boolean(g.key ? (projects[g.key]?.managers || [g.manager]).includes(user?.email) : (onlyProjects || []).includes(""));
   });
   const visibleGroups = onlyProjects ? groups.filter((g) => onlyProjects.includes(g.key)) : groups;
   const myPending = visibleGroups.filter((g) => g.mine && g.pending);
@@ -333,7 +326,7 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
         {d && visibleGroups.map((g) => (
           <div key={g.key || "none"} className="mb-4 rounded-lg border border-[var(--color-border)]">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] px-3 py-2">
-              <div className="text-[12.5px] text-[var(--color-text)]"><b className="font-medium">{g.label}</b> · {g.hours.toFixed(2)} h<span className="ml-2 text-[11px] text-[var(--color-text-faint)]">Approver: {g.manager || "HR"}</span></div>
+              <div className="text-[12.5px] text-[var(--color-text)]"><b className="font-medium">{g.label}</b> · {g.hours.toFixed(2)} h<span className="ml-2 text-[11px] text-[var(--color-text-faint)]">Approver: {(projects[g.key]?.managers || [g.manager]).filter(Boolean).join(", ") || "HR"}</span></div>
               <div className="flex items-center gap-2">
                 {fieldsMode && submitted && <span className="text-[11px]" style={{ color: g.pending ? LINE_TONE.Pending : LINE_TONE.Approved }}>{g.pending ? "Pending" : "Approved"}</span>}
                 {canAct && !mode && g.mine && g.pending && fieldsMode && status !== "finalized" && groups.length > 1 && <Button variant="secondary" size="sm" onClick={() => start("approve", [g.key])}><Check size={12} /> Approve {g.label}</Button>}

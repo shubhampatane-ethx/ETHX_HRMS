@@ -22,7 +22,7 @@ export function missingForSubmit(f) {
   if (f.custom_billing_type && f.custom_billing_type !== "Non-Billable" && !f.customer) out.push("Client");
   if (!f.custom_project_manager) out.push("Project manager");
   if (!f.expected_start_date || !f.expected_end_date) out.push("Planned start and end dates");
-  if (!(Number(f.custom_budget_hours) > 0)) out.push("Budget hours");
+  if (!(Number(f.custom_budget_hours) > 0)) out.push("Total hours allocated");
   if (f.custom_billing_type === "Time & Material" && (!(Number(f.custom_rate) > 0) || !f.custom_rate_currency)) out.push("Hourly rate and currency");
   return out;
 }

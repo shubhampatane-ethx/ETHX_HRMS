@@ -13,10 +13,10 @@ user = frappe.session.user
 held = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
 sees_all = user == "Administrator" or "System Manager" in held or "HR Manager" in held or "HR User" in held
 project = frappe.form_dict.get("project")
-p = frappe.db.get_value("Project", project, ["name", "project_name", "custom_project_manager", "owner", "custom_billing_type", "custom_rate", "custom_rate_currency", "custom_budget_hours", "custom_stage", "status", "expected_end_date"], as_dict=True) if project else None
+p = frappe.db.get_value("Project", project, ["name", "project_name", "custom_project_manager", "owner", "custom_other_managers", "custom_billing_type", "custom_rate", "custom_rate_currency", "custom_budget_hours", "custom_stage", "status", "expected_end_date"], as_dict=True) if project else None
 if not p:
     frappe.throw("Project not found.")
-if not sees_all and (p.custom_project_manager or p.owner) != user:
+if not sees_all and (p.custom_project_manager or p.owner) != user and user not in (p.custom_other_managers or "").split(","):
     frappe.throw("Only the manager of this project, HR or the Administrator can do this.")
 `;
 

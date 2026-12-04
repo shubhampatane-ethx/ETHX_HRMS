@@ -30,7 +30,7 @@ export function BudgetPanel({ project }) {
             <div className="space-y-3 text-[12.5px]">
               {h.budget > 0 && (
                 <div>
-                  <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">Hours used of budget</span><b className="tabular-nums" style={{ color: LEVEL_TONE[level] }}>{hrs(used)} / {hrs(h.budget)}</b></div>
+                  <div className="flex justify-between"><span className="text-[var(--color-text-muted)]">Hours used of total allocated</span><b className="tabular-nums" style={{ color: LEVEL_TONE[level] }}>{hrs(used)} / {hrs(h.budget)}</b></div>
                   <div className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-[var(--color-surface-2)]">
                     <div style={{ width: `${Math.min(100, (h.approved / h.budget) * 100)}%`, background: LEVEL_TONE[level] }} />
                     <div style={{ width: `${Math.min(100, (h.pending / h.budget) * 100)}%`, background: `color-mix(in srgb, ${LEVEL_TONE[level]} 40%, transparent)` }} />

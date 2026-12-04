@@ -1,6 +1,6 @@
 // Project & Time Management, stage 2 (installed from Admin › ERPNext Setup): tasks and employee allocation.
 //   - Work tasks are ordinary project Tasks: planned hours, dates, priority, milestone / parent task and whether their
-//     hours are billable. Their dates must sit inside the project's and their planned hours inside its budget hours.
+//     hours are billable. Their dates must sit inside the project's and their planned hours inside its total hours allocated.
 //   - An allocation is the existing assignment Task ("[ETHX Assignment]"): person, project, dates, role and now an
 //     allocation % of their day. Overlapping allocations may not add up to more than 100% on any date (unless the
 //     Administrator allows over-allocation and a reason is recorded), and nobody is allocated twice to one project at
@@ -129,7 +129,7 @@ if proj and not is_alloc and not doc.get("is_group") and doc.status != "Cancelle
             if "[ETHX Assignment]" not in (t.description or ""):
                 used = used + frappe.utils.flt(t.expected_time)
         if used + frappe.utils.flt(doc.expected_time) > frappe.utils.flt(proj.custom_budget_hours) + 0.001:
-            frappe.throw("Planned task hours would reach " + str(round(used + frappe.utils.flt(doc.expected_time), 1)) + " h, over the project's budget of " + str(frappe.utils.flt(proj.custom_budget_hours)) + " h (" + str(round(used, 1)) + " h already planned).")
+            frappe.throw("Planned task hours would reach " + str(round(used + frappe.utils.flt(doc.expected_time), 1)) + " h, over the project's " + str(frappe.utils.flt(proj.custom_budget_hours)) + " h allocated in total (" + str(round(used, 1)) + " h already planned).")
 `;
 
 // A task assignment: the allocation and task belong to the same project and person, the dates overlap, and the caps
@@ -144,8 +144,8 @@ if not alloc or "[ETHX Assignment]" not in (alloc.description or ""):
 if task.project != alloc.project:
     frappe.throw("The task and the allocation belong to different projects.")
 if not sees_all:
-    row = frappe.db.get_value("Project", task.project, ["custom_project_manager", "owner"], as_dict=True)
-    if not row or (row.custom_project_manager or row.owner) != user:
+    row = frappe.db.get_value("Project", task.project, ["custom_project_manager", "owner", "custom_other_managers"], as_dict=True)
+    if not row or ((row.custom_project_manager or row.owner) != user and user not in (row.custom_other_managers or "").split(",")):
         frappe.throw("Only the manager of this project, HR or the Administrator can assign its tasks.")
 doc.project = task.project
 doc.assignee = line_of(alloc.description, "Assignee")

@@ -26,6 +26,12 @@ export const managesProject = (roles, roleName) => Boolean(Number(roles.find((r)
 
 /** Make `email` the manager of the project ("" clears it). Grants or removes workspace access as needed. */
 export const setProjectManager = (project, email) => frappe.callMethod("ethx_set_project_manager", { project, user: email || "" });
+/** Set all of a project's managers at once (the first is the main one). */
+export const setProjectManagers = (project, emails) => frappe.callMethod("ethx_set_project_manager", { project, managers: JSON.stringify(emails.filter(Boolean)) });
+/** Add one more manager to a project, keeping the others. */
+export const addProjectManager = (project, email) => frappe.callMethod("ethx_set_project_manager", { project, add: email });
+/** Take one person off a project's managers; if they were the main one, the next takes over. */
+export const removeProjectManager = (project, email) => frappe.callMethod("ethx_set_project_manager", { project, remove: email });
 
 const NOT_INSTALLED = /Failed to get method|not whitelisted|has no attribute|No module named/i;
 
@@ -48,3 +54,9 @@ export async function assertManagerRuleInstalled() {
 
 /** The person who manages a project: the chosen manager, otherwise whoever created it. */
 export const managerOf = (project) => project?.custom_project_manager || project?.owner || "";
+
+/** Everyone who manages a project: the main manager first, then the others (custom_other_managers). */
+export const managersOf = (project) => {
+  const list = [managerOf(project), ...String(project?.custom_other_managers || "").split(",").map((x) => x.trim())].filter(Boolean);
+  return [...new Set(list)];
+};

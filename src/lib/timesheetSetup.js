@@ -21,6 +21,8 @@ export const TIMESHEET_FIELDS = [
   { dt: "Timesheet Detail", fieldname: "custom_line_approver", label: "Approved By", fieldtype: "Link", options: "User", allow_on_submit: 1, read_only: 1, insert_after: "custom_line_status" },
   { dt: "Timesheet Detail", fieldname: "custom_line_approved_on", label: "Approved On", fieldtype: "Datetime", allow_on_submit: 1, read_only: 1, insert_after: "custom_line_approver" },
   { dt: "Project", fieldname: "custom_project_manager", label: "Project Manager (approves timesheets)", fieldtype: "Link", options: "User", insert_after: "project_name" },
+  // More managers of the same project (comma-separated logins); they have the same rights as the main one.
+  { dt: "Project", fieldname: "custom_other_managers", label: "Other Project Managers", fieldtype: "Small Text", insert_after: "custom_project_manager", description: "Comma-separated logins. Managed from the HRMS 360 app." },
 ];
 
 export const TIMESHEET_TRACK = ["Timesheet", "Project"];
@@ -116,6 +118,7 @@ if owner_user and owner_user == user and not is_admin:
 # Project managers approve hours on their projects; HR and the Administrator may approve any hours (except their own).
 # Hours on a project -> that project's manager (or its creator); hours with no project -> the employee's line manager.
 managers = {}
+co_managers = {}
 line_manager = None
 if doc.employee:
     rt = frappe.db.get_value("Employee", doc.employee, "reports_to")
@@ -126,6 +129,7 @@ for row in doc.time_logs:
     if p not in managers:
         if p:
             managers[p] = frappe.db.get_value("Project", p, "custom_project_manager") or frappe.db.get_value("Project", p, "owner")
+            co_managers[p] = (frappe.db.get_value("Project", p, "custom_other_managers") or "").split(",")
         else:
             managers[p] = line_manager
 
@@ -136,7 +140,7 @@ for p in managers:
 mine = []
 for row in doc.time_logs:
     p = row.project or ""
-    if is_hr or (managers.get(p) and (managers.get(p) == user or covers.get(p) == user)):
+    if is_hr or user in co_managers.get(p, []) or (managers.get(p) and (managers.get(p) == user or covers.get(p) == user)):
         if only is None or p in only:
             mine.append(row)
 
@@ -230,6 +234,9 @@ user = frappe.session.user
 projects = frappe.get_all("Project", filters={"custom_project_manager": user}, pluck="name")
 for p in frappe.get_all("Project", filters={"owner": user, "custom_project_manager": ["is", "not set"]}, pluck="name"):
     projects.append(p)
+for p in frappe.get_all("Project", filters={"custom_other_managers": ["like", "%" + user + "%"]}, fields=["name", "custom_other_managers"]):
+    if user in (p.custom_other_managers or "").split(",") and p.name not in projects:
+        projects.append(p.name)
 fields = ["name", "parent", "project", "task", "from_time", "hours", "description", "custom_line_status", "custom_line_approver"]
 roles = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
 is_hr = user == "Administrator" or ("HR Manager" in roles) or ("HR User" in roles) or ("System Manager" in roles)

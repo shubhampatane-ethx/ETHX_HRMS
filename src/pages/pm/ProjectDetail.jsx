@@ -12,7 +12,7 @@ import { Button, DateField } from "../../components/ui/primitives";
 import { Async, Empty, Field, inputCls, Modal, Notice, Panel, StatusPill } from "../../components/employee/EmployeeShell";
 import { daysUntil, dmy, dmyHm, errMsg, isoDate, listTry, useAsync } from "../../lib/employeePortal";
 import { listAssignments, parseAssignment, peopleIndex } from "../../lib/assignments";
-import { managerOf, setProjectManager } from "../../lib/projectRoles";
+import { managerOf, managersOf, setProjectManager } from "../../lib/projectRoles";
 import { endProject, previewEndProject } from "../../lib/contractors";
 import { addProjectNote, ENDING_STAGES, isMonday, loadProjectTimeline, MONDAY_START, mondayFrom, PROJECT_STAGES, setProjectDates, setStage, STAGE_PATH, STAGE_TONE, stageOf } from "../../lib/projectLifecycle";
 import { TeamMemberSearch } from "../../components/TeamMemberSearch";
@@ -54,7 +54,8 @@ export default function ProjectDetail() {
         {(p) => {
           const stage = stageOf(p);
           const manager = managerOf(p);
-          const canManage = seesAll || manager === user.email;
+          const allManagers = managersOf(p);
+          const canManage = seesAll || allManagers.includes(user.email);
           const ended = ENDING_STAGES.includes(stage);
           const today = isoDate();
           const current = team.filter((a) => ACTIVE.includes(a.status));
@@ -86,7 +87,7 @@ export default function ProjectDetail() {
                 {managerGone && <div className="mt-4"><Notice>{nameOf(manager)} is no longer active. {seesAll ? "Hand this project to a new manager with Change Manager." : "Ask HR to hand it to a new manager."}</Notice></div>}
                 <StageStepper stage={stage} />
                 <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[var(--color-border)] pt-4 md:grid-cols-5">
-                  <Fact label="Project Manager" value={manager ? nameOf(manager) : "—"} />
+                  <Fact label={allManagers.length > 1 ? "Project Managers" : "Project Manager"} value={allManagers.length ? allManagers.map(nameOf).join(", ") : "—"} />
                   <Fact label="Start" value={dmy(p.expected_start_date) || "—"} />
                   <Fact label="ETA" value={dmy(p.expected_end_date) || "—"} sub={left == null || ended ? "" : left < 0 ? `${-left} day(s) overdue` : left === 0 ? "Due today" : `${left} day(s) left`} warn={left != null && left < 0 && !ended} />
                   <Fact label="Team" value={`${new Set(current.flatMap((a) => a.assignees)).size} active`} sub={past.length ? `${past.length} past assignment(s)` : ""} />

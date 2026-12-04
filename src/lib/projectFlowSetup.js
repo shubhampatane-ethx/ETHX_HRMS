@@ -1,5 +1,5 @@
 // Project & Time Management, stage 1 (installed from Admin › ERPNext Setup): project setup and activation.
-//   - Project gets a code, billing type (Time & Material, Fixed Price, Non-Billable), rate and currency, budget hours
+//   - Project gets a code, billing type (Time & Material, Fixed Price, Non-Billable), rate and currency, total hours allocated
 //     and an approval status: Draft -> Pending Approval -> Active. Projects made before this have no approval status
 //     and count as Active.
 //   - A draft can only be submitted when it is complete and valid; an Admin, HR Manager or Project Manager approves and
@@ -28,8 +28,8 @@ export const PROJECT_FLOW_DOCTYPES = [{
       { fieldname: "require_description", label: "Work Note Required on Every Entry", fieldtype: "Check", default: "1" },
       { fieldname: "reminder_day", label: "Timesheet Reminder Day", fieldtype: "Select", options: WEEKDAYS.join("\n"), default: "Friday" },
       { fieldname: "budget_section", label: "Budget Monitoring", fieldtype: "Section Break" },
-      { fieldname: "budget_warning_pct", label: "Warning at % of Budget Hours", fieldtype: "Int", default: "80" },
-      { fieldname: "budget_critical_pct", label: "Critical at % of Budget Hours", fieldtype: "Int", default: "100" },
+      { fieldname: "budget_warning_pct", label: "Warning at % of Total Hours Allocated", fieldtype: "Int", default: "80" },
+      { fieldname: "budget_critical_pct", label: "Critical at % of Total Hours Allocated", fieldtype: "Int", default: "100" },
       { fieldname: "allocation_section", label: "Allocation", fieldtype: "Section Break" },
       { fieldname: "allow_over_allocation", label: "Allow Allocation Over 100% With a Recorded Reason", fieldtype: "Check", default: "0" },
     ],
@@ -42,7 +42,7 @@ export const PROJECT_FLOW_FIELDS = [
   { dt: "Project", fieldname: "custom_billing_type", label: "Billing Type", fieldtype: "Select", options: ["", ...BILLING_TYPES].join("\n"), in_standard_filter: 1, insert_after: "custom_approval" },
   { dt: "Project", fieldname: "custom_rate", label: "Hourly Rate", fieldtype: "Currency", options: "custom_rate_currency", depends_on: "eval:doc.custom_billing_type=='Time & Material'", insert_after: "custom_billing_type" },
   { dt: "Project", fieldname: "custom_rate_currency", label: "Rate Currency", fieldtype: "Link", options: "Currency", depends_on: "eval:doc.custom_billing_type=='Time & Material'", insert_after: "custom_rate" },
-  { dt: "Project", fieldname: "custom_budget_hours", label: "Budget Hours", fieldtype: "Float", insert_after: "custom_rate_currency" },
+  { dt: "Project", fieldname: "custom_budget_hours", label: "Total Hours Allocated", fieldtype: "Float", insert_after: "custom_rate_currency" },
   { dt: "Project", fieldname: "custom_approval_note", label: "Approval Note", fieldtype: "Small Text", insert_after: "custom_budget_hours" },
   { dt: "Project", fieldname: "custom_approved_by", label: "Approved By", fieldtype: "Link", options: "User", read_only: 1, insert_after: "custom_approval_note" },
   { dt: "Project", fieldname: "custom_approved_on", label: "Approved On", fieldtype: "Datetime", read_only: 1, insert_after: "custom_approved_by" },
@@ -76,7 +76,7 @@ if new == "Pending Approval" and prev != "Pending Approval":
     if not doc.expected_start_date or not doc.expected_end_date:
         missing.append("planned start and end dates")
     if not doc.custom_budget_hours or float(doc.custom_budget_hours) <= 0:
-        missing.append("budget hours")
+        missing.append("total hours allocated")
     if doc.custom_billing_type == "Time & Material" and (not doc.custom_rate or float(doc.custom_rate) <= 0 or not doc.custom_rate_currency):
         missing.append("hourly rate and currency")
     if missing:

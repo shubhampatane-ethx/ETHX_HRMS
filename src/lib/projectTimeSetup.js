@@ -193,8 +193,8 @@ if doc.status != prev:
     if prev != "Pending":
         frappe.throw("This request has already been " + prev.lower() + ".")
     if not sees_all:
-        row = frappe.db.get_value("Project", doc.project, ["custom_project_manager", "owner"], as_dict=True)
-        if not row or (row.custom_project_manager or row.owner) != user:
+        row = frappe.db.get_value("Project", doc.project, ["custom_project_manager", "owner", "custom_other_managers"], as_dict=True)
+        if not row or ((row.custom_project_manager or row.owner) != user and user not in (row.custom_other_managers or "").split(",")):
             frappe.throw("Only the manager of this project, HR or the Administrator can decide cap requests.")
     if doc.status == "Rejected" and not (doc.decision_note or "").strip():
         frappe.throw("Give the reason for rejecting the request.")
@@ -216,7 +216,7 @@ if doc.status != prev:
                     if "[ETHX Assignment]" not in (t.description or ""):
                         planned = planned + frappe.utils.flt(t.expected_time)
                 if planned + need > budget + 0.001:
-                    frappe.throw("Approving needs " + str(round(need, 1)) + " more planned hours on the task, which would take the project to " + str(round(planned + need, 1)) + " h - over its " + str(budget) + " h budget. Raise the budget or reject the request.")
+                    frappe.throw("Approving needs " + str(round(need, 1)) + " more planned hours on the task, which would take the project to " + str(round(planned + need, 1)) + " h - over its " + str(budget) + " h allocated in total. Raise the total hours or reject the request.")
             frappe.db.set_value("Task", ta.task, "expected_time", frappe.utils.flt(task.expected_time) + need)
         frappe.db.set_value("${TASK_ASSIGNMENT}", ta.name, "max_hours", new_cap)
     doc.decided_by = frappe.session.user
@@ -259,8 +259,8 @@ if doc.status != prev:
     if prev != "Pending":
         frappe.throw("This request has already been " + prev.lower() + ".")
     if not sees_all:
-        row = frappe.db.get_value("Project", doc.project, ["custom_project_manager", "owner"], as_dict=True) if doc.project else None
-        if not row or (row.custom_project_manager or row.owner) != user:
+        row = frappe.db.get_value("Project", doc.project, ["custom_project_manager", "owner", "custom_other_managers"], as_dict=True) if doc.project else None
+        if not row or ((row.custom_project_manager or row.owner) != user and user not in (row.custom_other_managers or "").split(",")):
             frappe.throw("Only the manager of this project, HR or the Administrator can decide adjustment requests.")
     if doc.status == "Rejected" and not (doc.decision_note or "").strip():
         frappe.throw("Give the reason for rejecting the adjustment.")

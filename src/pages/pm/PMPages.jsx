@@ -8,7 +8,7 @@ import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { Async, chipCls, Empty, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, Stat, StatusPill } from "../../components/employee/EmployeeShell";
 import { daysUntil, dmy, errMsg, isoDate, listTry, useAsync, isWeekendDay, weekendMsg, nextWorkday } from "../../lib/employeePortal";
 import { assigneeKey, capacityCheck, createAssignment, hoursForPct, isLoginKey, listAssignments, parseAssignment, peopleIndex, setAssignmentStatus, updateAssignment, workingDays } from "../../lib/assignments";
-import { assertManagerRuleInstalled, loadProjectRoles, managerOf, managesProject, setProjectManager } from "../../lib/projectRoles";
+import { addProjectManager, saveProjectRole, assertManagerRuleInstalled, loadProjectRoles, managerOf, managersOf, managesProject, removeProjectManager, setProjectManagers } from "../../lib/projectRoles";
 import { hasPermission } from "../../permissions/roles";
 import { matchesSearch, TeamMemberSearch } from "../../components/TeamMemberSearch";
 import { alertDialog, confirmDialog } from "../../components/ui/dialogs";
@@ -20,7 +20,7 @@ import { notify } from "../../components/ui/dialogs";
 
 const PROJECT_FIELDS = ["name", "project_name", "status", "expected_start_date", "expected_end_date", "percent_complete", "company", "custom_project_manager", "owner", "custom_stage", "actual_time", "actual_start_date", "priority"];
 // Setup & approval fields (projectFlowSetup.js); asked for first, and left out on a site where setup hasn't run yet.
-const FLOW_FIELDS = ["customer", "custom_project_code", "custom_approval", "custom_billing_type", "custom_rate", "custom_rate_currency", "custom_budget_hours", "custom_approval_note", "custom_approved_by", "custom_approved_on"];
+const FLOW_FIELDS = ["customer", "custom_project_code", "custom_approval", "custom_billing_type", "custom_rate", "custom_rate_currency", "custom_budget_hours", "custom_approval_note", "custom_approved_by", "custom_approved_on", "custom_other_managers"];
 const loadProjects = () => listTry("Project", { fields: [...PROJECT_FIELDS, ...FLOW_FIELDS], orderBy: "modified desc" }, PROJECT_FIELDS)
   .catch(() => listTry("Project", { fields: PROJECT_FIELDS, orderBy: "modified desc" }, ["name", "project_name", "status", "expected_end_date", "company"]));
 const loadEmployees = () => listTry("Employee", { filters: [["status", "=", "Active"]], fields: ["name", "employee_name", "user_id", "department", "designation", "company", "date_of_joining", "custom_is_contractor"], orderBy: "employee_name asc" }, ["name", "employee_name", "user_id", "company", "date_of_joining"]);
@@ -33,7 +33,7 @@ function useTeam() {
   const seesAll = hasPermission(user, "dashboard.admin") || hasPermission(user, "dashboard.hr");
   // ERPNext also returns projects this person only works on (for their timesheet); the workspace is for the ones they manage.
   const allProjects = useAsync(loadProjects, []);
-  const projects = useMemo(() => ({ ...allProjects, data: allProjects.data?.filter((p) => seesAll || !("owner" in p) || managerOf(p) === user.email) }), [allProjects, seesAll, user.email]);
+  const projects = useMemo(() => ({ ...allProjects, data: allProjects.data?.filter((p) => seesAll || !("owner" in p) || managersOf(p).includes(user.email)) }), [allProjects, seesAll, user.email]);
   const employees = useAsync(loadEmployees, []);
   const assignments = useAsync(listAssignments, []);
   const byUser = useMemo(() => peopleIndex(employees.data), [employees.data]);
@@ -125,7 +125,7 @@ export function PMProjects() {
   const STAGE_CHIPS = [["live", "Live"], ["Draft", "Drafts"], ["Pending Approval", "Pending Approval"], ...STAGE_PATH.slice(0, 4).map((s) => [s, s]), ["On Hold", "On Hold"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["all", "All"]];
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
-  const matches = (p) => !needle || [p.project_name, p.name, p.company, nameOf(managerOf(p))].some((v) => String(v || "").toLowerCase().includes(needle));
+  const matches = (p) => !needle || [p.project_name, p.name, p.company, ...managersOf(p).map(nameOf)].some((v) => String(v || "").toLowerCase().includes(needle));
   const ready = projects.data && employees.data && assignments.data;
 
   return (
@@ -154,11 +154,15 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
     custom_project_manager: p.custom_project_manager || user.email, expected_start_date: p.expected_start_date || mondayFrom(isoDate()), expected_end_date: p.expected_end_date || "",
     custom_budget_hours: p.custom_budget_hours || "", custom_billing_type: p.custom_billing_type || "", custom_rate: p.custom_rate || "", custom_rate_currency: p.custom_rate_currency || "INR",
   });
+  // A project can have several managers; the first is the main one (shown first, gets approval notifications).
+  const startPms = p.name ? managersOf(p) : [user.email];
+  const [pms, setPms] = useState(startPms);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const tm = f.custom_billing_type === "Time & Material";
   const managers = employees.filter((e) => e.user_id);
+  const pmName = (u) => (u === user.email ? `${managers.find((m) => m.user_id === u)?.employee_name || "Me"} (Me)` : managers.find((m) => m.user_id === u)?.employee_name || u);
   const returned = p.custom_approval === "Draft" && p.custom_approval_note;
 
   async function save(submit) {
@@ -166,7 +170,7 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
     if (f.expected_end_date && f.expected_start_date && f.expected_end_date < f.expected_start_date) return setErr("The planned end date can't be before the start date.");
     if (!f.project_name.trim() || !f.company) return setErr("Give the project a name and company (enough for a draft).");
     if (submit) {
-      const missing = missingForSubmit(f);
+      const missing = missingForSubmit({ ...f, custom_project_manager: pms[0] || "" });
       if (missing.length) return setErr(`To submit for approval, fill in: ${missing.join(", ")}. Or save it as a draft for now.`);
     }
     setBusy(submit ? "submit" : "draft");
@@ -174,14 +178,18 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
     try {
       const doc = {
         project_name: f.project_name.trim(), custom_project_code: f.custom_project_code.trim().toUpperCase() || null, customer: f.customer || null, company: f.company,
-        custom_project_manager: f.custom_project_manager || user.email, expected_start_date: f.expected_start_date || null, expected_end_date: f.expected_end_date || null,
+        custom_project_manager: pms[0] || user.email, expected_start_date: f.expected_start_date || null, expected_end_date: f.expected_end_date || null,
         custom_budget_hours: Number(f.custom_budget_hours) || 0, custom_billing_type: f.custom_billing_type || null,
         custom_rate: tm ? Number(f.custom_rate) || 0 : 0, custom_rate_currency: tm ? f.custom_rate_currency || null : null,
       };
       const name = await saveProject(p.name, doc, { submit });
-      // A manager other than the creator gets access to this project (and only this one).
-      if (doc.custom_project_manager !== (p.custom_project_manager || "") && doc.custom_project_manager !== user.email) await setProjectManager(name, doc.custom_project_manager).catch(() => {});
-      onSaved(submit ? `${doc.project_name} submitted for approval.` : `${doc.project_name} saved as a draft.`);
+      // Managers other than the creator get access to this project (and only this one); the server gives them the workspace.
+      const list = pms.length ? pms : [user.email];
+      let note = "";
+      if (JSON.stringify(list) !== JSON.stringify(startPms) || list.some((u) => u !== user.email)) {
+        await setProjectManagers(name, list).catch((x) => { note = ` The project managers couldn't all be set: ${errMsg(x, "refused")}`; });
+      }
+      onSaved(`${doc.project_name} ${submit ? "submitted for approval" : "saved as a draft"}.${note}`);
     } catch (x) {
       setErr(errMsg(x, "Couldn't save the project."));
       setBusy("");
@@ -199,11 +207,19 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <LinkField label={`Client${f.custom_billing_type === "Non-Billable" ? " (Optional)" : ""}`} linkDoctype="Customer" titleField="customer_name" value={f.customer} onChange={(v) => setF({ ...f, customer: v })} onCreate={ensureCustomer} frappe={frappe} />
           <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />
-          <Field label="Project Manager">
-            <select className={inputCls} value={f.custom_project_manager} onChange={set("custom_project_manager")}>
-              {!managers.some((m) => m.user_id === f.custom_project_manager) && <option value={f.custom_project_manager}>{f.custom_project_manager === user.email ? "Me" : f.custom_project_manager}</option>}
-              {managers.map((m) => <option key={m.user_id} value={m.user_id}>{m.employee_name}{m.user_id === user.email ? " (Me)" : ""}</option>)}
-            </select>
+          <Field label="Project Managers" hint="One or more. Each can assign the team and approve the project's timesheets.">
+            <div className="space-y-2">
+              {pms.length > 0 && <div className="flex flex-wrap gap-1.5">{pms.map((u, i) => (
+                <span key={u} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] py-1 pl-2.5 pr-1 text-[12px] text-[var(--color-text)]">
+                  {pmName(u)}{i === 0 && pms.length > 1 && <span className="text-[10px] text-[var(--color-text-faint)]">Main</span>}
+                  <button type="button" aria-label={`Remove ${pmName(u)}`} onClick={() => setPms(pms.filter((x) => x !== u))} className="flex h-5 w-5 items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-red-wash)] hover:text-[var(--color-red-hover)]">×</button>
+                </span>
+              ))}</div>}
+              <select className={inputCls} value="" onChange={(e) => e.target.value && setPms([...pms, e.target.value])}>
+                <option value="">{pms.length ? "Add another project manager…" : "Choose a project manager…"}</option>
+                {managers.filter((m) => !pms.includes(m.user_id)).map((m) => <option key={m.user_id} value={m.user_id}>{m.employee_name}{m.user_id === user.email ? " (Me)" : ""}</option>)}
+              </select>
+            </div>
           </Field>
           <Field label="Billing Type">
             <select className={inputCls} value={f.custom_billing_type} onChange={set("custom_billing_type")}><option value="">Choose…</option>{BILLING_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
@@ -218,9 +234,9 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div><DateField label="Planned Start (Monday)" value={f.expected_start_date} onChange={(v) => setF({ ...f, expected_start_date: v })} />{f.expected_start_date && !isMonday(f.expected_start_date) && <p className="mt-1 text-[11px] font-medium text-[var(--color-red-hover)]">Not a Monday</p>}</div>
           <DateField label="Planned End" value={f.expected_end_date} onChange={(v) => setF({ ...f, expected_end_date: v })} />
-          <Field label="Budget Hours"><input type="number" min="0" step="0.5" className={inputCls} value={f.custom_budget_hours} onChange={set("custom_budget_hours")} /></Field>
+          <Field label="Total Hours Allocated"><input type="number" min="0" step="0.5" className={inputCls} value={f.custom_budget_hours} onChange={set("custom_budget_hours")} /></Field>
         </div>
-        <p className="text-[11px] text-[var(--color-text-faint)]">{f.custom_billing_type === "Non-Billable" ? "Non-billable: tracked by tasks and deliverables, without timesheets or billing. Budget hours are for planning." : f.custom_billing_type === "Fixed Price" ? "Fixed Price: weekly timesheets; billing follows the agreed milestones." : tm ? "Time & Material: weekly timesheets; billing is approved hours × the hourly rate." : "Save as Draft keeps the project editable. Submit for Approval needs every detail; an Admin, HR Manager or Project Manager then activates it."}</p>
+        <p className="text-[11px] text-[var(--color-text-faint)]">{f.custom_billing_type === "Non-Billable" ? "Non-billable: tracked by tasks and deliverables, without timesheets or billing. Total hours allocated are for planning." : f.custom_billing_type === "Fixed Price" ? "Fixed Price: weekly timesheets; billing follows the agreed milestones." : tm ? "Time & Material: weekly timesheets; billing is approved hours × the hourly rate." : "Save as Draft keeps the project editable. Submit for Approval needs every detail; an Admin, HR Manager or Project Manager then activates it."}</p>
         {err && <Notice>{err}</Notice>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
@@ -245,7 +261,7 @@ function ReturnModal({ project, onClose, onSaved }) {
   return (
     <Modal title={`Return to Draft · ${projectLabel(project)}`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        <Field label="Reason"><textarea required rows={3} className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Budget hours look low for the scope - please recheck" /></Field>
+        <Field label="Reason"><textarea required rows={3} className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Total hours allocated look low for the scope - please recheck" /></Field>
         {err && <Notice>{err}</Notice>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Returning…" : "Return to Draft"}</Button></div>
       </form>
@@ -277,10 +293,10 @@ export function PMAssignments() {
     try {
       // Finishing a manager's assignment ends their management of that project too.
       const project = (projects.data || []).find((p) => p.name === a.project);
-      const endsManagement = managesProject(roles, a.role) && project?.custom_project_manager === a.assignees[0];
+      const endsManagement = managesProject(roles, a.role) && managersOf(project).includes(a.assignees[0]);
       if (endsManagement) await assertManagerRuleInstalled();
       await setAssignmentStatus(a.name, status, a);
-      if (endsManagement) await setProjectManager(a.project, "");
+      if (endsManagement) await removeProjectManager(a.project, a.assignees[0]);
       assignments.reload();
       projects.reload();
     } catch (e) {
@@ -307,7 +323,7 @@ export function PMAssignments() {
         <Stat icon={CalendarClock} label="Ending Within 7 Days" value={assignments.data ? endingSoon.length : undefined} sub="Extend or let them finish" accent="var(--color-amber)" />
         <Stat icon={Timer} label="Hours Booked Today" value={assignments.data ? `${bookedPerDay} h` : undefined} sub="Across everyone assigned today" accent="#2563eb" />
       </div>
-      <Panel title="Team Allocations" hint="Each allocation is a % of the person's day (100% = a full day); together they can't pass 100% on any date. It pre-fills their timesheet for every working day from start to ETA, minus leave and holidays. Release an allocation to free their capacity on that project.">
+      <Panel title="Team Allocations" hint="Each allocation is hours per day; together they can't pass a full working day on any date. It pre-fills their timesheet for every working day from start to ETA, minus leave and holidays. Release an allocation to free their capacity on that project.">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">{FILTERS.map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}{assignments.data && <span className="ml-1.5 text-[var(--color-text-faint)]">{count(v)}</span>}</button>)}</div>
           <div className="flex flex-wrap items-center gap-2">
@@ -329,7 +345,7 @@ export function PMAssignments() {
             { key: "projectName", label: "Project", render: (a) => <Link to={`/pm/projects/${encodeURIComponent(a.project)}`} className="font-medium hover:text-[var(--color-red-hover)] hover:underline">{a.projectName}</Link> },
             { key: "role", label: "Role", render: (a) => <span>{a.role}{/lead|manager|head|architect/i.test(a.role || "") && <span className="ml-1.5 rounded bg-[var(--color-red-wash)] px-1.5 py-px text-[10px] font-semibold text-[var(--color-red-hover)]">Lead</span>}</span> },
             { key: "start", label: "Period", className: "min-w-[210px]", render: (a) => <Period a={a} today={today} /> },
-            { key: "allocationPct", label: "Allocation", render: (a) => <span><span className="font-medium">{a.allocationPct}%</span><span className="block text-[11px] text-[var(--color-text-faint)]">{a.hoursPerDay} h/day · {Math.round((Number(a.hoursPerDay) || 0) * workingDays(a.start, a.end || a.eta))} h in total</span>{a.override && <span className="block text-[11px] text-[var(--color-amber)]" title={a.override}>Over-allocation approved</span>}</span> },
+            { key: "allocationPct", label: "Allocation", render: (a) => <span><span className="font-medium">{a.hoursPerDay} h/day</span><span className="block text-[11px] text-[var(--color-text-faint)]">{a.allocationPct}% of the day · {Math.round((Number(a.hoursPerDay) || 0) * workingDays(a.start, a.end || a.eta))} h in total</span>{a.override && <span className="block text-[11px] text-[var(--color-amber)]" title={a.override}>Over-allocation approved</span>}</span> },
             { key: "status", label: "Status", render: (a) => <StatusPill status={isActive(a) && a.eta < today ? "Overdue" : a.status} /> },
             { key: "_a", label: "", className: "w-[150px]", render: (a) => isActive(a) ? (
               <div className="flex items-center justify-end gap-1.5">
@@ -403,15 +419,17 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
     return { start, eta: end };
   };
   const [f, setF] = useState(() => edit
-    ? { project: edit.project, email: edit.assignees[0] || "", role: edit.role, start: edit.start, eta: edit.eta, pct: String(edit.allocationPct), notes: edit.notes, override: edit.override || "" }
-    : { project: init.project || "", email: init.email || "", role: "", ...periodFor(init.project || ""), pct: "100", notes: "", override: "" });
+    ? { project: edit.project, email: edit.assignees[0] || "", role: edit.role, start: edit.start, eta: edit.eta, hrs: String(Number(edit.hoursPerDay) || hoursForPct(edit.allocationPct, limit)), notes: edit.notes, override: edit.override || "" }
+    : { project: init.project || "", email: init.email || "", role: "", ...periodFor(init.project || ""), hrs: String(limit), notes: "", override: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const project = projects.find((p) => p.name === f.project);
   const label = project ? projectLabel(project) : f.project;
   const days = workingDays(f.start, f.eta);
-  const pct = Number(f.pct) || 0;
-  const hours = hoursForPct(pct, limit);
+  // Allocations are entered in hours per day; the share of the day (%) is worked out from the daily hour limit.
+  const hours = Math.round((Number(f.hrs) || 0) * 100) / 100;
+  const pct = Math.round((hours / limit) * 1000) / 10;
+  const asHours = (p) => `${(Math.round((Number(p) || 0) * limit) / 100).toFixed(1).replace(/.0$/, "")} h`;
 
   // how booked is this person in the same period?
   // Nobody is put on a project before they join (the server checks this too).
@@ -442,38 +460,40 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
     e?.preventDefault?.();
     if (!f.project) return setErr("Choose a project.");
     if (!f.email) return setErr("Choose a team member.");
-    if (!f.role) return setErr("Choose their role on the project.");
+    if (!f.role.trim()) return setErr("Enter their role on the project.");
     if (f.eta < f.start) return setErr("The ETA can't be before the start date.");
     if (isWeekendDay(f.start)) return setErr(weekendMsg("An assignment's start date"));
     if (joining && f.start < joining) return setErr(`${member?.employee_name || f.email} joins on ${dmy(joining)}. The assignment can't start before their date of joining.`);
-    if (!(pct > 0 && pct <= 100)) return setErr("The allocation must be more than 0% and at most 100% of a day.");
+    if (!(hours > 0 && hours <= limit)) return setErr(`Hours per day must be more than 0 and at most ${limit} h (a full working day).`);
     if (sameProject) return setErr(`${member?.employee_name || f.email} is already allocated to this project from ${dmy(sameProject.start)} to ${dmy(sameProject.eta)}. Edit that allocation instead.`);
-    if (over && !allowOver) return setErr(`This would allocate ${member?.employee_name || f.email} ${Math.round(cap.worst)}% of their day on ${dmy(cap.at)} - more than 100% across their projects. Lower the % or change the dates.`);
-    if (over && !f.override.trim()) return setErr(`Over-allocation (${Math.round(cap.worst)}% on ${dmy(cap.at)}) needs a reason.`);
-    const makeManager = managesProject(roles, f.role);
+    if (over && !allowOver) return setErr(`This would allocate ${member?.employee_name || f.email} ${asHours(cap.worst)} a day on ${dmy(cap.at)} - more than ${limit} h across their projects. Lower the hours or change the dates.`);
+    if (over && !f.override.trim()) return setErr(`Over-allocation (${asHours(cap.worst)} on ${dmy(cap.at)}) needs a reason.`);
+    // Any role can be typed; one that matches a listed role (any case) uses that spelling.
+    const typedRole = f.role.trim().replace(/s+/g, " ");
+    const knownRole = roles.find((r) => String(r.role_name).toLowerCase() === typedRole.toLowerCase());
+    const roleName = knownRole ? knownRole.role_name : typedRole;
+    const makeManager = managesProject(roles, roleName);
     if (makeManager && !isLoginKey(f.email)) return setErr(`${member?.employee_name || f.email} has no login yet. A project manager approves the project's timesheets, so they need one: give them a login under Employees, or choose another role.`);
     const wasManager = edit && managesProject(roles, edit.role);
     const person = (key) => find(key)?.employee_name || key;
-    const current = project?.custom_project_manager;
-    const replacing = makeManager && current && current !== f.email && current !== "Administrator";
-    if (replacing && !(await confirmDialog({ title: "Replace Project Manager", message: `${person(current)} manages ${label} now. A project has one manager at a time: make ${person(f.email)} the manager instead?`, confirmLabel: "Replace" }))) return;
+    // A project can have several managers: a manager role adds this person to them, it doesn't replace anyone.
+    const currentManagers = project ? managersOf(project) : [];
+    const already = currentManagers.includes(f.email);
     setBusy(true);
     setErr("");
     try {
       if (makeManager || wasManager) await assertManagerRuleInstalled();
-      const data = { project: f.project, projectLabel: label, email: f.email, role: f.role.trim(), start: f.start, eta: f.eta, hoursPerDay: hours, allocationPct: pct, notes: f.notes.trim(), override: over ? f.override.trim() : "" };
+      // A new role is added to the list so it's offered next time (left out quietly if this person may not add roles).
+      if (!knownRole) await saveProjectRole(null, { role_name: roleName }).catch(() => {});
+      const data = { project: f.project, projectLabel: label, email: f.email, role: roleName, start: f.start, eta: f.eta, hoursPerDay: hours, allocationPct: pct, notes: f.notes.trim(), override: over ? f.override.trim() : "" };
       if (edit) await updateAssignment(edit.name, data);
       else await createAssignment(data);
-      if (replacing) {
-        // The previous manager's assignment ends with their role; done first, while the signed-in person may still change the team.
-        for (const a of active.filter((x) => x.project === f.project && x.name !== edit?.name && x.assignees.includes(current) && managesProject(roles, x.role))) await setAssignmentStatus(a.name, "Completed", a);
-      }
-      if (makeManager) await setProjectManager(f.project, f.email);
-      else if (wasManager && current === f.email) await setProjectManager(f.project, "");
-      const managerNote = makeManager && current !== f.email ? `${person(f.email)} now manages ${label}. They need to sign out and back in to get the Project Manager workspace.` : "";
+      if (makeManager && !already) await addProjectManager(f.project, f.email);
+      else if (!makeManager && wasManager && already) await removeProjectManager(f.project, f.email);
+      const managerNote = makeManager && !already ? `${person(f.email)} now also manages ${label}. They need to sign out and back in to get the Project Manager workspace.` : "";
       if (again && !edit) {
         // Allocate & Add Another: keep the project and dates, clear the person.
-        setAdded((list) => [...list, `${person(f.email)} - ${f.role} (${pct}%)`]);
+        setAdded((list) => [...list, `${person(f.email)} - ${f.role} (${hours} h/day)`]);
         setF((cur) => ({ ...cur, email: "", role: "", notes: "", override: "" }));
         setBusy(false);
         onAdded?.();
@@ -510,11 +530,8 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
           </div>
         </div>
         <Field label="Role on This Project" hint={managesProject(roles, f.role) ? "This person will manage this project: assign its team and approve its timesheets, on this project only." : undefined}>
-          <select required className={inputCls} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
-            <option value="">Select…</option>
-            {edit && !roles.some((r) => r.role_name === f.role) && <option>{f.role}</option>}
-            {roles.filter((r) => !Number(r.disabled) || r.role_name === f.role).map((r) => <option key={r.name} value={r.role_name}>{r.role_name}</option>)}
-          </select>
+          <input required list="ethx-project-roles" className={inputCls} value={f.role} placeholder="Type a role, e.g. Data Engineer, or pick one" onChange={(e) => setF({ ...f, role: e.target.value })} />
+          <datalist id="ethx-project-roles">{roles.filter((r) => !Number(r.disabled)).map((r) => <option key={r.name} value={r.role_name} />)}</datalist>
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
@@ -525,11 +542,11 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
             <DateField label="ETA (End Date)" value={f.eta} onChange={(v) => setF({ ...f, eta: v })} required />
             {projectEnd && <p className={`mt-1 text-[11px] ${f.eta > projectEnd ? "font-medium text-[var(--color-amber)]" : "text-[var(--color-text-faint)]"}`}>{f.eta > projectEnd ? `After the project ends (${dmy(projectEnd)})` : `Project ends ${dmy(projectEnd)}`}</p>}
           </div>
-          <Field label="Allocation (% of Day)" hint={`= ${hours} h/day (100% = ${limit} h)`}><input type="number" min="1" max="100" step="1" required className={inputCls} value={f.pct} onChange={(e) => setF({ ...f, pct: e.target.value })} /></Field>
+          <Field label="Hours per Day" hint={`Out of ${limit} h a working day (${pct}% of the day)`}><input type="number" min="0.25" max={limit} step="0.25" required className={inputCls} value={f.hrs} onChange={(e) => setF({ ...f, hrs: e.target.value })} /></Field>
         </div>
         <Field label="Notes (Optional)"><textarea rows={2} className={inputCls} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
         <p className="text-[12px] text-[var(--color-text-muted)]">About <b className="text-[var(--color-text)]">{days}</b> working day(s) · <b className="text-[var(--color-text)]">{(days * hours).toFixed(1)} h</b> in total. Their monthly timesheet fills these days automatically.</p>
-        {cap.others.length > 0 && !sameProject && <Notice tone={over ? "warning" : "info"}>{member?.employee_name || "This person"} is also on {cap.others.map((a) => `${a.projectName || a.project} (${a.allocationPct}%)`).join(", ")} in that period. With this allocation their busiest day is {Math.round(cap.worst)}%{over ? ` on ${dmy(cap.at)} - over 100%.` : "."}</Notice>}
+        {cap.others.length > 0 && !sameProject && <Notice tone={over ? "warning" : "info"}>{member?.employee_name || "This person"} is also on {cap.others.map((a) => `${a.projectName || a.project} (${a.hoursPerDay || asHours(a.allocationPct)} h/day)`).join(", ")} in that period. With this allocation their busiest day is {asHours(cap.worst)}{over ? ` on ${dmy(cap.at)} - over ${limit} h.` : "."}</Notice>}
         {sameProject && <Notice>{member?.employee_name || "This person"} is already allocated to this project in that period ({dmy(sameProject.start)} – {dmy(sameProject.eta)}). Edit that allocation instead.</Notice>}
         {over && allowOver && <Field label="Reason for Over-Allocation"><textarea rows={2} required className={inputCls} value={f.override} onChange={(e) => setF({ ...f, override: e.target.value })} placeholder="e.g. Two-week overlap during handover, agreed with both project managers" /></Field>}
         {err && <Notice>{err}</Notice>}

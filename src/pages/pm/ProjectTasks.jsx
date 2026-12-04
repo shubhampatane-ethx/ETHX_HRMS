@@ -1,6 +1,6 @@
 // Project Details › Tasks: the project's work tasks (planned hours, dates, priority, milestone / parent, billable) and
 // who works on each with their hour cap. A task is assigned through the person's allocation to the project; the caps
-// on a task stay within its planned hours, and the planned hours of all tasks within the project's budget hours.
+// on a task stay within its planned hours, and the planned hours of all tasks within the project's total hours allocated.
 import { useMemo, useState } from "react";
 import { CheckCheck, Flag, Gauge, ListChecks, Plus, UserMinus, UserPlus } from "lucide-react";
 import { Button, DateField } from "../../components/ui/primitives";
@@ -139,7 +139,7 @@ function TaskModal({ project, task, tasks, planned, onClose, onSaved }) {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <DateField label="Start" value={f.start} onChange={(v) => setF({ ...f, start: v })} />
           <DateField label="End" value={f.end} onChange={(v) => setF({ ...f, end: v })} />
-          <Field label="Planned Hours" hint={budget ? `${hrs(Math.max(0, budget - others))} of the budget left` : undefined}><input type="number" min="0" step="0.5" disabled={f.is_group} className={inputCls} value={f.is_group ? "" : f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} placeholder={f.is_group ? "Sum of sub-tasks" : ""} /></Field>
+          <Field label="Planned Hours" hint={budget ? `${hrs(Math.max(0, budget - others))} of the total hours left` : undefined}><input type="number" min="0" step="0.5" disabled={f.is_group} className={inputCls} value={f.is_group ? "" : f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} placeholder={f.is_group ? "Sum of sub-tasks" : ""} /></Field>
         </div>
         <Field label="Part of (Optional)"><select className={inputCls} value={f.parent_task} onChange={(e) => setF({ ...f, parent_task: e.target.value })}><option value="">No parent task</option>{parents.map((p) => <option key={p.name} value={p.name}>{p.subject}</option>)}</select></Field>
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-[12.5px] text-[var(--color-text)]">

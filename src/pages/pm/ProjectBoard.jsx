@@ -7,7 +7,7 @@ import { AlertTriangle, ArrowRight, Briefcase, CalendarClock, CheckCircle2, Chev
 import { Empty, Skeleton, Stat, StatusPill } from "../../components/employee/EmployeeShell";
 import { dmy, useAsync } from "../../lib/employeePortal";
 import { loadProjectInsights } from "../../lib/projectInsights";
-import { managerOf } from "../../lib/projectRoles";
+import { managerOf, managersOf } from "../../lib/projectRoles";
 import { stageOf } from "../../lib/projectLifecycle";
 import { StagePill } from "./ProjectDetail";
 import { approvalOf, isLive } from "../../lib/projectFlow";
@@ -90,10 +90,11 @@ function ProjectCard({ p, info, loading, nameOf, isAdmin, approver, me, onFlow }
   const [open, setOpen] = useState(false);
   const ended = ["Completed", "Cancelled"].includes(p.status);
   const manager = managerOf(p);
+  const managers = managersOf(p);
   const approval = approvalOf(p);
   const live = approval === "Active";
   // The project's own manager / creator (or Admin / HR) edits and submits a draft.
-  const mine = isAdmin || manager === me || p.owner === me;
+  const mine = isAdmin || managers.includes(me) || p.owner === me;
   const btn = "flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-[12px] text-[var(--color-text)] hover:bg-[var(--color-surface-2)]";
   const s = info?.schedule;
   const to = `/pm/projects/${encodeURIComponent(p.name)}`;
@@ -112,7 +113,7 @@ function ProjectCard({ p, info, loading, nameOf, isAdmin, approver, me, onFlow }
             {p.custom_project_code && <span className="text-[11.5px] font-medium text-[var(--color-text-muted)]">{p.custom_project_code}</span>}
           </div>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] text-[var(--color-text-muted)]">
-            <span>Manager <b className="font-medium text-[var(--color-text)]">{manager ? nameOf(manager) : "Not set"}</b></span>
+            <span>{managers.length > 1 ? "Managers" : "Manager"} <b className="font-medium text-[var(--color-text)]">{managers.length ? managers.map(nameOf).join(", ") : "Not set"}</b></span>
             <span>Lead{info?.leads.length > 1 ? "s" : ""} <b className="font-medium text-[var(--color-text)]">{info ? (info.leads.length ? info.leads.map((m) => `${m.name} (${m.role})`).join(", ") : "None assigned") : "…"}</b></span>
             {p.company && <span>{p.company}</span>}
             {p.priority && <span>Priority <b className="font-medium text-[var(--color-text)]">{p.priority}</b></span>}

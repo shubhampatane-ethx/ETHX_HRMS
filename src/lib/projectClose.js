@@ -1,7 +1,7 @@
 // Review, billing and closure of a project (Project & Time Management, stages 4 and 5). Server: projectCloseSetup.js.
 import { frappe } from "./api/frappeClient";
 
-/** Approved / pending / billable hours, planned vs budget hours and (Time & Material) the amount; null before setup. */
+/** Approved / pending / billable hours, planned vs total hours allocated and (Time & Material) the amount; null before setup. */
 export const getProjectHours = (project) => frappe.callMethod("ethx_project_hours", { project }).catch(() => null);
 
 /** What still blocks closing the project, with its hours (nothing is changed). */
