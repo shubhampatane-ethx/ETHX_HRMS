@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { Boxes, Briefcase, Building2, CalendarCheck, Mail, Receipt, ClipboardList, ScrollText, ShieldCheck, SlidersHorizontal, UserCog, Plug } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { HR_SETUP_SECTIONS, slugify } from "../../lib/hrSetupConfig";
-import { Card } from "../../components/ui/primitives";
+import { PageHeader } from "../../components/employee/EmployeeShell";
 import BrandStudio from "./BrandStudio";
 import ProjectRules from "./ProjectRules";
 import { isPageBlocked } from "../../permissions/pageAccess";
@@ -36,15 +36,7 @@ export default function Settings() {
 
   return (
     <div className="space-y-6">
-      <Card className="p-5">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--color-red-wash)] text-[var(--color-red-hover)]"><SlidersHorizontal size={18} /></span>
-          <div>
-            <h2 className="text-[15px] font-semibold text-[var(--color-text)]">Settings</h2>
-            <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">Signed in as <b className="text-[var(--color-text)]">{user?.email}</b> (Administrator)</p>
-          </div>
-        </div>
-      </Card>
+      <PageHeader icon={SlidersHorizontal} title="Settings" subtitle={<>Signed in as <b className="text-[var(--color-text)]">{user?.email}</b> (Administrator)</>} />
 
       <section>
         <h3 className="mb-3 text-[13px] font-semibold text-[var(--color-text)]">Platform</h3>

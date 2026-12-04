@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Check, ChevronRight, Copy, HardHat, Plus, RefreshCw, Search, Users } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Copy, HardHat, Plus, RefreshCw, Search, Users, UsersRound, Network } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { dmy, errMsg, isoDate, useAsync } from "../../lib/employeePortal";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
 import { HrRecordForm } from "../../components/hr/HrRecordForm";
 import { Button, Card, DateField, LinkField } from "../../components/ui/primitives";
-import { Field, Grid, inputCls, Modal, Notice, Tabs } from "../../components/employee/EmployeeShell";
+import { Field, Grid, inputCls, Modal, Notice, PageHeader, SwitchBar } from "../../components/employee/EmployeeShell";
 import { TRACKS } from "../../lib/gradeChart";
 import { EMP_WORK_MODES, OFFICE_FILTER } from "../../lib/workMode";
 import CareerGrades from "./CareerGrades";
@@ -364,7 +364,7 @@ export default function Employees({ contractorsOnly = false, group = null }) {
     .filter((e) => !fLogin || (fLogin === "yes" ? Boolean(e.user_id) : !e.user_id))
     .filter((e) => !onlyIssues || e._issues.length)
     .sort((a, b) => (sort === "name" ? String(a.employee_name || "").localeCompare(String(b.employee_name || "")) : sort === "joined" ? String(b.date_of_joining || "").localeCompare(String(a.date_of_joining || "")) : 0));
-  const counts = { staff: base.filter((e) => !isContractor(e)).length, contractors: base.filter(isContractor).length };
+  const counts = { all: base.length, staff: base.filter((e) => !isContractor(e)).length, contractors: base.filter(isContractor).length };
   const inGroup = (e) => contractorsOnly || who === "all" || (who === "contractors" ? isContractor(e) : !isContractor(e));
   const filtered = base.filter(inGroup);
   const groupTotal = contractorsOnly ? employees.length : employees.filter(inGroup).length;
@@ -436,40 +436,38 @@ export default function Employees({ contractorsOnly = false, group = null }) {
         onRejoin={() => setLeaver({ row: profile, kind: "rejoin" })} onRemove={() => setLeaver({ row: profile, kind: "remove" })} />}
 
       {!profile && <>
-      <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="mb-2 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--color-red-hover)]"><Users size={14} /> People operations</div>
-            <h2 className="text-lg font-semibold text-[var(--color-text)]">{contractorsOnly || who === "contractors" ? "Contractors" : who === "all" ? "All People" : "Employees"}</h2>
-            <p className="mt-1 text-[13px] text-[var(--color-text-muted)]">{contractorsOnly ? "People who work on projects but aren't staff. Give them a role on a project under Assignments." : "Create and maintain employee records, and give each employee a sign-in for the employee portal."}</p>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={load} disabled={state === "loading"}><RefreshCw size={14} className={state === "loading" ? "animate-spin" : ""} /> Refresh</Button>
-            {!contractorsOnly && <Link to="/hr/employee-groups"><Button variant="secondary"><Users size={14} /> Employee Groups</Button></Link>}
-            {!contractorsOnly && <Button onClick={() => { setEditing(null); setFormOpen(true); }}><Plus size={14} /> Add Employee</Button>}
-            <Button variant={contractorsOnly ? "primary" : "secondary"} onClick={() => setAddingContractor(true)}><HardHat size={14} /> Add Contractor</Button>
-          </div>
-        </div>
-      </section>
+      <PageHeader
+        icon={contractorsOnly || who === "contractors" ? HardHat : Users}
+        title={view === "grades" ? "Grades & Roles" : contractorsOnly || who === "contractors" ? "Contractors" : who === "all" ? "All People" : "Employees"}
+        subtitle={view === "grades" ? "The career grades, tracks and titles used on employee records." : contractorsOnly || who === "contractors" ? "People who work on projects but aren't staff. Give them a role on a project under Assignments." : "Create and maintain employee records, and give each employee a sign-in for the employee portal."}
+        actions={<>
+          <Button variant="secondary" onClick={load} disabled={state === "loading"}><RefreshCw size={14} className={state === "loading" ? "animate-spin" : ""} /> Refresh</Button>
+          {!contractorsOnly && <Link to="/hr/employee-groups"><Button variant="secondary"><Users size={14} /> Employee Groups</Button></Link>}
+          <Button variant="secondary" onClick={() => setAddingContractor(true)}><HardHat size={14} /> Add Contractor</Button>
+          {!contractorsOnly && <Button onClick={() => { setEditing(null); setFormOpen(true); }}><Plus size={14} /> Add Employee</Button>}
+        </>}
+      />
 
-      {!contractorsOnly && !embedded && <Tabs value={view} onChange={(v) => setParams((p) => { const next = new URLSearchParams(p); if (v === "list") next.delete("view"); else next.set("view", v); return next; })} tabs={[{ id: "list", label: "Employees" }, { id: "grades", label: "Grades & Roles" }]} />}
+      {/* One switch: who is listed, or the grades they're placed on. */}
+      {!contractorsOnly && !embedded && (
+        <SwitchBar label="Who to list" value={view === "grades" ? "grades" : who}
+          onChange={(id) => {
+            setParams((p) => { const next = new URLSearchParams(p); if (id === "grades") next.set("view", "grades"); else next.delete("view"); return next; });
+            if (id !== "grades") { setWho(id); setPage(1); }
+          }}
+          options={[
+            { id: "all", label: "All People", icon: UsersRound, count: state === "ready" ? counts.all : null },
+            { id: "staff", label: "Employees", icon: Users, count: state === "ready" ? counts.staff : null },
+            { id: "contractors", label: "Contractors", icon: HardHat, count: state === "ready" ? counts.contractors : null },
+            { id: "grades", label: "Grades & Roles", icon: Network },
+          ]} />
+      )}
       {view === "grades" && <CareerGrades />}
       </>}
 
       {formOpen && companies.data && <HrRecordForm modal title={editing ? `Edit Employee · ${employees.find((r) => r.name === editing)?.employee_name || editing}` : "New Employee"} doctype="Employee" fields={withCompanies(editing ? FIELDS : NEW_FIELDS, companies.data)} recordName={editing} defaults={companies.data.length === 1 ? { company: companies.data[0] } : undefined} validate={validateEmployee} preview={!editing} afterSave={editing ? undefined : createLoginAfterSave} onCancel={closeForm} onSaved={(saved, extra) => { closeForm(); load(); reportLogin(saved, extra); }} />}
 
       {!profile && view === "list" && <Card className="overflow-hidden p-5">
-        {!contractorsOnly && !embedded && (
-          <div role="tablist" aria-label="Employees or Contractors" className="mb-4 inline-flex rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] p-1">
-            {[["staff", "Employees", Users], ["contractors", "Contractors", HardHat]].map(([id, label, Icon]) => (
-              <button key={id} type="button" role="tab" aria-selected={who === id} onClick={() => { setWho(id); setPage(1); }}
-                className={`inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-[13px] font-medium transition-colors ${who === id ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}>
-                <Icon size={14} /> {label}
-                <span className={`min-w-[22px] rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold ${who === id ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "bg-[var(--color-surface)] text-[var(--color-text-muted)]"}`}>{state === "ready" ? counts[id] : "…"}</span>
-              </button>
-            ))}
-          </div>
-        )}
         {/* search, filters, sort (BUG-005) */}
         <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(220px,2fr)_repeat(5,minmax(0,1fr))]">
           <div className="relative"><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" /><input aria-label="Search Employees" className={`${inputCls} pl-8`} placeholder="Search name, code, email, role…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
@@ -481,7 +479,7 @@ export default function Employees({ contractorsOnly = false, group = null }) {
         </div>
         {state === "ready" && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--color-text-muted)]">
-            <span>{filtered.length === groupTotal ? `${groupTotal} ${contractorsOnly || who === "contractors" ? "contractors" : who === "all" ? "people" : "employees"}` : `${filtered.length} of ${groupTotal} match`}{filtersOn && <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={resetFilters}>Clear Filters</Button>}</span>
+            <span>{filtered.length === groupTotal ? `${groupTotal} ${contractorsOnly || who === "contractors" ? (groupTotal === 1 ? "contractor" : "contractors") : who === "all" ? (groupTotal === 1 ? "person" : "people") : (groupTotal === 1 ? "employee" : "employees")}` : `${filtered.length} of ${groupTotal} match`}{filtersOn && <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={resetFilters}>Clear Filters</Button>}</span>
             {issueCount > 0 && <button type="button" onClick={() => { setOnlyIssues(!onlyIssues); setFStatus(""); setPage(1); }} className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] ${onlyIssues ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-amber)] hover:bg-[var(--color-surface-2)]"}`}><AlertTriangle size={13} /> {issueCount} record{issueCount === 1 ? "" : "s"} need{issueCount === 1 ? "s" : ""} attention</button>}
           </div>
         )}

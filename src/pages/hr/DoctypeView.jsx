@@ -8,7 +8,7 @@ import { findSetupItem } from "../../lib/hrSetupConfig";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
 import { alertDialog, confirmDialog, previewDialog } from "../../components/ui/dialogs";
-import { Notice } from "../../components/employee/EmployeeShell";
+import { Notice, PageHeader } from "../../components/employee/EmployeeShell";
 
 const DEFAULT_FIELDS = ["name", "modified", "owner"];
 const DEFAULT_COLUMNS = [
@@ -59,13 +59,8 @@ function BackLink() {
   );
 }
 
-function Header({ item }) {
-  return (
-    <div>
-      <p className="text-[11px] uppercase tracking-wide text-[var(--color-text-faint)]">{item.section}</p>
-      <h1 className="text-[17px] font-semibold text-[var(--color-text)]">{item.label}</h1>
-    </div>
-  );
+function Header({ item, actions }) {
+  return <PageHeader icon={item.icon || FileBarChart2} title={item.label} subtitle={item.section} actions={actions} />;
 }
 
 /* ---------------------------------------------------------------------- */
@@ -121,13 +116,10 @@ export function DoctypeCrud({ item }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <Header item={item} />
-        <Button onClick={() => setShowForm((s) => !s)}>
+      <Header item={item} actions={<Button onClick={() => setShowForm((s) => !s)}>
           {showForm ? <X size={14} strokeWidth={2} /> : <Plus size={14} strokeWidth={2} />}
           {showForm ? "Cancel" : `New ${item.doctype}`}
-        </Button>
-      </div>
+        </Button>} />
 
       {showForm && (
         <RecordForm

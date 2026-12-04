@@ -8,7 +8,7 @@ import { applyItem, getPerms, HR_PRESET, loadItems, loadRestrictions, loadStaffR
 import { AutoSetupStatus } from "../../components/AutoSetup";
 import { SetupIssues } from "../../components/SetupIssues";
 import { Button, Card } from "../../components/ui/primitives";
-import { Tabs, Notice } from "../../components/employee/EmployeeShell";
+import { Tabs, Notice, PageHeader } from "../../components/employee/EmployeeShell";
 import { confirmDialog } from "../../components/ui/dialogs";
 
 /**
@@ -79,16 +79,11 @@ export default function Roles() {
   const [setupRun, setSetupRun] = useState(0);
   return (
     <div className="space-y-5">
-      <Card className="p-5">
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--color-red-wash)] text-[var(--color-red-hover)]"><ShieldCheck size={18} /></span>
-          <div>
-            <h2 className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-[var(--color-text)]">Roles & Permissions <SharedAcrossClients what="What each role may do" /></h2>
-            <p className="mt-1 text-[13px] text-[var(--color-text-muted)]">What each role is allowed to do, and the app's setup on this ERPNext site (fields, server rules, permissions). Everything is applied automatically when the Administrator signs in; the tabs below are for checking or fine-tuning.</p>
-            <div className="mt-4"><AutoSetupStatus onDone={() => setSetupRun((n) => n + 1)} /></div>
-            <div className="mt-3"><SetupIssues refreshKey={setupRun} /></div>
-          </div>
-        </div>
+      <PageHeader icon={ShieldCheck} title={<span className="flex flex-wrap items-center gap-2">Roles & Permissions <SharedAcrossClients what="What each role may do" /></span>}
+        subtitle="What each role is allowed to do, and the app's setup on this ERPNext site (fields, server rules, permissions). Everything is applied automatically when the Administrator signs in; the tabs below are for checking or fine-tuning." />
+      <Card className="space-y-3 p-5">
+        <AutoSetupStatus onDone={() => setSetupRun((n) => n + 1)} />
+        <SetupIssues refreshKey={setupRun} />
       </Card>
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
       {tab === "permissions" && <RequiredPermissions />}

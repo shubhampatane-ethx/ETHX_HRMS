@@ -197,6 +197,27 @@ export function Tabs({ tabs, value, onChange }) {
   );
 }
 
+/**
+ * The one switch above a page's list: who or what is shown, each with an optional icon and count.
+ * options: [{ id, label, icon?, count? }] (count null/undefined = not shown).
+ */
+export function SwitchBar({ options, value, onChange, label = "Show" }) {
+  return (
+    <div role="tablist" aria-label={label} className="flex flex-wrap gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+      {options.map(({ id, label: text, icon: Icon, count }) => {
+        const on = value === id;
+        return (
+          <button key={id} type="button" role="tab" aria-selected={on} onClick={() => onChange(id)}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-red)]/40 ${on ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"}`}>
+            {Icon && <Icon size={15} />} {text}
+            {count != null && <span className={`min-w-[22px] rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold ${on ? "bg-[var(--color-red)] text-[var(--color-on-accent)]" : "bg-[var(--color-surface-2)] text-[var(--color-text-muted)]"}`}>{count}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export const chipCls = (active) =>
   `inline-flex h-8 shrink-0 items-center gap-1 rounded-md border px-3 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-red)]/40 ${active ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-text)]"}`;
 

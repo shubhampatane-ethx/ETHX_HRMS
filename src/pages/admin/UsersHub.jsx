@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { ClipboardList, HardHat, UserCog, Users, UsersRound } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { useAsync } from "../../lib/employeePortal";
+import { SwitchBar } from "../../components/employee/EmployeeShell";
 import AdminUsers from "./Users";
 import ProjectManagers from "./ProjectManagers";
 import Employees from "../hr/Employees";
@@ -52,19 +53,7 @@ export default function UsersHub() {
 
   return (
     <div className="space-y-5">
-      <div role="tablist" aria-label="Who to list" className="flex flex-wrap gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5">
-        {VIEWS.map(({ id, label, icon: Icon }) => {
-          const on = view === id;
-          const n = counts.data?.[id];
-          return (
-            <button key={id} type="button" role="tab" aria-selected={on} onClick={() => pick(id)}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors ${on ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"}`}>
-              <Icon size={15} /> {label}
-              {n != null && <span className={`min-w-[22px] rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold ${on ? "bg-[var(--color-red)] text-[var(--color-on-accent)]" : "bg-[var(--color-surface-2)] text-[var(--color-text-muted)]"}`}>{n}</span>}
-            </button>
-          );
-        })}
-      </div>
+      <SwitchBar label="Who to list" value={view} onChange={pick} options={VIEWS.map((v) => ({ ...v, count: counts.data?.[v.id] }))} />
       {view === "all" && <Employees group="all" />}
       {view === "employees" && <Employees group="staff" />}
       {view === "contractors" && <Employees key="contractors" contractorsOnly group="contractors" />}
