@@ -334,6 +334,8 @@ export default function Employees({ contractorsOnly = false }) {
   const [fLogin, setFLogin] = useState("");
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [sort, setSort] = useState("newest");
+  // Staff and contractors are listed apart, each with its count.
+  const [who, setWho] = useState("staff");
   const [page, setPage] = useState(1);
   const companies = useAsync(myCompanies, []);
   const groups = useAsync(() => frappe.getList("Department", { filters: [["is_group", "=", 1]], fields: ["name", "parent_department"], limit: 0 }).then((r) => new Set(r.filter((d) => d.parent_department).map((d) => d.name))).catch(() => new Set()), []);
@@ -346,7 +348,8 @@ export default function Employees({ contractorsOnly = false }) {
   const withIssues = useMemo(() => employees.map((e) => ({ ...e, _issues: issuesOf(e, groupSet, dupes) })), [employees, groupSet, dupes]);
   const options = (key) => [...new Set(employees.map((e) => e[key]).filter(Boolean))].sort();
   const needle = q.trim().toLowerCase();
-  const filtered = withIssues
+  const isContractor = (e) => Number(e.custom_is_contractor) === 1;
+  const base = withIssues
     .filter((e) => !needle || [e.employee_name, e.name, e.designation, e.department, e.user_id, e.company_email, e.personal_email].some((v) => String(v || "").toLowerCase().includes(needle)))
     .filter((e) => !fDept || e.department === fDept)
     .filter((e) => !fStatus || e.status === fStatus)
@@ -354,6 +357,10 @@ export default function Employees({ contractorsOnly = false }) {
     .filter((e) => !fLogin || (fLogin === "yes" ? Boolean(e.user_id) : !e.user_id))
     .filter((e) => !onlyIssues || e._issues.length)
     .sort((a, b) => (sort === "name" ? String(a.employee_name || "").localeCompare(String(b.employee_name || "")) : sort === "joined" ? String(b.date_of_joining || "").localeCompare(String(a.date_of_joining || "")) : 0));
+  const counts = { staff: base.filter((e) => !isContractor(e)).length, contractors: base.filter(isContractor).length };
+  const inGroup = (e) => contractorsOnly || (who === "contractors" ? isContractor(e) : !isContractor(e));
+  const filtered = base.filter(inGroup);
+  const groupTotal = contractorsOnly ? employees.length : employees.filter(inGroup).length;
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const shown = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
@@ -445,6 +452,17 @@ export default function Employees({ contractorsOnly = false }) {
       {formOpen && companies.data && <HrRecordForm modal title={editing ? `Edit Employee · ${employees.find((r) => r.name === editing)?.employee_name || editing}` : "New Employee"} doctype="Employee" fields={withCompanies(editing ? FIELDS : NEW_FIELDS, companies.data)} recordName={editing} defaults={companies.data.length === 1 ? { company: companies.data[0] } : undefined} validate={validateEmployee} preview={!editing} afterSave={editing ? undefined : createLoginAfterSave} onCancel={closeForm} onSaved={(saved, extra) => { closeForm(); load(); reportLogin(saved, extra); }} />}
 
       {!profile && view === "list" && <Card className="overflow-hidden p-5">
+        {!contractorsOnly && (
+          <div role="tablist" aria-label="Employees or Contractors" className="mb-4 inline-flex rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] p-1">
+            {[["staff", "Employees", Users], ["contractors", "Contractors", HardHat]].map(([id, label, Icon]) => (
+              <button key={id} type="button" role="tab" aria-selected={who === id} onClick={() => { setWho(id); setPage(1); }}
+                className={`inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-[13px] font-medium transition-colors ${who === id ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm" : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}>
+                <Icon size={14} /> {label}
+                <span className={`min-w-[22px] rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold ${who === id ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "bg-[var(--color-surface)] text-[var(--color-text-muted)]"}`}>{state === "ready" ? counts[id] : "…"}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {/* search, filters, sort (BUG-005) */}
         <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(220px,2fr)_repeat(5,minmax(0,1fr))]">
           <div className="relative"><Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-faint)]" /><input aria-label="Search Employees" className={`${inputCls} pl-8`} placeholder="Search name, code, email, role…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>
@@ -456,7 +474,7 @@ export default function Employees({ contractorsOnly = false }) {
         </div>
         {state === "ready" && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--color-text-muted)]">
-            <span>{filtered.length === employees.length ? `${employees.length} ${contractorsOnly ? "contractors" : "employees"}` : `${filtered.length} of ${employees.length} match`}{filtersOn && <button type="button" onClick={resetFilters} className="ml-2 text-[var(--color-red-hover)] hover:underline">Clear Filters</button>}</span>
+            <span>{filtered.length === groupTotal ? `${groupTotal} ${contractorsOnly || who === "contractors" ? "contractors" : "employees"}` : `${filtered.length} of ${groupTotal} match`}{filtersOn && <button type="button" onClick={resetFilters} className="ml-2 text-[var(--color-red-hover)] hover:underline">Clear Filters</button>}</span>
             {issueCount > 0 && <button type="button" onClick={() => { setOnlyIssues(!onlyIssues); setFStatus(""); setPage(1); }} className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] ${onlyIssues ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-amber)] hover:bg-[var(--color-surface-2)]"}`}><AlertTriangle size={13} /> {issueCount} record{issueCount === 1 ? "" : "s"} need{issueCount === 1 ? "s" : ""} attention</button>}
           </div>
         )}

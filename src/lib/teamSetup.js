@@ -42,8 +42,10 @@ if doc.docstatus != 0 or doc.status != "Open":
 owner_user = frappe.db.get_value("Employee", doc.employee, "user_id")
 if owner_user == user:
     frappe.throw("You can't decide on your own leave.")
-if doc.leave_approver != user:
-    frappe.throw("Only the assigned leave approver can approve or reject this leave.")
+roles = frappe.get_roles(user)
+is_hr = user == "Administrator" or "HR Manager" in roles or "HR User" in roles or "System Manager" in roles
+if doc.leave_approver != user and not is_hr:
+    frappe.throw("Only the assigned leave approver or HR can approve or reject this leave.")
 doc.status = "Approved" if status == "Approved" else "Rejected"
 doc.flags.ignore_permissions = True
 doc.submit()
@@ -302,5 +304,5 @@ export const TEAM_SCRIPTS = [
   { name: "ETHX - Remove my document", script_type: "API", api_method: "ethx_remove_my_document", script: REMOVE_DOCUMENT_API, what: "Employees remove documents they uploaded" },
   { name: "ETHX - Update my contact details", script_type: "API", api_method: "ethx_update_my_contact", script: MY_CONTACT_API, what: "Employees update their own personal details, emergency contact and passport" },
   { name: "ETHX - My team", script_type: "API", api_method: "ethx_my_team", script: TEAM_API, what: "Managers see their direct reports, who's in today, upcoming leave and leave waiting for them" },
-  { name: "ETHX - Team leave decision", script_type: "API", api_method: "ethx_team_leave_decision", script: LEAVE_DECISION_API, what: "Only the assigned leave approver approves or rejects leave, never their own" },
+  { name: "ETHX - Team leave decision", script_type: "API", api_method: "ethx_team_leave_decision", script: LEAVE_DECISION_API, what: "The assigned leave approver or HR approves or rejects leave, never their own" },
 ];

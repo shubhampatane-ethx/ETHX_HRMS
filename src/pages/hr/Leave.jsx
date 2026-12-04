@@ -1,5 +1,5 @@
 // HR › Leave: see every application, change approvers, apply on an employee's behalf, see balances and allocate leave.
-// Only an application's assigned approver can approve or reject it, here and on the server.
+// The assigned approver, HR or the Administrator can approve or reject an application (never their own), here and on the server.
 // Approval follows HRMS: set status Approved / Rejected, then submit (HRMS only submits decided applications).
 // Each application shows its approver (by name) and business unit; approvers who are on leave today are flagged and
 // their applications can be moved to the next available approver of the same business unit.
@@ -10,6 +10,7 @@ import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, StatusPill, Tabs } from "../../components/employee/EmployeeShell";
 import { dmy, errMsg, getMyEmployee, isoDate, joinLeaveReason, LEAVE_REASONS, listTry, OTHER_REASON, useAsync } from "../../lib/employeePortal";
 import { useAuth } from "../../context/AuthContext";
+import { hasPermission } from "../../permissions/roles";
 import { downloadCsv } from "../../lib/recruitment";
 import { approversOnLeave, decideLeaveDirect, getApprovers, pickApprover, reassignLeave, rerouteUnavailable } from "../../lib/approvals";
 import { alertDialog, confirmDialog, previewDialog } from "../../components/ui/dialogs";
@@ -34,6 +35,8 @@ function Applications() {
   // HR staff are employees too: their own requests are decided by their approver, never by themselves.
   const me = useAsync(() => getMyEmployee(user.email).catch(() => null), [user.email]);
   const [filter, setFilter] = useState("Open");
+  // HR and the Administrator are leave approvers for everyone, besides each application's assigned approver.
+  const isHr = hasPermission(user, "dashboard.hr") || hasPermission(user, "dashboard.admin");
   const [q, setQ] = useState("");
   const apps = useAsync(() => listTry("Leave Application", { filters: [["docstatus", "<", 2]], fields: APP_FIELDS, orderBy: "from_date desc", limit: 500 }, ["name", "employee", "employee_name", "leave_type", "from_date", "to_date", "total_leave_days", "status", "docstatus", "leave_approver"]), []);
   const away = useAsync(async () => {
@@ -86,24 +89,24 @@ function Applications() {
           { key: "_a", label: "", render: (a) => a.docstatus === 0 && a.status === "Open" ? (a.employee === me.data?.name ? <span className="text-[11px] text-[var(--color-text-faint)]">Your request</span> : (
             <div className="flex justify-end gap-1">
               <button type="button" title="Change Approver" onClick={() => setModal({ kind: "reassign", app: a })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><UserCog size={14} /></button>
-              {a.leave_approver === user.email ? (
+              {a.leave_approver === user.email || isHr ? (
                 <>
-                  <button type="button" title="Approve" onClick={() => setModal({ kind: "decide", app: a, to: "Approved" })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-green)]"><Check size={14} /></button>
-                  <button type="button" title="Reject" onClick={() => setModal({ kind: "decide", app: a, to: "Rejected" })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><X size={14} /></button>
+                  <button type="button" title="Approve" onClick={() => setModal({ kind: "decide", app: a, to: "Approved", asHr: a.leave_approver !== user.email })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-green)]"><Check size={14} /></button>
+                  <button type="button" title="Reject" onClick={() => setModal({ kind: "decide", app: a, to: "Rejected", asHr: a.leave_approver !== user.email })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><X size={14} /></button>
                 </>
               ) : <span className="self-center whitespace-nowrap text-[11px] text-[var(--color-text-faint)]">{a.leave_approver ? "With Approver" : "Set an Approver"}</span>}
             </div>
           )) : null },
         ]} />}
       </Async>
-      {modal?.kind === "decide" && <DecideModal app={modal.app} to={modal.to} onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); }} />}
+      {modal?.kind === "decide" && <DecideModal app={modal.app} to={modal.to} asHr={modal.asHr} onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); }} />}
       {modal?.kind === "apply" && <ApplyModal onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); }} />}
       {modal?.kind === "reassign" && <ReassignModal app={modal.app} onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); }} />}
     </Panel>
   );
 }
 
-function DecideModal({ app, to, onClose, onSaved }) {
+function DecideModal({ app, to, asHr, onClose, onSaved }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -125,6 +128,7 @@ function DecideModal({ app, to, onClose, onSaved }) {
       <form onSubmit={submit} className="space-y-3">
         <p className="text-[12px] text-[var(--color-text-muted)]">{app.leave_type} · {dmy(app.from_date)}{app.to_date !== app.from_date ? ` – ${dmy(app.to_date)}` : ""} · {app.total_leave_days} day(s){app.description ? ` · “${app.description}”` : ""}</p>
         <Field label={to === "Rejected" ? "Reason (Required)" : "Note (Optional)"}><textarea rows={2} className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        {asHr && <p className="text-[11.5px] text-[var(--color-text-muted)]">You're deciding as HR{app.leave_approver ? `, in place of ${app.leave_approver_name || app.leave_approver}` : ""}. The decision is recorded under your name.</p>}
         <p className="text-[11px] text-[var(--color-text-faint)]">The decision is final after submission. To change it later, cancel the application.</p>
         {err && <Notice>{err}</Notice>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : to === "Approved" ? "Approve" : "Reject"}</Button></div>
