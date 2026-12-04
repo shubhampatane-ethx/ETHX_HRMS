@@ -1,4 +1,4 @@
-// Admin › Communication: the two mail accounts (internal Outlook / Microsoft 365, candidate Gmail), the automatic
+// Admin › Communication: the internal mail account (Outlook / Microsoft 365; candidate mail is set up on the server), the automatic
 // birthday and event emails with their templates, and AI job descriptions (Claude). See lib/comms.js.
 import { useState } from "react";
 import { AlertTriangle, CalendarDays, Cake, CheckCircle2, ExternalLink, LogIn, Mail, Pencil, Plus, Send, Sparkles, Trash2 } from "lucide-react";
@@ -11,17 +11,15 @@ import { dmy, dmyHm, errMsg, isoDate, useAsync } from "../../lib/employeePortal"
 import { confirmDialog } from "../../components/ui/dialogs";
 import {
   AI_MODELS, commsError, DEFAULT_BIRTHDAY_SUBJECT, DEFAULT_BIRTHDAY_TEMPLATE, DEFAULT_EVENT_SUBJECT, DEFAULT_EVENT_TEMPLATE, fillTemplate, generateJdWithAi,
-  connectedAppInfo, findCandidateMailAccount, findOAuthMailAccount, getCommsSettings, MAIL_PRESETS, mailDelivery, PLACEHOLDERS, saveMailAccount, sendTestEmail, SETTINGS, startMicrosoftSignIn,
+  connectedAppInfo, findOAuthMailAccount, getCommsSettings, MAIL_PRESETS, mailDelivery, PLACEHOLDERS, sendTestEmail, SETTINGS, startMicrosoftSignIn,
   setInternalMailAccount,
 } from "../../lib/comms";
 
 async function load() {
   const settings = await getCommsSettings();
   const oauth = await findOAuthMailAccount(settings);
-  const candidate = await findCandidateMailAccount(settings, oauth);
-  const accounts = candidate ? [candidate] : [];
   const [app, delivery] = await Promise.all([connectedAppInfo(oauth?.connected_app), mailDelivery()]);
-  return { settings, accounts: Object.fromEntries(accounts.map((a) => [MAIL_PRESETS.candidate.account, a])), oauth: oauth && { ...oauth, app }, delivery };
+  return { settings, oauth: oauth && { ...oauth, app }, delivery };
 }
 
 export default function Communication() {
@@ -36,7 +34,7 @@ export default function Communication() {
         ) : (
           <>
             <Tabs value={tab} onChange={setTab} tabs={[{ id: "mail", label: "Mail Accounts" }, { id: "auto", label: "Birthday & Event Emails" }, { id: "ai", label: "AI Job Descriptions" }]} />
-            {tab === "mail" && <div className="grid grid-cols-1 gap-5 xl:grid-cols-2"><OutlookAccount account={d.oauth} settings={d.settings} delivery={d.delivery} onSaved={data.reload} /><MailAccount kind="candidate" account={d.accounts[MAIL_PRESETS.candidate.account]} onSaved={data.reload} /></div>}
+            {tab === "mail" && <OutlookAccount account={d.oauth} settings={d.settings} delivery={d.delivery} onSaved={data.reload} />}
             {tab === "auto" && <AutoEmails settings={d.settings} onSaved={data.reload} />}
             {tab === "ai" && <AiSettings settings={d.settings} onSaved={data.reload} />}
           </>
@@ -273,69 +271,6 @@ function Delivery({ delivery }) {
   );
 }
 
-function MailAccount({ kind, account, onSaved }) {
-  const { user } = useAuth();
-  const p = MAIL_PRESETS[kind];
-  const [f, setF] = useState({ email: account?.email_id || "", password: "", smtpServer: account?.smtp_server || p.smtp_server, smtpPort: account?.smtp_port || p.smtp_port });
-  const [testTo, setTestTo] = useState(user?.email && user.email.includes("@") ? user.email : "");
-  const [busy, setBusy] = useState("");
-  const [msg, setMsg] = useState(null);
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const gmail = kind === "candidate";
-
-  async function save(e) {
-    e.preventDefault();
-    setMsg(null);
-    if (!account && !f.password) return setMsg({ ok: false, text: "Enter the password (or app password) for this mailbox." });
-    setBusy("save");
-    try {
-      await saveMailAccount(kind, f, account?.name);
-      setF((x) => ({ ...x, password: "" }));
-      setMsg({ ok: true, text: "Saved - ERPNext signed in to the mail server successfully. Send a test email to be sure." });
-      onSaved();
-    } catch (x) {
-      setMsg({ ok: false, text: `${errMsg(x, "ERPNext couldn't sign in to the mail server.").replace(/[.\s]*$/, ".")} ${gmail ? "For Gmail, turn on 2-Step Verification and use an App Password, not your normal password." : "For Microsoft 365, SMTP AUTH must be enabled for this mailbox (Microsoft 365 admin centre), and an app password used if MFA is on."}` });
-    }
-    setBusy("");
-  }
-
-  async function test() {
-    setMsg(null);
-    setBusy("test");
-    try {
-      const r = await sendTestEmail(account?.name || p.account, testTo);
-      setMsg({ ok: true, text: `Test email sent from ${r.from} to ${r.sent}. Check that inbox (and spam).` });
-    } catch (x) {
-      setMsg({ ok: false, text: commsError(x, errMsg, "The test email couldn't be sent.") });
-    }
-    setBusy("");
-  }
-
-  return (
-    <Panel title={p.title} hint={p.hint}>
-      <form onSubmit={save} className="space-y-3 text-[13px]">
-        {account ? <p className="flex items-center gap-1.5 text-[12px] text-[var(--color-green)]"><CheckCircle2 size={13} /> Set up: {account.email_id}{Number(account.default_outgoing) ? " · default for system emails" : ""}</p> : <p className="text-[12px] text-[var(--color-amber)]">Not set up yet.</p>}
-        <Field label="Email Address"><input type="email" required className={inputCls} value={f.email} onChange={set("email")} placeholder={gmail ? "careers@yourcompany.com or name@gmail.com" : "hr@yourcompany.com"} /></Field>
-        <Field label={account ? "Password (Leave Blank to Keep)" : "Password"} hint={gmail ? "Gmail: a 16-character App Password (Google Account › Security › App passwords)" : "Outlook / Microsoft 365: the mailbox password, or an app password if MFA is on"}>
-          <input type="password" autoComplete="new-password" className={inputCls} value={f.password} onChange={set("password")} />
-        </Field>
-        <div className="grid grid-cols-3 gap-3">
-          <div className="col-span-2"><Field label="SMTP Server"><input required className={inputCls} value={f.smtpServer} onChange={set("smtpServer")} /></Field></div>
-          <Field label="Port"><input type="number" required className={inputCls} value={f.smtpPort} onChange={set("smtpPort")} /></Field>
-        </div>
-        <p className="text-[11px] text-[var(--color-text-faint)]">{gmail ? "smtp.gmail.com, port 587 with TLS." : "smtp.office365.com, port 587 with TLS (Outlook.com: smtp-mail.outlook.com)."} ERPNext signs in when you save, so a wrong password is caught straight away.</p>
-        <div className="flex justify-end"><Button type="submit" disabled={Boolean(busy)}>{busy === "save" ? "Saving…" : account ? "Save Changes" : "Set Up Account"}</Button></div>
-      </form>
-      {account && (
-        <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-[var(--color-border)] pt-4">
-          <div className="min-w-[14rem] flex-1"><Field label="Send a Test Email To"><input type="email" className={inputCls} value={testTo} onChange={(e) => setTestTo(e.target.value)} /></Field></div>
-          <Button type="button" variant="secondary" disabled={Boolean(busy) || !testTo} onClick={test}><Send size={14} /> {busy === "test" ? "Sending…" : "Send Test"}</Button>
-        </div>
-      )}
-      {msg && <div className="mt-3"><Notice tone={msg.ok ? "info" : "error"}>{msg.text}</Notice></div>}
-    </Panel>
-  );
-}
 
 /* ------------------------------ automatic emails ------------------------------ */
 
