@@ -35,6 +35,8 @@ export const PROFILE_DOCTYPES = [
 
 export const PROFILE_FIELDS = [
   { dt: "Employee", fieldname: "custom_family_members", label: "Family & Dependants", fieldtype: "Table", options: FAMILY_MEMBER, insert_after: "family_background" },
+  // How the employee works; the office stays in Branch.
+  { dt: "Employee", fieldname: "custom_work_mode", label: "Work Mode", fieldtype: "Select", options: "\nOnsite\nHybrid\nWork From Home", insert_after: "branch" },
   // Journey events HR adds by hand on the employee profile (JSON list of { id, date, kind, title, text }).
   { dt: "Employee", fieldname: "custom_journey_events", label: "Journey Events", fieldtype: "Long Text", hidden: 1, no_copy: 1, insert_after: "custom_family_members", description: "Managed from the HRMS 360 app" },
   { dt: "Employee External Work History", fieldname: "custom_from_date", label: "From Date", fieldtype: "Date", insert_after: "designation", in_list_view: 1 },

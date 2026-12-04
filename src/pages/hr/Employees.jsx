@@ -9,6 +9,7 @@ import { HrRecordForm } from "../../components/hr/HrRecordForm";
 import { Button, Card, DateField, LinkField } from "../../components/ui/primitives";
 import { Field, Grid, inputCls, Modal, Notice, Tabs } from "../../components/employee/EmployeeShell";
 import { TRACKS } from "../../lib/gradeChart";
+import { EMP_WORK_MODES, OFFICE_FILTER } from "../../lib/workMode";
 import CareerGrades from "./CareerGrades";
 import { ensureDepartment, ensureDesignation } from "../../lib/careerProgress";
 import { isStandardDesignation, STANDARD_DESIGNATIONS } from "../../lib/designations";
@@ -49,7 +50,9 @@ const FIELDS = [
   { name: "status", label: "Status", type: "select", options: ["Active", "Inactive", "Suspended", "Left"] },
   { name: "company", label: "Company", type: "link", linkDoctype: "Company", required: true },
   // The office decides the employee's holiday list (set automatically by the Office Locations rule).
-  { name: "branch", label: "Office Location", type: "link", linkDoctype: "Branch" },
+  { name: "branch", label: "Office Location", type: "link", linkDoctype: "Branch", linkFilters: OFFICE_FILTER },
+  // How they work; offices stay in Office Location (see lib/workMode.js).
+  { name: "custom_work_mode", label: "Work Mode", type: "select", options: EMP_WORK_MODES },
   { name: "employee_number", label: "Employee Code", type: "text" },
   // "All Departments" (ERPNext's top department) is for the company's leadership - people with no Reports To.
   // Typed, with suggestions: a department or designation that doesn't exist yet is added when the employee is saved.
@@ -769,7 +772,7 @@ function ContractorModal({ onClose, onSaved }) {
         <Field label="Email (Their Login)"><input required type="email" className={inputCls} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         <Field label="Temporary Password" hint="They must change it at first sign-in."><input required type="password" autoComplete="new-password" minLength={8} className={inputCls} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
         <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />
-        <LinkField label="Office Location (Optional)" linkDoctype="Branch" value={f.branch} onChange={(v) => setF({ ...f, branch: v })} frappe={frappe} />
+        <LinkField label="Office Location (Optional)" linkDoctype="Branch" filters={OFFICE_FILTER} value={f.branch} onChange={(v) => setF({ ...f, branch: v })} frappe={frappe} />
         <DateField label="Start Date" value={f.joining} onChange={(v) => setF({ ...f, joining: v })} required />
         <p className="text-[11px] text-[var(--color-text-faint)]">Next, the Administrator or a Project Manager gives them a role on a project under Assignments. They sign in to see only their projects and timesheet.</p>
         {err && <Notice>{err}</Notice>}

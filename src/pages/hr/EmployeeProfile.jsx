@@ -9,6 +9,7 @@ import { frappe } from "../../lib/api/frappeClient";
 import { dmy, dmyHm, errMsg, getLeaveApplications, getLeaveBalance, getMyDocuments, money, useAsync } from "../../lib/employeePortal";
 import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { TRACKS } from "../../lib/gradeChart";
+import { EMP_WORK_MODES, isModeBranch, modeFromBranch, OFFICE_FILTER, officeOf, whereOf, workModeOf } from "../../lib/workMode";
 import { Async, Empty, Field, inputCls, Modal, Notice, StatusPill } from "../../components/employee/EmployeeShell";
 import { ProfileRecords } from "../../components/employee/ProfileRecords";
 import { CareerModal } from "./CareerGrades";
@@ -137,7 +138,7 @@ function EditBox({ title, doc, fields, items, cols = 3, reload, onChanged, extra
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const live = fields.filter((x) => x.name in doc);
-  const start = () => { setErr(""); setForm(Object.fromEntries(live.map((x) => [x.name, doc[x.name] ?? ""]))); };
+  const start = () => { setErr(""); setForm(Object.fromEntries(live.map((x) => [x.name, (x.init ? x.init(doc) : doc[x.name]) ?? ""]))); };
   const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
   async function save(e) {
     e.preventDefault();
@@ -195,6 +196,18 @@ async function checkLogin(v, doc) {
   return "";
 }
 
+/**
+ * Office Location (real offices only) and Work Mode. An old work-mode branch ("Remote") opens as the work mode with no
+ * office, and saving moves it - but only once the site has the Work Mode field, so nothing is lost before then.
+ */
+function placeFields(doc) {
+  const split = "custom_work_mode" in doc;
+  return [
+    { name: "branch", label: "Office Location", type: "link", link: "Branch", filters: OFFICE_FILTER, init: split ? officeOf : undefined },
+    { name: "custom_work_mode", label: "Work Mode", type: "select", options: EMP_WORK_MODES, init: workModeOf },
+  ];
+}
+
 /* ------------------------------------ the page ------------------------------------ */
 
 export default function EmployeeProfile({ employee, refreshKey, isAdmin, onBack, onEdit, onLogin, onDelete, onRejoin, onRemove, onChanged }) {
@@ -228,7 +241,7 @@ export default function EmployeeProfile({ employee, refreshKey, isAdmin, onBack,
           <p className="mt-1 text-[13.5px] text-[var(--color-text-muted)]">{[employee.designation, employee.department].filter(Boolean).join("  /  ") || employee.name}</p>
         </div>
         <div className="flex flex-wrap gap-8 border-[var(--color-border)] sm:border-l sm:pl-8">
-          <div><p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Work Location</p><p className="mt-1 text-[14px] font-semibold text-[var(--color-text)]">{doc?.branch || "—"}</p></div>
+          <div><p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Work Location</p><p className="mt-1 text-[14px] font-semibold text-[var(--color-text)]">{(doc && whereOf(doc)) || "—"}</p></div>
           <div><p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Joined</p><p className="mt-1 text-[14px] font-semibold text-[var(--color-text)]">{date(employee.date_of_joining)}</p></div>
           <div><p className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Company</p><p className="mt-1 text-[14px] font-semibold text-[var(--color-text)]">{employee.company || "—"}</p></div>
         </div>
@@ -339,10 +352,10 @@ function Overview({ data, reload, onChanged }) {
             { name: "employee_number", label: "Employee Code" },
             { name: "department", label: "Department", type: "link", link: "Department", required: true },
             { name: "reports_to", label: "Reporting Manager", type: "link", link: "Employee", titleField: "employee_name", filters: [["status", "=", "Active"], ["name", "!=", doc.name]] },
-            { name: "branch", label: "Location", type: "link", link: "Branch" },
+            ...placeFields(doc),
             { name: "date_of_joining", label: "Date Joined", type: "date", required: true },
             { name: "status", label: "Employment Status", type: "select", options: ["Active", "Inactive", "Suspended", "Left"], required: true },
-          ]} items={[["Employee ID", doc.employee_number ? `${doc.name} · ${doc.employee_number}` : doc.name], ["Department", val(doc.department)], ["Reporting Manager", val(manager)], ["Location", val(doc.branch)], ["Date Joined", date(doc.date_of_joining)], ["Employment Status", val(doc.status)]]} />
+          ]} items={[["Employee ID", doc.employee_number ? `${doc.name} · ${doc.employee_number}` : doc.name], ["Department", val(doc.department)], ["Reporting Manager", val(manager)], ["Office Location", val(officeOf(doc))], ["Work Mode", val(workModeOf(doc))], ["Date Joined", date(doc.date_of_joining)], ["Employment Status", val(doc.status)]]} />
           <Box title="Profile Checklist" action={<span className="text-[12px] text-[var(--color-text-muted)]">{done} of {checks.length} complete</span>}>
             <ul className="divide-y divide-[var(--color-border)]">
               {checks.map(([k, s]) => <li key={k} className="flex items-center justify-between gap-3 py-2.5 text-[13.5px] text-[var(--color-text)]"><span>{k}</span><Pill tone={CHECK_TONE[s]}>{s}</Pill></li>)}
@@ -479,10 +492,10 @@ function Employment({ data, reload, onChanged }) {
         { name: "reports_to", label: "Reporting Manager", type: "link", link: "Employee", titleField: "employee_name", filters: [["status", "=", "Active"], ["name", "!=", doc.name]] },
         { name: "grade", label: "Grade", type: "link", link: "Employee Grade" },
         { name: "custom_career_track", label: "Career Track", type: "select", options: TRACKS },
-        { name: "branch", label: "Branch / Location", type: "link", link: "Branch" },
+        ...placeFields(doc),
         { name: "employment_type", label: "Employment Type", type: "link", link: "Employment Type" },
         { name: "payroll_cost_center", label: "Cost Centre", type: "link", link: "Cost Center" },
-      ]} items={[["Employee ID", doc.name], ["Entity", val(doc.company)], ["Joining Date", date(doc.date_of_joining)], ["Department", val(doc.department)], ["Designation", val(doc.designation)], ["Reporting Manager", val(manager)], ["Grade", val(doc.grade)], ["Career Track", val(doc.custom_career_track)], ["Branch / Location", val(doc.branch)], ["Employment Type", val(doc.employment_type)], ["Cost Centre", val(doc.payroll_cost_center)], ["Tenure", tenure(doc.date_of_joining)]]} />
+      ]} items={[["Employee ID", doc.name], ["Entity", val(doc.company)], ["Joining Date", date(doc.date_of_joining)], ["Department", val(doc.department)], ["Designation", val(doc.designation)], ["Reporting Manager", val(manager)], ["Grade", val(doc.grade)], ["Career Track", val(doc.custom_career_track)], ["Office Location", val(officeOf(doc))], ["Work Mode", val(workModeOf(doc))], ["Employment Type", val(doc.employment_type)], ["Cost Centre", val(doc.payroll_cost_center)], ["Tenure", tenure(doc.date_of_joining)]]} />
       <EditBox title="Work Policies" {...edit} fields={[
         { name: "default_shift", label: "Shift", type: "link", link: "Shift Type" },
         { name: "holiday_list", label: "Holiday List", type: "link", link: "Holiday List" },
@@ -697,7 +710,7 @@ const EVENT_KINDS = ["Employment", "Career", "Transfer", "Pay", "Recognition", "
 /** Events HR added by hand (and the joining position, id "joining"), kept on the Employee record as JSON. */
 const journeyOf = (doc) => { try { const v = JSON.parse(doc.custom_journey_events || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
 // The position at joining: these employee fields.
-const POSITION = [["designation", "Designation", "Designation"], ["department", "Department", "Department"], ["branch", "Branch / Location", "Branch"], ["employment_type", "Employment Type", "Employment Type"], ["grade", "Grade", "Employee Grade"]];
+const POSITION = [["designation", "Designation", "Designation"], ["department", "Department", "Department"], ["branch", "Office Location", "Branch"], ["custom_work_mode", "Work Mode", null], ["employment_type", "Employment Type", "Employment Type"], ["grade", "Grade", "Employee Grade"]];
 // Fields a promotion or transfer row can change, and the record each one links to.
 const LINK_OF = { designation: "Designation", department: "Department", grade: "Employee Grade", branch: "Branch", employment_type: "Employment Type", reports_to: "Employee", company: "Company", holiday_list: "Holiday List", default_shift: "Shift Type", payroll_cost_center: "Cost Center" };
 // Approved records: the date field, the table of changes, and the words for them.
@@ -736,8 +749,10 @@ function Journey({ doc, reload, onChanged }) {
     const saved = journeyOf(doc).find((m) => m.id === "joining") || {};
     const first = {};
     for (const m of [...moves].sort((a, b) => String(a.date).localeCompare(String(b.date)))) for (const r of m.rows) if (r.fieldname && !(r.fieldname in first)) first[r.fieldname] = r.current;
-    const pos = Object.fromEntries(POSITION.map(([f]) => [f, saved[f] ?? first[f] ?? doc[f] ?? ""]));
-    events.push({ date: doc.date_of_joining, kind: "Joining", title: `Joined ${doc.company}`, text: [pos.designation, pos.department, pos.branch].filter(Boolean).join(", "), edit: "joining", pos, moved: moves.length > 0 });
+    const pos = Object.fromEntries(POSITION.map(([f]) => [f, saved[f] ?? first[f] ?? (f === "custom_work_mode" ? workModeOf(doc) : f === "branch" ? officeOf(doc) : doc[f]) ?? ""]));
+    // A work mode kept as a branch ("Remote") is read as the work mode.
+    if ("custom_work_mode" in doc && isModeBranch(pos.branch)) { pos.custom_work_mode = pos.custom_work_mode || modeFromBranch(pos.branch); pos.branch = ""; }
+    events.push({ date: doc.date_of_joining, kind: "Joining", title: `Joined ${doc.company}`, text: [pos.designation, pos.department, pos.branch, pos.custom_work_mode].filter(Boolean).join(", "), edit: "joining", pos, moved: moves.length > 0 });
     if (doc.custom_confirmed_on || doc.final_confirmation_date) events.push({ date: doc.custom_confirmed_on || doc.final_confirmation_date, kind: "Employment", title: "Probation Confirmed", text: "Employment confirmed after probation", edit: "confirm" });
     for (const s of pay) events.push({ date: s.from_date, kind: "Pay", title: "Salary Structure Assigned", text: `${s.salary_structure}${has(s.base) ? ` · base ${money(s.base, s.currency || "INR")}` : ""}`, ref: s.name, refDt: "Salary Structure Assignment" });
     for (const x of exits) events.push({ date: x.resignation_letter_date || x.boarding_begins_on || String(x.creation).slice(0, 10), kind: "Exit", title: "Exit Started", text: `Separation ${x.name}`, ref: x.name, lifecycle: true });
@@ -856,7 +871,9 @@ function EventModal({ doc, event, ready, onClose, onDone }) {
         {mode === "joining" && <>
           <p className="pt-1 text-[12px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">Position at Joining</p>
           <div className="grid gap-3 sm:grid-cols-2">
-            {POSITION.filter(([k]) => k in doc).map(([k, label, link]) => <LinkField key={k} label={label} linkDoctype={link} value={f[k] || ""} onChange={set(k)} frappe={frappe} />)}
+            {POSITION.filter(([k]) => k in doc).map(([k, label, link]) => (link
+              ? <LinkField key={k} label={label} linkDoctype={link} value={f[k] || ""} onChange={set(k)} frappe={frappe} filters={k === "branch" ? OFFICE_FILTER : undefined} />
+              : <Field key={k} label={label}><select className={inputCls} value={f[k] || ""} onChange={set(k)}><option value="">—</option>{EMP_WORK_MODES.map((m) => <option key={m}>{m}</option>)}</select></Field>))}
           </div>
           <p className="text-[11.5px] text-[var(--color-text-faint)]">{event.moved ? "Promotions or transfers changed the position since joining, so this only corrects the journey. Today's position is on the Employment section." : "No promotion or transfer since joining, so this is also the employee's current position."} The joining date is used for tenure, leave and payroll.</p>
         </>}
