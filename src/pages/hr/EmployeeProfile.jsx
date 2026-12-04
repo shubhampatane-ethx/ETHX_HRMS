@@ -4,10 +4,11 @@
 // Leave, Compensation, Journey, Separation, Audit).
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Camera, Edit3, Eye, EyeOff, KeyRound, Trash2, TrendingUp, Upload, UserCheck, UserX } from "lucide-react";
+import { ArrowLeft, Camera, Edit3, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Trash2, TrendingUp, Upload, UserCheck, UserX } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { dmy, dmyHm, errMsg, getLeaveApplications, getLeaveBalance, getMyDocuments, money, useAsync } from "../../lib/employeePortal";
-import { Button } from "../../components/ui/primitives";
+import { Button, DateField, LinkField } from "../../components/ui/primitives";
+import { TRACKS } from "../../lib/gradeChart";
 import { Async, Empty, Field, inputCls, Modal, Notice, StatusPill } from "../../components/employee/EmployeeShell";
 import { ProfileRecords } from "../../components/employee/ProfileRecords";
 import { CareerModal } from "./CareerGrades";
@@ -104,6 +105,93 @@ function Photo({ doc, size = 128, rounded = "rounded-2xl" }) {
   );
 }
 
+/* ------------------------------------ in-place editing ------------------------------------ */
+
+const EDIT_LINK = "inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline";
+const isWeekend = (iso) => { const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number); const wd = new Date(y, m - 1, d).getDay(); return y > 0 && (wd === 0 || wd === 6); };
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const emailCheck = (v) => (v && !EMAIL.test(v) ? "Enter a valid email address." : "");
+
+/** One input for an EditBox field: text, email, tel, number, date, select, textarea or a link to another record. */
+function FieldInput({ x, value, onChange }) {
+  if (x.type === "link") return <LinkField label={x.label} linkDoctype={x.link} value={value || ""} onChange={onChange} frappe={frappe} titleField={x.titleField} filters={x.filters} />;
+  if (x.type === "date") return <DateField label={x.label} value={value || ""} onChange={onChange} />;
+  const control = x.type === "select"
+    ? <select className={inputCls} value={value || ""} onChange={(e) => onChange(e.target.value)}><option value="">—</option>{x.options.map((o) => <option key={o}>{o}</option>)}</select>
+    : x.type === "textarea"
+      ? <textarea rows={3} className={inputCls} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
+      : <input className={inputCls} type={x.type === "number" ? "number" : x.type || "text"} min={x.type === "number" ? 0 : undefined} value={value ?? ""} placeholder={x.placeholder} onChange={(e) => onChange(e.target.value)} />;
+  return <Field label={x.label}>{control}</Field>;
+}
+
+/**
+ * A Box with an Edit button: its facts turn into inputs and save straight to the Employee record.
+ * fields: [{ name, label, type, options, link, titleField, filters, required, clean(v), check(v, doc) -> message }].
+ * Fields the site doesn't have yet (not on the record) are left out.
+ */
+function EditBox({ title, doc, fields, items, cols = 3, reload, onChanged, extra, note, children }) {
+  const [form, setForm] = useState(null); // null = viewing
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const live = fields.filter((x) => x.name in doc);
+  const start = () => { setErr(""); setForm(Object.fromEntries(live.map((x) => [x.name, doc[x.name] ?? ""]))); };
+  const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
+  async function save(e) {
+    e.preventDefault();
+    const changes = {};
+    for (const x of live) {
+      let v = form[x.name];
+      if (typeof v === "string") v = v.trim();
+      if (x.clean && v) v = x.clean(v);
+      if (x.required && (v === "" || v == null)) return setErr(`${x.label} is required.`);
+      if (x.type === "number") v = v === "" || v == null ? null : Number(v);
+      if (String(v ?? "") !== String(doc[x.name] ?? "")) changes[x.name] = v === "" ? null : v;
+    }
+    if (!Object.keys(changes).length) return setForm(null);
+    if (changes.date_of_joining && isWeekend(changes.date_of_joining)) return setErr("The date of joining can't be a Saturday or Sunday. Choose a working day.");
+    setBusy(true); setErr("");
+    try {
+      for (const x of live) {
+        const m = x.check && x.name in changes ? await x.check(changes[x.name], doc) : "";
+        if (m) { setErr(m); setBusy(false); return; }
+      }
+      await frappe.updateDoc("Employee", doc.name, changes);
+      notify({ tone: "success", title: `${title} Updated` });
+      setForm(null);
+      (onChanged || reload)();
+    } catch (x) { setErr(errMsg(x, "Couldn't save the changes.")); }
+    setBusy(false);
+  }
+  return (
+    <Box title={title} action={form ? null : <div className="flex items-center gap-4">{extra}{live.length > 0 && <button type="button" onClick={start} className={EDIT_LINK}><Pencil size={13} /> Edit</button>}</div>}>
+      {form ? (
+        <form onSubmit={save} className="space-y-3">
+          <div className={`grid gap-3 sm:grid-cols-2 ${cols === 3 ? "lg:grid-cols-3" : ""}`}>
+            {live.map((x) => <div key={x.name} className={x.type === "textarea" ? "col-span-full" : ""}><FieldInput x={x} value={form[x.name]} onChange={set(x.name)} /></div>)}
+          </div>
+          {note && <p className="text-[11.5px] text-[var(--color-text-faint)]">{note}</p>}
+          {err && <Notice>{err}</Notice>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save Changes"}</Button>
+          </div>
+        </form>
+      ) : children ?? <Facts cols={cols} items={items} />}
+    </Box>
+  );
+}
+
+/** The office email is the employee's sign-in: a real login, not already someone else's. */
+async function checkLogin(v, doc) {
+  if (!v) return "";
+  if (!EMAIL.test(v)) return "Enter a valid office email, like name@ethxsoftcon.com.";
+  const other = await frappe.getList("Employee", { filters: [["user_id", "=", v], ["name", "!=", doc.name]], fields: ["name", "employee_name"], limit: 1 }).catch(() => []);
+  if (other[0]) return `${v} is already the office email of ${other[0].employee_name} (${other[0].name}). Use a different one.`;
+  const user = await frappe.getList("User", { filters: [["name", "=", v]], fields: ["name"], limit: 1 }).catch(() => null);
+  if (user && !user.length) return `There's no login for ${v} yet. Leave Office Email empty, save, then use Create Login to make it.`;
+  return "";
+}
+
 /* ------------------------------------ the page ------------------------------------ */
 
 export default function EmployeeProfile({ employee, refreshKey, isAdmin, onBack, onEdit, onLogin, onDelete, onRejoin, onRemove, onChanged }) {
@@ -184,14 +272,14 @@ export default function EmployeeProfile({ employee, refreshKey, isAdmin, onBack,
           {doc && (
             <>
               {section === "overview" && <Overview data={q.data} reload={q.reload} onChanged={onChanged} />}
-              {section === "personal" && <Personal doc={doc} />}
-              {section === "employment" && <Employment data={q.data} />}
-              {["education", "family", "prior"].includes(section) && <Records doc={doc} section={section} reload={q.reload} who={name} />}
+              {section === "personal" && <Personal doc={doc} reload={q.reload} onChanged={onChanged} />}
+              {section === "employment" && <Employment data={q.data} reload={q.reload} onChanged={onChanged} />}
+              {["education", "family", "prior"].includes(section) && <Records doc={doc} section={section} reload={q.reload} onChanged={onChanged} who={name} />}
               {section === "documents" && <Documents data={q.data} reload={q.reload} />}
               {section === "leave" && <Leave doc={doc} />}
-              {section === "compensation" && <Compensation doc={doc} />}
-              {section === "journey" && <Journey doc={doc} />}
-              {section === "separation" && <Separation doc={doc} />}
+              {section === "compensation" && <Compensation doc={doc} reload={q.reload} onChanged={onChanged} />}
+              {section === "journey" && <Journey doc={doc} reload={q.reload} onChanged={onChanged} />}
+              {section === "separation" && <Separation doc={doc} reload={q.reload} onChanged={onChanged} />}
               {section === "audit" && <Audit doc={doc} />}
             </>
           )}
@@ -244,9 +332,14 @@ function Overview({ data, reload, onChanged }) {
           </div>
         </Box>
         <div className="space-y-4">
-          <Box title="Work Snapshot">
-            <Facts cols={2} items={[["Employee ID", doc.employee_number ? `${doc.name} · ${doc.employee_number}` : doc.name], ["Department", val(doc.department)], ["Reporting Manager", val(manager)], ["Location", val(doc.branch)], ["Date Joined", date(doc.date_of_joining)], ["Employment Status", val(doc.status)]]} />
-          </Box>
+          <EditBox title="Work Snapshot" doc={doc} reload={reload} onChanged={onChanged} cols={2} fields={[
+            { name: "employee_number", label: "Employee Code" },
+            { name: "department", label: "Department", type: "link", link: "Department", required: true },
+            { name: "reports_to", label: "Reporting Manager", type: "link", link: "Employee", titleField: "employee_name", filters: [["status", "=", "Active"], ["name", "!=", doc.name]] },
+            { name: "branch", label: "Location", type: "link", link: "Branch" },
+            { name: "date_of_joining", label: "Date Joined", type: "date", required: true },
+            { name: "status", label: "Employment Status", type: "select", options: ["Active", "Inactive", "Suspended", "Left"], required: true },
+          ]} items={[["Employee ID", doc.employee_number ? `${doc.name} · ${doc.employee_number}` : doc.name], ["Department", val(doc.department)], ["Reporting Manager", val(manager)], ["Location", val(doc.branch)], ["Date Joined", date(doc.date_of_joining)], ["Employment Status", val(doc.status)]]} />
           <Box title="Profile Checklist" action={<span className="text-[12px] text-[var(--color-text-muted)]">{done} of {checks.length} complete</span>}>
             <ul className="divide-y divide-[var(--color-border)]">
               {checks.map(([k, s]) => <li key={k} className="flex items-center justify-between gap-3 py-2.5 text-[13.5px] text-[var(--color-text)]"><span>{k}</span><Pill tone={CHECK_TONE[s]}>{s}</Pill></li>)}
@@ -307,55 +400,105 @@ function PhotoEditor({ doc, reload, onChanged }) {
 
 /* ------------------------------------ personal ------------------------------------ */
 
-function Personal({ doc }) {
+const EMERGENCY_FIELDS = [
+  { name: "person_to_be_contacted", label: "Name" },
+  { name: "relation", label: "Relation" },
+  { name: "emergency_phone_number", label: "Phone", type: "tel" },
+];
+
+function Personal({ doc, reload, onChanged }) {
   const [reveal, setReveal] = useState(false);
   const age = yearsSince(doc.date_of_birth);
   const same = doc.current_address && doc.permanent_address && doc.current_address.trim() === doc.permanent_address.trim();
   const fam = (doc.custom_family_members || []).filter((m) => Number(m.emergency_contact));
+  const edit = { doc, reload, onChanged };
   return (
     <div className="space-y-4">
-      <Box title="Identity">
-        <Facts items={[["First Name", val(doc.first_name)], ["Middle Name", val(doc.middle_name)], ["Last Name", val(doc.last_name)], ["Full Name", val(doc.employee_name)], ["Gender", val(doc.gender)], ["Date of Birth", doc.date_of_birth ? `${dmy(doc.date_of_birth)}${age ? ` (${Math.floor(age)} yrs)` : ""}` : "—"], ["Blood Group", val(doc.blood_group)], ["Marital Status", val(doc.marital_status)], doc.salutation && ["Salutation", doc.salutation]]} />
-      </Box>
-      <Box title="Identity Numbers" action={<button type="button" onClick={() => setReveal(!reveal)} className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline">{reveal ? <><EyeOff size={13} /> Hide</> : <><Eye size={13} /> Show</>}</button>}>
-        <Facts items={[["PAN Number", reveal ? val(doc.custom_pan_number) : mask(doc.custom_pan_number)], ["Aadhaar Number", reveal ? val(doc.custom_aadhaar_number) : mask(doc.custom_aadhaar_number)], ["Passport Number", reveal ? val(doc.passport_number) : mask(doc.passport_number)], doc.passport_number && ["Passport Valid Until", date(doc.valid_upto)], doc.passport_number && ["Place of Issue", val(doc.place_of_issue)]]} />
-      </Box>
-      <Box title="Contact">
-        <Facts items={[["Mobile Number", val(doc.cell_number)], ["Personal Email", val(doc.personal_email)], ["Company Email", val(doc.company_email)]]} />
-      </Box>
-      <Box title="Address">
+      <EditBox title="Identity" {...edit} note="The full name is built from the first, middle and last name." fields={[
+        { name: "salutation", label: "Salutation", type: "link", link: "Salutation" },
+        { name: "first_name", label: "First Name", required: true },
+        { name: "middle_name", label: "Middle Name" },
+        { name: "last_name", label: "Last Name" },
+        { name: "gender", label: "Gender", type: "link", link: "Gender", required: true },
+        { name: "date_of_birth", label: "Date of Birth", type: "date", required: true, check: (v) => (v && v > new Date().toISOString().slice(0, 10) ? "The date of birth can't be in the future." : "") },
+        { name: "blood_group", label: "Blood Group", type: "select", options: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
+        { name: "marital_status", label: "Marital Status", type: "select", options: ["Single", "Married", "Divorced", "Widowed"] },
+      ]} items={[["First Name", val(doc.first_name)], ["Middle Name", val(doc.middle_name)], ["Last Name", val(doc.last_name)], ["Full Name", val(doc.employee_name)], ["Gender", val(doc.gender)], ["Date of Birth", doc.date_of_birth ? `${dmy(doc.date_of_birth)}${age ? ` (${Math.floor(age)} yrs)` : ""}` : "—"], ["Blood Group", val(doc.blood_group)], ["Marital Status", val(doc.marital_status)], doc.salutation && ["Salutation", doc.salutation]]} />
+      <EditBox title="Identity Numbers" {...edit} extra={<button type="button" onClick={() => setReveal(!reveal)} className={EDIT_LINK}>{reveal ? <><EyeOff size={13} /> Hide</> : <><Eye size={13} /> Show</>}</button>} fields={[
+        { name: "custom_pan_number", label: "PAN Number", placeholder: "ABCDE1234F", clean: (v) => v.toUpperCase().replace(/\s/g, ""), check: (v) => (v && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v) ? "A PAN is 10 characters, like ABCDE1234F." : "") },
+        { name: "custom_aadhaar_number", label: "Aadhaar Number", placeholder: "12 digits", clean: (v) => v.replace(/\s/g, ""), check: (v) => (v && !/^\d{12}$/.test(v) ? "An Aadhaar number is 12 digits." : "") },
+        { name: "passport_number", label: "Passport Number", clean: (v) => v.toUpperCase() },
+        { name: "valid_upto", label: "Passport Valid Until", type: "date" },
+        { name: "place_of_issue", label: "Place of Issue" },
+      ]} items={[["PAN Number", reveal ? val(doc.custom_pan_number) : mask(doc.custom_pan_number)], ["Aadhaar Number", reveal ? val(doc.custom_aadhaar_number) : mask(doc.custom_aadhaar_number)], ["Passport Number", reveal ? val(doc.passport_number) : mask(doc.passport_number)], doc.passport_number && ["Passport Valid Until", date(doc.valid_upto)], doc.passport_number && ["Place of Issue", val(doc.place_of_issue)]]} />
+      <EditBox title="Contact" {...edit} fields={[
+        { name: "cell_number", label: "Mobile Number", type: "tel", check: (v) => (v && !/^\+?[\d\s-]{7,15}$/.test(v) ? "Enter a valid mobile number." : "") },
+        { name: "personal_email", label: "Personal Email", type: "email", clean: (v) => v.toLowerCase(), check: emailCheck },
+        { name: "company_email", label: "Company Email", type: "email", clean: (v) => v.toLowerCase(), check: emailCheck },
+      ]} items={[["Mobile Number", val(doc.cell_number)], ["Personal Email", val(doc.personal_email)], ["Company Email", val(doc.company_email)]]} />
+      <EditBox title="Address" {...edit} fields={[
+        { name: "current_address", label: "Current Address", type: "textarea" },
+        { name: "permanent_address", label: "Permanent Address", type: "textarea" },
+      ]}>
         <div className="grid gap-4 md:grid-cols-2">
           <div><p className="text-[11.5px] text-[var(--color-text-muted)]">Current Address</p><p className="mt-1 whitespace-pre-line text-[13.5px] font-semibold text-[var(--color-text)]">{val(doc.current_address)}</p></div>
           <div><p className="text-[11.5px] text-[var(--color-text-muted)]">Permanent Address {same && <Pill tone="green">Same as Current</Pill>}</p><p className="mt-1 whitespace-pre-line text-[13.5px] font-semibold text-[var(--color-text)]">{val(doc.permanent_address)}</p></div>
         </div>
-      </Box>
-      <Box title="Emergency Contact">
+      </EditBox>
+      <EditBox title="Emergency Contact" {...edit} fields={EMERGENCY_FIELDS}>
         <Facts items={[["Name", val(doc.person_to_be_contacted)], ["Relation", val(doc.relation)], ["Phone", val(doc.emergency_phone_number)]]} />
         {fam.length > 0 && <p className="mt-2 text-[12px] text-[var(--color-text-muted)]">Also marked as emergency contacts: {fam.map((m) => `${m.member_name} (${m.relationship}${m.phone ? `, ${m.phone}` : ""})`).join("; ")}</p>}
-      </Box>
-      {(doc.health_insurance_provider || doc.health_insurance_no) && <Box title="Health Insurance"><Facts items={[["Provider", val(doc.health_insurance_provider)], ["Policy Number", val(doc.health_insurance_no)]]} /></Box>}
+      </EditBox>
+      <EditBox title="Health Insurance" {...edit} fields={[
+        { name: "health_insurance_provider", label: "Provider", type: "link", link: "Employee Health Insurance" },
+        { name: "health_insurance_no", label: "Policy Number" },
+      ]} items={[["Provider", val(doc.health_insurance_provider)], ["Policy Number", val(doc.health_insurance_no)]]} />
     </div>
   );
 }
 
 /* ------------------------------------ employment ------------------------------------ */
 
-function Employment({ data }) {
+function Employment({ data, reload, onChanged }) {
   const { doc, manager, groups } = data;
+  const edit = { doc, reload, onChanged };
+  const user = { type: "link", link: "User", filters: [["enabled", "=", 1], ["user_type", "=", "System User"]] };
   const probation = doc.custom_probation_status
     ? `${doc.custom_probation_status}${doc.custom_confirmed_on ? ` ${dmy(doc.custom_confirmed_on)}` : doc.custom_probation_end ? ` · ends ${dmy(doc.custom_probation_end)}` : ""}`
     : doc.final_confirmation_date ? `Confirmed ${dmy(doc.final_confirmation_date)}` : doc.scheduled_confirmation_date ? `Due ${dmy(doc.scheduled_confirmation_date)}` : "—";
   return (
     <div className="space-y-4">
-      <Box title="Position and Reporting">
-        <Facts items={[["Employee ID", doc.name], ["Entity", val(doc.company)], ["Joining Date", date(doc.date_of_joining)], ["Department", val(doc.department)], ["Designation", val(doc.designation)], ["Reporting Manager", val(manager)], ["Grade", val(doc.grade)], ["Career Track", val(doc.custom_career_track)], ["Branch / Location", val(doc.branch)], ["Employment Type", val(doc.employment_type)], ["Cost Centre", val(doc.payroll_cost_center)], ["Tenure", tenure(doc.date_of_joining)]]} />
-      </Box>
-      <Box title="Work Policies">
-        <Facts items={[["Shift", val(doc.default_shift)], ["Holiday List", val(doc.holiday_list)], ["Notice Period", has(doc.notice_number_of_days) ? `${doc.notice_number_of_days} days` : "—"], ["Probation / Confirmation", probation], ["Contract End", date(doc.contract_end_date)], ["Retirement Date", date(doc.date_of_retirement)], ["Work Email", val(doc.company_email)], ["Attendance ID", val(doc.attendance_device_id)], ["Employee Code", val(doc.employee_number)]]} />
-      </Box>
-      <Box title="Approvers and Groups">
-        <Facts items={[["Leave Approver", val(doc.leave_approver)], ["Expense Approver", val(doc.expense_approver)], ["Shift Approver", val(doc.shift_request_approver)], ["Employee Groups", groups.join(", ") || "—"], ["Office Email (Login)", val(doc.user_id)]]} />
-      </Box>
+      <EditBox title="Position and Reporting" {...edit} note="Changing a grade here doesn't record a promotion. Use Promote on the Overview for that." fields={[
+        { name: "company", label: "Entity", type: "link", link: "Company", required: true },
+        { name: "date_of_joining", label: "Joining Date", type: "date", required: true },
+        { name: "department", label: "Department", type: "link", link: "Department", required: true },
+        { name: "designation", label: "Designation", type: "link", link: "Designation", required: true },
+        { name: "reports_to", label: "Reporting Manager", type: "link", link: "Employee", titleField: "employee_name", filters: [["status", "=", "Active"], ["name", "!=", doc.name]] },
+        { name: "grade", label: "Grade", type: "link", link: "Employee Grade" },
+        { name: "custom_career_track", label: "Career Track", type: "select", options: TRACKS },
+        { name: "branch", label: "Branch / Location", type: "link", link: "Branch" },
+        { name: "employment_type", label: "Employment Type", type: "link", link: "Employment Type" },
+        { name: "payroll_cost_center", label: "Cost Centre", type: "link", link: "Cost Center" },
+      ]} items={[["Employee ID", doc.name], ["Entity", val(doc.company)], ["Joining Date", date(doc.date_of_joining)], ["Department", val(doc.department)], ["Designation", val(doc.designation)], ["Reporting Manager", val(manager)], ["Grade", val(doc.grade)], ["Career Track", val(doc.custom_career_track)], ["Branch / Location", val(doc.branch)], ["Employment Type", val(doc.employment_type)], ["Cost Centre", val(doc.payroll_cost_center)], ["Tenure", tenure(doc.date_of_joining)]]} />
+      <EditBox title="Work Policies" {...edit} fields={[
+        { name: "default_shift", label: "Shift", type: "link", link: "Shift Type" },
+        { name: "holiday_list", label: "Holiday List", type: "link", link: "Holiday List" },
+        { name: "notice_number_of_days", label: "Notice Period (Days)", type: "number" },
+        { name: "scheduled_confirmation_date", label: "Confirmation Due", type: "date" },
+        { name: "final_confirmation_date", label: "Confirmed On", type: "date" },
+        { name: "contract_end_date", label: "Contract End", type: "date" },
+        { name: "date_of_retirement", label: "Retirement Date", type: "date" },
+        { name: "company_email", label: "Work Email", type: "email", clean: (v) => v.toLowerCase(), check: emailCheck },
+        { name: "attendance_device_id", label: "Attendance ID" },
+        { name: "employee_number", label: "Employee Code" },
+      ]} items={[["Shift", val(doc.default_shift)], ["Holiday List", val(doc.holiday_list)], ["Notice Period", has(doc.notice_number_of_days) ? `${doc.notice_number_of_days} days` : "—"], ["Probation / Confirmation", probation], ["Contract End", date(doc.contract_end_date)], ["Retirement Date", date(doc.date_of_retirement)], ["Work Email", val(doc.company_email)], ["Attendance ID", val(doc.attendance_device_id)], ["Employee Code", val(doc.employee_number)]]} />
+      <EditBox title="Approvers and Groups" {...edit} fields={[
+        { name: "leave_approver", label: "Leave Approver", ...user },
+        { name: "expense_approver", label: "Expense Approver", ...user },
+        { name: "shift_request_approver", label: "Shift Approver", ...user },
+        { name: "custom_employee_group", label: "Employee Group", type: "link", link: "Employee Group" },
+        { name: "user_id", label: "Office Email (Login)", type: "email", placeholder: "name@ethxsoftcon.com", clean: (v) => v.toLowerCase(), check: checkLogin },
+      ]} items={[["Leave Approver", val(doc.leave_approver)], ["Expense Approver", val(doc.expense_approver)], ["Shift Approver", val(doc.shift_request_approver)], ["Employee Groups", groups.join(", ") || "—"], ["Office Email (Login)", val(doc.user_id)]]} />
     </div>
   );
 }
@@ -363,13 +506,13 @@ function Employment({ data }) {
 /* ------------------------------ education, family, prior ------------------------------ */
 
 const ONLY = { education: "education", family: "custom_family_members", prior: "external_work_history" };
-function Records({ doc, section, reload, who }) {
+function Records({ doc, section, reload, onChanged, who }) {
   const records = { custom_family_members: doc.custom_family_members || [], education: doc.education || [], external_work_history: doc.external_work_history || [], available: "custom_family_members" in doc };
   async function save(table, rows) { await frappe.updateDoc("Employee", doc.name, { [table]: rows }); reload(); }
   return (
     <div className="space-y-4">
       {section === "family" && (
-        <Box title="Emergency Contact"><Facts items={[["Name", val(doc.person_to_be_contacted)], ["Relation", val(doc.relation)], ["Phone", val(doc.emergency_phone_number)]]} /></Box>
+        <EditBox title="Emergency Contact" doc={doc} reload={reload} onChanged={onChanged} fields={EMERGENCY_FIELDS} items={[["Name", val(doc.person_to_be_contacted)], ["Relation", val(doc.relation)], ["Phone", val(doc.emergency_phone_number)]]} />
       )}
       <ProfileRecords records={records} onSave={save} hrView who={who} only={ONLY[section]} />
     </div>
@@ -393,7 +536,22 @@ const DOC_TYPES = [
 
 function Documents({ data, reload }) {
   const { doc, files } = data;
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState(null); // null, or the document type to upload
+  async function removeFile(f) {
+    if (!(await confirmDialog({ title: "Delete Document", message: `Delete ${f.file_name} from ${doc.employee_name}'s file? It can't be recovered.`, confirmLabel: "Delete", danger: true }))) return;
+    try {
+      await frappe.deleteDoc("File", f.name);
+      if (doc.image && doc.image === f.file_url) await frappe.updateDoc("Employee", doc.name, { image: null }).catch(() => {});
+      notify({ tone: "success", title: "Document Deleted", message: f.file_name });
+      reload();
+    } catch (x) { notify({ tone: "error", title: "Couldn't Delete the Document", message: errMsg(x) }); }
+  }
+  const fileActions = (f) => (
+    <span className="flex items-center gap-3 whitespace-nowrap">
+      <a href={f.file_url} target="_blank" rel="noreferrer" className="font-semibold text-[var(--color-red-hover)] hover:underline">Open</a>
+      <button type="button" onClick={() => removeFile(f)} title="Delete Document" className="inline-flex items-center gap-1 font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={13} /> Delete</button>
+    </span>
+  );
   const rows = DOC_TYPES.map(([label, req, re, field]) => {
     const matched = files.filter((f) => re.test(f.file_name || ""));
     const status = matched.length ? "Uploaded" : field && doc[field] ? "Number Only" : "Not Uploaded";
@@ -403,28 +561,34 @@ function Documents({ data, reload }) {
   const tone = { Uploaded: "green", "Number Only": "amber", "Not Uploaded": "muted" };
   return (
     <div className="space-y-4">
-      <Box title="Employee File Checklist" action={<Button onClick={() => setUploading(true)}><Upload size={14} /> Upload Document</Button>}>
-        <Table head={["Document", "Requirement", "Versions", "Latest Upload", "Status"]} empty="" rows={rows.map((r) => [
+      <Box title="Employee File Checklist" action={<Button onClick={() => setUploading(DOC_TYPES[0][0])}><Upload size={14} /> Upload Document</Button>}>
+        <Table head={["Document", "Requirement", "Versions", "Latest Upload", "Status", ""]} empty="" rows={rows.map((r) => [
           r.label, r.req, r.matched.length ? `v${r.matched.length}` : "—",
           r.matched[0] ? <a href={r.matched[0].file_url} target="_blank" rel="noreferrer" className="text-[var(--color-red-hover)] hover:underline">{dmy(r.matched[0].creation)}</a> : "—",
           <Pill tone={tone[r.status]}>{r.status}</Pill>,
+          <span className="flex items-center gap-3 whitespace-nowrap">
+            <button type="button" onClick={() => setUploading(r.label)} className={EDIT_LINK}><Upload size={13} /> {r.matched.length ? "Replace" : "Upload"}</button>
+            {r.matched[0] && <button type="button" onClick={() => removeFile(r.matched[0])} title="Delete the Latest Upload" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={13} /> Delete</button>}
+          </span>,
         ])} />
       </Box>
-      {missing.length > 0 && <Callout title="Needs Action">{missing.map((r) => r.label).join(", ")} {missing.length === 1 ? "is" : "are"} still missing. Use Upload Document and pick the document type.</Callout>}
+      {missing.length > 0 && <Callout title="Needs Action">{missing.map((r) => r.label).join(", ")} {missing.length === 1 ? "is" : "are"} still missing. Use Upload on the row to add it.</Callout>}
       <Box title={`All Files (${files.length})`}>
         <Table head={["File", "Uploaded", "By", "Access", ""]} empty="No files are attached to this employee yet." rows={files.map((f) => [
-          <span className="break-all">{f.file_name}</span>, dmyHm(f.creation), f.owner, Number(f.is_private) ? "Private" : "Public",
-          <a href={f.file_url} target="_blank" rel="noreferrer" className="font-semibold text-[var(--color-red-hover)] hover:underline">Open</a>,
+          <span className="break-all">{f.file_name}</span>, dmyHm(f.creation), f.owner, Number(f.is_private) ? "Private" : "Public", fileActions(f),
         ])} />
       </Box>
-      {uploading && <UploadModal doc={doc} onClose={() => setUploading(false)} onDone={() => { setUploading(false); reload(); }} />}
+      {uploading && <UploadModal doc={doc} initialType={uploading} replacing={rows.find((r) => r.label === uploading)?.matched[0]} onClose={() => setUploading(null)} onDone={() => { setUploading(null); reload(); }} />}
     </div>
   );
 }
 
-function UploadModal({ doc, onClose, onDone }) {
-  const [type, setType] = useState(DOC_TYPES[0][0]);
+function UploadModal({ doc, initialType, replacing, onClose, onDone }) {
+  const [type, setType] = useState(initialType || DOC_TYPES[0][0]);
   const [file, setFile] = useState(null);
+  // Replacing: the new file is the latest version; the old one can be deleted at the same time.
+  const [dropOld, setDropOld] = useState(Boolean(replacing));
+  const old = type === initialType ? replacing : null;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function submit(e) {
@@ -436,7 +600,8 @@ function UploadModal({ doc, onClose, onDone }) {
       // The type goes in the file name, so the checklist can match it.
       const named = new File([file], `${type.replace(/[^\w\s-]/g, "").trim()} - ${file.name}`, { type: file.type });
       await frappe.uploadFile(named, { doctype: "Employee", docname: doc.name, isPrivate: true });
-      notify({ tone: "success", title: "Document Uploaded", message: `${type} added to ${doc.employee_name}'s file.` });
+      if (old && dropOld) await frappe.deleteDoc("File", old.name).catch(() => {});
+      notify({ tone: "success", title: old && dropOld ? "Document Replaced" : "Document Uploaded", message: `${type} added to ${doc.employee_name}'s file.` });
       onDone();
     } catch (x) { setErr(errMsg(x, "Couldn't upload the document.")); setBusy(false); }
   }
@@ -445,6 +610,7 @@ function UploadModal({ doc, onClose, onDone }) {
       <form onSubmit={submit} className="space-y-3">
         <Field label="Document Type"><select className={inputCls} value={type} onChange={(e) => setType(e.target.value)}>{DOC_TYPES.map(([l]) => <option key={l}>{l}</option>)}</select></Field>
         <Field label="File" hint="PDF, image or Word file, up to 10 MB. Stored privately: only HR and the employee can open it."><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx" className={inputCls} onChange={(e) => setFile(e.target.files?.[0] || null)} /></Field>
+        {old && <label className="flex items-center gap-2 text-[12.5px] text-[var(--color-text)]"><input type="checkbox" checked={dropOld} onChange={(e) => setDropOld(e.target.checked)} /> Delete the current file ({old.file_name}) after uploading</label>}
         {err && <Notice>{err}</Notice>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Uploading…" : "Upload"}</Button></div>
       </form>
@@ -475,7 +641,7 @@ function Leave({ doc }) {
                 <Table head={["Leave Type", "Entitlement", "Used", "Pending", "Available"]} empty="" rows={balances.map((b) => [b.leave_type, b.total, b.taken, b.pending, <b>{b.remaining}</b>])} />
               </Box>
             )}
-            <Box title="Request History">
+            <Box title="Request History" action={<Link to="/hr/leave" className={EDIT_LINK}><Pencil size={13} /> Manage Leave</Link>}>
               <Table head={["Request", "Type", "Dates", "Duration", "Approver", "Status"]} empty="No leave requests yet." rows={apps.map((a) => [
                 a.name, a.leave_type, a.from_date === a.to_date ? dmy(a.from_date) : `${dmy(a.from_date)} – ${dmy(a.to_date)}`,
                 `${Number(a.total_leave_days) || 0} day${Number(a.total_leave_days) === 1 ? "" : "s"}${Number(a.half_day) ? " (half)" : ""}`,
@@ -493,19 +659,27 @@ function Leave({ doc }) {
 
 /* ------------------------------------ compensation ------------------------------------ */
 
-function Compensation({ doc }) {
+function Compensation({ doc, reload, onChanged }) {
   const [reveal, setReveal] = useState(false);
+  const edit = { doc, reload, onChanged };
   const data = useAsync(() => frappe.getList("Salary Structure Assignment", { filters: [["employee", "=", doc.name], ["docstatus", "<", 2]], fields: ["name", "salary_structure", "from_date", "base", "variable", "currency", "docstatus"], orderBy: "from_date desc", limit: 0 }).catch((e) => (e?.response?.status === 403 ? null : [])), [doc.name]);
   const cur = doc.salary_currency || "INR";
   return (
     <div className="space-y-4">
-      <Box title="Pay Summary">
-        <Facts items={[["Current CTC (Annual)", has(doc.ctc) ? money(doc.ctc, cur) : "—"], ["Monthly (CTC ÷ 12)", has(doc.ctc) ? money(doc.ctc / 12, cur) : "—"], ["Currency", cur], ["Salary Mode", val(doc.salary_mode)], ["Payroll Cost Centre", val(doc.payroll_cost_center)], ["Grade", val(doc.grade)]]} />
-      </Box>
-      <Box title="Bank and Statutory Setup" action={<button type="button" onClick={() => setReveal(!reveal)} className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline">{reveal ? <><EyeOff size={13} /> Hide</> : <><Eye size={13} /> Show</>}</button>}>
-        <Facts items={[["Bank", val(doc.bank_name)], ["Account Number", reveal ? val(doc.bank_ac_no) : mask(doc.bank_ac_no)], ["IFSC / IBAN", reveal ? val(doc.iban || doc.custom_ifsc_code) : mask(doc.iban || doc.custom_ifsc_code)], ["PAN", reveal ? val(doc.custom_pan_number) : mask(doc.custom_pan_number)], ["Bank Details", doc.bank_ac_no ? <Pill tone="green">Recorded</Pill> : <Pill tone="red">Missing</Pill>], ["PAN Status", doc.custom_pan_number ? <Pill tone="green">Recorded</Pill> : <Pill tone="red">Missing</Pill>]]} />
-      </Box>
-      <Box title="Salary Structure History">
+      <EditBox title="Pay Summary" {...edit} fields={[
+        { name: "ctc", label: "Current CTC (Annual)", type: "number" },
+        { name: "salary_currency", label: "Currency", type: "link", link: "Currency" },
+        { name: "salary_mode", label: "Salary Mode", type: "select", options: ["Bank", "Cash", "Cheque"] },
+        { name: "payroll_cost_center", label: "Payroll Cost Centre", type: "link", link: "Cost Center" },
+      ]} items={[["Current CTC (Annual)", has(doc.ctc) ? money(doc.ctc, cur) : "—"], ["Monthly (CTC ÷ 12)", has(doc.ctc) ? money(doc.ctc / 12, cur) : "—"], ["Currency", cur], ["Salary Mode", val(doc.salary_mode)], ["Payroll Cost Centre", val(doc.payroll_cost_center)], ["Grade", val(doc.grade)]]} />
+      <EditBox title="Bank and Statutory Setup" {...edit} extra={<button type="button" onClick={() => setReveal(!reveal)} className={EDIT_LINK}>{reveal ? <><EyeOff size={13} /> Hide</> : <><Eye size={13} /> Show</>}</button>} fields={[
+        { name: "bank_name", label: "Bank" },
+        { name: "bank_ac_no", label: "Account Number", clean: (v) => v.replace(/\s/g, ""), check: (v) => (v && !/^[A-Za-z0-9]{6,34}$/.test(v) ? "Enter the account number without spaces or symbols." : "") },
+        { name: "custom_ifsc_code", label: "IFSC Code", placeholder: "ABCD0123456", clean: (v) => v.toUpperCase(), check: (v) => (v && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(v) ? "An IFSC code is 11 characters, like ABCD0123456." : "") },
+        { name: "iban", label: "IBAN", clean: (v) => v.toUpperCase().replace(/\s/g, "") },
+        { name: "custom_pan_number", label: "PAN", placeholder: "ABCDE1234F", clean: (v) => v.toUpperCase().replace(/\s/g, ""), check: (v) => (v && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v) ? "A PAN is 10 characters, like ABCDE1234F." : "") },
+      ]} items={[["Bank", val(doc.bank_name)], ["Account Number", reveal ? val(doc.bank_ac_no) : mask(doc.bank_ac_no)], ["IFSC / IBAN", reveal ? val(doc.iban || doc.custom_ifsc_code) : mask(doc.iban || doc.custom_ifsc_code)], ["PAN", reveal ? val(doc.custom_pan_number) : mask(doc.custom_pan_number)], ["Bank Details", doc.bank_ac_no ? <Pill tone="green">Recorded</Pill> : <Pill tone="red">Missing</Pill>], ["PAN Status", doc.custom_pan_number ? <Pill tone="green">Recorded</Pill> : <Pill tone="red">Missing</Pill>]]} />
+      <Box title="Salary Structure History" action={<Link to="/hr/payroll" className={EDIT_LINK}><Pencil size={13} /> Manage in Payroll</Link>}>
         {data.loading ? <p className="text-[12.5px] text-[var(--color-text-muted)]">Loading…</p> : data.data === null ? <p className="text-[12.5px] text-[var(--color-text-muted)]">Your account can't see salary structures. Payroll or the Administrator can.</p> : (
           <Table head={["Effective From", "Structure", "Base", "Variable", "Status"]} empty="No salary structure has been assigned yet. Assign one from Expenses & Payroll › Payroll." rows={data.data.map((s, i) => [
             dmy(s.from_date), s.salary_structure, money(s.base, s.currency || cur), has(s.variable) ? money(s.variable, s.currency || cur) : "—",
@@ -519,10 +693,17 @@ function Compensation({ doc }) {
 
 /* ------------------------------------ journey ------------------------------------ */
 
-const KIND_TONE = { Joining: "blue", Employment: "green", Career: "blue", Transfer: "amber", Pay: "green", Exit: "red" };
+const KIND_TONE = { Joining: "blue", Employment: "green", Career: "blue", Transfer: "amber", Pay: "green", Exit: "red", Recognition: "green", Training: "blue", Other: "muted" };
+const EVENT_KINDS = ["Employment", "Career", "Transfer", "Pay", "Recognition", "Training", "Exit", "Other"];
+// Approved records can't be changed in place (ERPNext keeps them as submitted); where to change them instead.
+const LOCKED = { Career: "an approved promotion: change it from Career & Grades", Transfer: "an approved transfer: change it from Lifecycle", Pay: "a submitted salary assignment: change it from Payroll", Exit: "the exit record: change it from Lifecycle" };
+/** Events HR added by hand, kept on the Employee record as JSON. */
+const journeyOf = (doc) => { try { const v = JSON.parse(doc.custom_journey_events || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
 
-function Journey({ doc }) {
+function Journey({ doc, reload, onChanged }) {
   const [kind, setKind] = useState("");
+  const [editing, setEditing] = useState(null); // { event } or { event: null } for a new one
+  const ready = "custom_journey_events" in doc;
   const data = useAsync(async () => {
     const list = (dt, fields, df) => frappe.getList(dt, { filters: [["employee", "=", doc.name], ["docstatus", "=", 1]], fields, orderBy: `${df} desc`, limit: 20 }).catch(() => []);
     const [promos, transfers, pay, exits] = await Promise.all([
@@ -532,43 +713,71 @@ function Journey({ doc }) {
       frappe.getList("Employee Separation", { filters: [["employee", "=", doc.name], ["docstatus", "<", 2]], fields: ["name", "boarding_begins_on", "resignation_letter_date", "creation"], limit: 5 }).catch(() => []),
     ]);
     const detail = async (dt, name, table) => (await frappe.getDoc(dt, name).catch(() => null))?.[table] || [];
-    const events = [{ date: doc.date_of_joining, kind: "Joining", title: `Joined ${doc.company}`, text: [doc.designation, doc.department, doc.branch].filter(Boolean).join(", ") }];
-    if (doc.custom_confirmed_on || doc.final_confirmation_date) events.push({ date: doc.custom_confirmed_on || doc.final_confirmation_date, kind: "Employment", title: "Probation Confirmed", text: "Employment confirmed after probation" });
+    const events = [{ date: doc.date_of_joining, kind: "Joining", title: `Joined ${doc.company}`, text: [doc.designation, doc.department, doc.branch].filter(Boolean).join(", "), edit: "joining" }];
+    if (doc.custom_confirmed_on || doc.final_confirmation_date) events.push({ date: doc.custom_confirmed_on || doc.final_confirmation_date, kind: "Employment", title: "Probation Confirmed", text: "Employment confirmed after probation", edit: "confirm" });
     for (const p of promos) {
       const rows = await detail("Employee Promotion", p.name, "promotion_details");
-      events.push({ date: p.promotion_date, kind: "Career", title: "Promotion", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || p.name, ref: p.name });
+      events.push({ date: p.promotion_date, kind: "Career", title: "Promotion", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || p.name, ref: p.name, locked: true });
     }
     for (const t of transfers) {
       const rows = await detail("Employee Transfer", t.name, "transfer_details");
-      events.push({ date: t.transfer_date, kind: "Transfer", title: t.new_company && t.new_company !== t.company ? `Transferred to ${t.new_company}` : "Transfer", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || t.name, ref: t.name });
+      events.push({ date: t.transfer_date, kind: "Transfer", title: t.new_company && t.new_company !== t.company ? `Transferred to ${t.new_company}` : "Transfer", text: rows.map((r) => `${r.property}: ${r.current} → ${r.new}`).join("; ") || t.name, ref: t.name, locked: true });
     }
-    for (const s of pay) events.push({ date: s.from_date, kind: "Pay", title: "Salary Structure Assigned", text: `${s.salary_structure}${has(s.base) ? ` · base ${money(s.base, s.currency || "INR")}` : ""}`, ref: s.name });
-    for (const x of exits) events.push({ date: x.resignation_letter_date || x.boarding_begins_on || String(x.creation).slice(0, 10), kind: "Exit", title: "Exit Started", text: `Separation ${x.name}`, ref: x.name });
-    if (doc.relieving_date) events.push({ date: doc.relieving_date, kind: "Exit", title: "Last Working Day", text: doc.reason_for_leaving || "Relieved" });
+    for (const s of pay) events.push({ date: s.from_date, kind: "Pay", title: "Salary Structure Assigned", text: `${s.salary_structure}${has(s.base) ? ` · base ${money(s.base, s.currency || "INR")}` : ""}`, ref: s.name, locked: true });
+    for (const x of exits) events.push({ date: x.resignation_letter_date || x.boarding_begins_on || String(x.creation).slice(0, 10), kind: "Exit", title: "Exit Started", text: `Separation ${x.name}`, ref: x.name, locked: true });
+    if (doc.relieving_date) events.push({ date: doc.relieving_date, kind: "Exit", title: "Last Working Day", text: doc.reason_for_leaving || "Relieved", edit: "exit" });
+    for (const m of journeyOf(doc)) events.push({ ...m, manual: true });
     return events.filter((e) => e.date).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   }, [doc.name, doc.modified]);
+
+  const done = (msg) => { setEditing(null); notify({ tone: "success", title: msg }); (onChanged || reload)(); };
+  async function remove(e) {
+    if (!(await confirmDialog({ title: "Delete Event", message: `Delete "${e.title}" (${dmy(e.date)}) from ${doc.employee_name}'s journey?`, confirmLabel: "Delete", danger: true }))) return;
+    try {
+      await frappe.updateDoc("Employee", doc.name, { custom_journey_events: JSON.stringify(journeyOf(doc).filter((m) => m.id !== e.id)) });
+      done("Event Deleted");
+    } catch (x) { notify({ tone: "error", title: "Couldn't Delete the Event", message: errMsg(x) }); }
+  }
+  const add = () => (ready ? setEditing({ event: null }) : notify({ tone: "error", title: "Not Set Up Yet", message: "Journey events are added the next time the Administrator signs in (or uses Apply Again in ERPNext Setup)." }));
+
   return (
     <Async state={data}>
       {(events) => {
         const kinds = [...new Set(events.map((e) => e.kind))];
         const shown = events.filter((e) => !kind || e.kind === kind);
         return (
-          <Box title="Employee Timeline" action={<select aria-label="Event Type" className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-1 text-[12px] text-[var(--color-text)]" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All Event Types</option>{kinds.map((k) => <option key={k}>{k}</option>)}</select>}>
+          <Box title="Employee Timeline" action={
+            <div className="flex items-center gap-3">
+              <select aria-label="Event Type" className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-3 py-1 text-[12px] text-[var(--color-text)]" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All Event Types</option>{kinds.map((k) => <option key={k}>{k}</option>)}</select>
+              <Button onClick={add}><Plus size={14} /> Add Event</Button>
+            </div>
+          }>
             {shown.length === 0 ? <Empty text="No events yet." /> : (
               <ol className="relative mt-2">
                 {shown.map((e, i) => (
-                  <li key={i} className="grid grid-cols-[100px_20px_minmax(0,1fr)] gap-3 pb-6 last:pb-0 sm:grid-cols-[120px_20px_minmax(0,1fr)_auto]">
+                  <li key={e.id || `${e.kind}-${e.ref || ""}-${i}`} className="grid grid-cols-[100px_20px_minmax(0,1fr)] gap-3 pb-6 last:pb-0 sm:grid-cols-[120px_20px_minmax(0,1fr)_auto]">
                     <span className="pt-0.5 text-[13px] font-semibold text-[var(--color-text-muted)]">{dmy(e.date)}</span>
                     <span className="relative flex justify-center">
                       <span className="z-10 mt-1.5 h-3 w-3 rounded-full bg-[var(--color-red-hover)]" />
                       {i < shown.length - 1 && <span className="absolute top-3 h-[calc(100%+12px)] w-px bg-[var(--color-border-strong)]" />}
                     </span>
-                    <div className="min-w-0"><p className="text-[14.5px] font-semibold text-[var(--color-text)]">{e.title}</p><p className="mt-0.5 text-[12.5px] text-[var(--color-text-muted)]">{e.text}</p></div>
-                    <span className="hidden sm:block"><Pill tone={KIND_TONE[e.kind]}>{e.kind}</Pill></span>
+                    <div className="min-w-0">
+                      <p className="text-[14.5px] font-semibold text-[var(--color-text)]">{e.title}</p>
+                      {e.text && <p className="mt-0.5 whitespace-pre-line text-[12.5px] text-[var(--color-text-muted)]">{e.text}</p>}
+                      <div className="mt-1 flex items-center gap-3 sm:hidden"><Pill tone={KIND_TONE[e.kind]}>{e.kind}</Pill></div>
+                    </div>
+                    <span className="col-start-3 flex items-center gap-3 sm:col-start-auto sm:items-start">
+                      <span className="hidden sm:block"><Pill tone={KIND_TONE[e.kind]}>{e.kind}</Pill></span>
+                      {e.locked
+                        ? <span title={`This is ${LOCKED[e.kind] || "an approved record"}.`} className="inline-flex items-center gap-1 text-[12px] text-[var(--color-text-faint)]"><Lock size={13} /> Approved</span>
+                        : <button type="button" onClick={() => setEditing({ event: e })} className={EDIT_LINK}><Pencil size={13} /> Edit</button>}
+                      {e.manual && <button type="button" onClick={() => remove(e)} title="Delete Event" className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Trash2 size={13} /> Delete</button>}
+                    </span>
                   </li>
                 ))}
               </ol>
             )}
+            {editing && <EventModal doc={doc} event={editing.event} onClose={() => setEditing(null)} onDone={done} />}
           </Box>
         );
       }}
@@ -576,9 +785,60 @@ function Journey({ doc }) {
   );
 }
 
+/** Edit a journey event: the joining, confirmation and exit dates on the record, or an event HR added. */
+function EventModal({ doc, event, onClose, onDone }) {
+  const mode = event?.edit || "manual";
+  const [f, setF] = useState(() => (
+    mode === "joining" ? { date: doc.date_of_joining || "" }
+      : mode === "confirm" ? { date: doc.final_confirmation_date || doc.custom_confirmed_on || "" }
+        : mode === "exit" ? { date: doc.relieving_date || "", text: doc.reason_for_leaving || "" }
+          : { date: event?.date || "", kind: event?.kind || "Employment", title: event?.title || "", text: event?.text || "" }
+  ));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v?.target ? v.target.value : v }));
+  async function submit(e) {
+    e.preventDefault();
+    if (!f.date) return setErr("Choose the date.");
+    if (mode === "manual" && !f.title.trim()) return setErr("Give the event a title.");
+    if (mode === "joining" && isWeekend(f.date)) return setErr("The date of joining can't be a Saturday or Sunday. Choose a working day.");
+    if (mode === "exit" && doc.date_of_joining && f.date < doc.date_of_joining) return setErr("The last working day can't be before the joining date.");
+    let changes;
+    if (mode === "joining") changes = { date_of_joining: f.date };
+    else if (mode === "confirm") changes = "custom_confirmed_on" in doc && doc.custom_confirmed_on ? { custom_confirmed_on: f.date } : { final_confirmation_date: f.date };
+    else if (mode === "exit") changes = { relieving_date: f.date, reason_for_leaving: f.text.trim() || null };
+    else {
+      const row = { id: event?.id || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, date: f.date, kind: f.kind, title: f.title.trim(), text: f.text.trim() };
+      const list = journeyOf(doc);
+      changes = { custom_journey_events: JSON.stringify(event ? list.map((m) => (m.id === event.id ? row : m)) : [...list, row]) };
+    }
+    setBusy(true); setErr("");
+    try {
+      await frappe.updateDoc("Employee", doc.name, changes);
+      onDone(event ? "Event Updated" : "Event Added");
+    } catch (x) { setErr(errMsg(x, "Couldn't save the event.")); setBusy(false); }
+  }
+  const title = mode === "joining" ? "Edit Joining Date" : mode === "confirm" ? "Edit Confirmation Date" : mode === "exit" ? "Edit Last Working Day" : event ? "Edit Event" : "Add Event";
+  return (
+    <Modal title={`${title} · ${doc.employee_name}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <DateField label={mode === "exit" ? "Last Working Day" : "Date"} value={f.date} onChange={set("date")} required />
+        {mode === "manual" && <>
+          <Field label="Event Type"><select className={inputCls} value={f.kind} onChange={set("kind")}>{EVENT_KINDS.map((k) => <option key={k}>{k}</option>)}</select></Field>
+          <Field label="Title"><input className={inputCls} value={f.title} onChange={set("title")} placeholder="e.g. Employee of the Quarter, Moved to Project Atlas" /></Field>
+        </>}
+        {(mode === "manual" || mode === "exit") && <Field label={mode === "exit" ? "Reason for Leaving" : "Details (Optional)"}><textarea rows={3} className={inputCls} value={f.text} onChange={set("text")} /></Field>}
+        {mode === "joining" && <p className="text-[11.5px] text-[var(--color-text-faint)]">This changes the employee's date of joining everywhere: tenure, leave and payroll use it.</p>}
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
+      </form>
+    </Modal>
+  );
+}
+
 /* ------------------------------------ separation ------------------------------------ */
 
-function Separation({ doc }) {
+function Separation({ doc, reload, onChanged }) {
   const data = useAsync(async () => {
     const exits = await frappe.getList("Employee Separation", { filters: [["employee", "=", doc.name], ["docstatus", "<", 2]], fields: ["name", "boarding_status", "resignation_letter_date", "boarding_begins_on", "docstatus", "creation"], orderBy: "creation desc", limit: 5 }).catch(() => []);
     const tasks = exits[0] ? ((await frappe.getDoc("Employee Separation", exits[0].name).catch(() => null))?.activities || []) : [];
@@ -591,11 +851,19 @@ function Separation({ doc }) {
         const ex = exits[0];
         return (
           <div className="space-y-4">
-            <Box title="Exit Request" action={<Link to="/hr/lifecycle" className="text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline">Open Lifecycle</Link>}>
-              {!ex && !doc.relieving_date ? <p className="text-[12.5px] text-[var(--color-text-muted)]">No exit is in progress for {doc.employee_name}. Start one from Lifecycle › Exits.</p> : (
+            <EditBox title="Exit Request" doc={doc} reload={reload} onChanged={onChanged}
+              extra={<Link to="/hr/lifecycle" className="text-[12px] font-semibold text-[var(--color-red-hover)] hover:underline">Open Lifecycle</Link>}
+              note="Setting a last working day doesn't mark the employee as Left. Change the status on the Overview when they've gone."
+              fields={[
+                { name: "resignation_letter_date", label: "Resignation Date", type: "date" },
+                { name: "notice_number_of_days", label: "Notice Period (Days)", type: "number" },
+                { name: "relieving_date", label: "Last Working Day", type: "date", check: (v) => (v && doc.date_of_joining && v < doc.date_of_joining ? "The last working day can't be before the joining date." : "") },
+                { name: "reason_for_leaving", label: "Reason", type: "textarea" },
+              ]}>
+              {!ex && !doc.relieving_date ? <p className="text-[12.5px] text-[var(--color-text-muted)]">No exit is in progress for {doc.employee_name}. Start one from Lifecycle › Exits, or use Edit to record the dates here.</p> : (
                 <Facts items={[["Exit Record", ex ? ex.name : "—"], ["Status", ex ? <StatusPill status={ex.boarding_status || (Number(ex.docstatus) === 1 ? "Submitted" : "Draft")} /> : val(doc.status)], ["Resignation Date", date(ex?.resignation_letter_date || doc.resignation_letter_date)], ["Notice Period", has(doc.notice_number_of_days) ? `${doc.notice_number_of_days} days` : "—"], ["Last Working Day", date(doc.relieving_date)], ["Reason", val(doc.reason_for_leaving)]]} />
               )}
-            </Box>
+            </EditBox>
             {tasks.length > 0 && (
               <Box title="Clearance Tasks">
                 <Table head={["Task", "Owner", "Due", "Status"]} empty="" rows={tasks.map((t) => [t.activity_name, t.user || t.role || "—", date(t.begin_on), <Pill tone={t.task ? "amber" : "muted"}>{t.task ? "Task Created" : "Not Started"}</Pill>])} />
