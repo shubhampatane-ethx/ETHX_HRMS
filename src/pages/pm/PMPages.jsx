@@ -15,7 +15,7 @@ import { alertDialog, confirmDialog } from "../../components/ui/dialogs";
 import { ProjectBoard } from "./ProjectBoard";
 import { RowMenu } from "../../components/ui/RowMenu";
 import { isMonday, MONDAY_START, mondayFrom, stageOf, STAGE_PATH } from "../../lib/projectLifecycle";
-import { approvalOf, approveProject, BILLING_TYPES, canApproveProjects, deleteDraft, getProjectRules, isLive, missingForSubmit, returnToDraft, saveProject, submitForApproval } from "../../lib/projectFlow";
+import { approvalOf, approveProject, BILLING_TYPES, canApproveProjects, deleteDraft, ensureCustomer, getProjectRules, isLive, missingForSubmit, returnToDraft, saveProject, submitForApproval } from "../../lib/projectFlow";
 import { notify } from "../../components/ui/dialogs";
 
 const PROJECT_FIELDS = ["name", "project_name", "status", "expected_start_date", "expected_end_date", "percent_complete", "company", "custom_project_manager", "owner", "custom_stage", "actual_time", "actual_start_date", "priority"];
@@ -197,7 +197,7 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
           <Field label="Project Code"><input className={inputCls} value={f.custom_project_code} onChange={set("custom_project_code")} placeholder="e.g. ACC-FIN-01" /></Field>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <LinkField label={`Client${f.custom_billing_type === "Non-Billable" ? " (Optional)" : ""}`} linkDoctype="Customer" titleField="customer_name" value={f.customer} onChange={(v) => setF({ ...f, customer: v })} frappe={frappe} />
+          <LinkField label={`Client${f.custom_billing_type === "Non-Billable" ? " (Optional)" : ""}`} linkDoctype="Customer" titleField="customer_name" value={f.customer} onChange={(v) => setF({ ...f, customer: v })} onCreate={ensureCustomer} frappe={frappe} />
           <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />
           <Field label="Project Manager">
             <select className={inputCls} value={f.custom_project_manager} onChange={set("custom_project_manager")}>

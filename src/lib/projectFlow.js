@@ -27,8 +27,35 @@ export function missingForSubmit(f) {
   return out;
 }
 
+/**
+ * The Customer for a client typed by name: an existing one (by ID or name, any case), else a new Customer is created.
+ * Returns the Customer ID, or "" for none.
+ */
+export async function ensureCustomer(text) {
+  const typed = String(text || "").trim().replace(/\s+/g, " ");
+  if (!typed) return "";
+  const lower = typed.toLowerCase();
+  const found = await frappe.getList("Customer", { filters: [["name", "=", typed]], fields: ["name"], limit: 1 }).catch(() => []);
+  if (found[0]) return found[0].name;
+  const byName = await frappe.getList("Customer", { filters: [["customer_name", "like", typed]], fields: ["name", "customer_name"], limit: 20 }).catch(() => []);
+  const same = byName.find((c) => String(c.customer_name).toLowerCase() === lower || String(c.name).toLowerCase() === lower);
+  if (same) return same.name;
+  try {
+    const made = await frappe.createDoc("Customer", { customer_name: typed, customer_type: "Company" })
+      // Older sites need the group and territory set.
+      .catch(() => frappe.createDoc("Customer", { customer_name: typed, customer_type: "Company", customer_group: "All Customer Groups", territory: "All Territories" }));
+    return made?.name || typed;
+  } catch (e) {
+    const err = new Error("client");
+    err.userMessage = `Couldn't add the client "${typed}". Your account may not be allowed to add clients: ask HR or the Administrator to add it, or pick an existing client.`;
+    err.cause = e;
+    throw err;
+  }
+}
+
 /** Save a project as a draft, or save and submit it for approval. Returns the saved project's name. */
 export async function saveProject(name, doc, { submit = false } = {}) {
+  if (doc.customer) doc = { ...doc, customer: await ensureCustomer(doc.customer) };
   const body = { ...doc, custom_approval: submit ? "Pending Approval" : "Draft", ...(submit ? { custom_approval_note: "" } : {}) };
   const saved = name ? await frappe.updateDoc("Project", name, body) : await frappe.createDoc("Project", { ...body, status: "Open", is_active: "Yes" });
   return saved?.name || name;
