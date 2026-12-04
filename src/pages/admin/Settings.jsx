@@ -8,7 +8,7 @@ import ProjectRules from "./ProjectRules";
 import { isPageBlocked } from "../../permissions/pageAccess";
 
 const PLATFORM = [
-  { to: "/admin/users", label: "HR Users", hint: "Create and manage HR accounts", icon: UserCog },
+  { to: "/admin/users?tab=hr", label: "HR Users", hint: "Create and manage HR accounts", icon: UserCog },
   { to: "/admin/users?tab=project-managers", label: "Project Managers", hint: "Who can assign projects", icon: ClipboardList },
   { to: "/admin/organization", label: "Organization & Approvers", hint: "Companies, leave and expense approvers", icon: Building2 },
   { to: "/admin/organization?tab=expense", label: "Expense Approvers", hint: "Who approves each expense type", icon: Receipt },

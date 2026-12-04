@@ -96,7 +96,7 @@ function CompanyAdminDashboard() {
   const count = (list) => (list ? list.length : data ? "—" : undefined);
 
   const checklist = [
-    { label: "Create Your First HR User", done: users ? users.length > 0 : null, to: "/admin/users", cta: "Create HR" },
+    { label: "Create Your First HR User", done: users ? users.length > 0 : null, to: "/admin/users?tab=hr", cta: "Create HR" },
     { label: "Set Up a Company", done: data?.companies ? data.companies.length > 0 : null, to: "/admin/organization", cta: "Open" },
     { label: "Add Departments", done: data?.departments ? data.departments.length > 0 : null, to: "/admin/organization", cta: "Open" },
     { label: "Review Roles & Permissions", done: null, to: "/admin/roles", cta: "Review" },
@@ -120,7 +120,7 @@ function CompanyAdminDashboard() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2.5">
-            <Link to="/admin/users" className="flex items-center gap-2 rounded-lg bg-[var(--color-red)] px-4 py-2.5 text-[13px] font-medium text-[var(--color-on-accent)] transition-colors hover:bg-[var(--color-red-hover)]"><Plus size={15} /> Create HR User</Link>
+            <Link to="/admin/users?tab=hr" className="flex items-center gap-2 rounded-lg bg-[var(--color-red)] px-4 py-2.5 text-[13px] font-medium text-[var(--color-on-accent)] transition-colors hover:bg-[var(--color-red-hover)]"><Plus size={15} /> Create HR User</Link>
             <Link to="/admin/organization" className="flex items-center gap-2 rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-4 py-2.5 text-[13px] font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-text-faint)]"><Building2 size={15} /> Organization</Link>
           </div>
         </div>
@@ -128,7 +128,7 @@ function CompanyAdminDashboard() {
 
       {/* Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat to="/admin/users" icon={UserCog} label="HR Users" value={count(users)} sub={users ? `${enabledUsers} enabled` : "Manager & User roles"} accent="#4f8cff" />
+        <Stat to="/admin/users?tab=hr" icon={UserCog} label="HR Users" value={count(users)} sub={users ? `${enabledUsers} enabled` : "Manager & User roles"} accent="#4f8cff" />
         <Stat to="/admin/organization" icon={Users} label="Active Employees" value={count(data?.employees)} sub="Across all companies" accent="var(--color-green)" />
         <Stat to="/admin/organization" icon={Building2} label="Companies" value={count(data?.companies)} sub="Registered companies" accent="var(--color-amber)" />
         <Stat to="/admin/organization" icon={Layers} label="Departments" value={count(data?.departments)} sub="Excluding group nodes" accent="var(--color-red-hover)" />
@@ -157,11 +157,11 @@ function CompanyAdminDashboard() {
         </Card>
 
         <Card className="rounded-xl p-5">
-          <SectionTitle title="Recent HR Users" to="/admin/users" />
+          <SectionTitle title="Recent HR Users" to="/admin/users?tab=hr" />
           {!users ? <Skeleton className="h-36 w-full" /> : users.length === 0 ? (
             <div className="flex h-36 flex-col items-center justify-center gap-2 text-center text-[13px] text-[var(--color-text-muted)]">
               No HR users yet.
-              <Link to="/admin/users" className="text-[var(--color-red-hover)] hover:underline">Create the First One</Link>
+              <Link to="/admin/users?tab=hr" className="text-[var(--color-red-hover)] hover:underline">Create the First One</Link>
             </div>
           ) : (
             <ul className="space-y-3.5">

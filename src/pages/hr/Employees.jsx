@@ -304,8 +304,12 @@ function reportLogin(saved, extra) {
   else if (extra?.login) notify({ tone: "success", title: "Employee and Login Created", message: `${who} can sign in as ${extra.login} with the temporary password, and will choose their own password at first sign-in.` });
 }
 
-/** Every employee, or with `contractorsOnly` just the contractors and the projects they're on. */
-export default function Employees({ contractorsOnly = false }) {
+/**
+ * Every employee, or with `contractorsOnly` just the contractors and the projects they're on.
+ * `group` ("all" | "staff" | "contractors") is set by a page that has its own switch (Admin › People); the list then
+ * hides its own Employees / Contractors switch and the Grades & Roles tab.
+ */
+export default function Employees({ contractorsOnly = false, group = null }) {
   const [employees, setEmployees] = useState([]);
   const assignments = useAsync(() => (contractorsOnly ? listAssignments() : Promise.resolve([])), [contractorsOnly]);
   const projectsOf = useMemo(() => {
@@ -335,7 +339,10 @@ export default function Employees({ contractorsOnly = false }) {
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [sort, setSort] = useState("newest");
   // Staff and contractors are listed apart, each with its count.
-  const [who, setWho] = useState("staff");
+  const [ownWho, setWho] = useState("staff");
+  const who = group || ownWho;
+  const embedded = Boolean(group);
+  useEffect(() => { setPage(1); }, [group]);
   const [page, setPage] = useState(1);
   const companies = useAsync(myCompanies, []);
   const groups = useAsync(() => frappe.getList("Department", { filters: [["is_group", "=", 1]], fields: ["name", "parent_department"], limit: 0 }).then((r) => new Set(r.filter((d) => d.parent_department).map((d) => d.name))).catch(() => new Set()), []);
@@ -358,7 +365,7 @@ export default function Employees({ contractorsOnly = false }) {
     .filter((e) => !onlyIssues || e._issues.length)
     .sort((a, b) => (sort === "name" ? String(a.employee_name || "").localeCompare(String(b.employee_name || "")) : sort === "joined" ? String(b.date_of_joining || "").localeCompare(String(a.date_of_joining || "")) : 0));
   const counts = { staff: base.filter((e) => !isContractor(e)).length, contractors: base.filter(isContractor).length };
-  const inGroup = (e) => contractorsOnly || (who === "contractors" ? isContractor(e) : !isContractor(e));
+  const inGroup = (e) => contractorsOnly || who === "all" || (who === "contractors" ? isContractor(e) : !isContractor(e));
   const filtered = base.filter(inGroup);
   const groupTotal = contractorsOnly ? employees.length : employees.filter(inGroup).length;
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -395,7 +402,7 @@ export default function Employees({ contractorsOnly = false }) {
   // ?open=EMP-0001 (from the app-wide search) opens that person's details once the list has loaded.
   const [params, setParams] = useSearchParams();
   const openId = params.get("open");
-  const view = !contractorsOnly && params.get("view") === "grades" ? "grades" : "list";
+  const view = !contractorsOnly && !embedded && params.get("view") === "grades" ? "grades" : "list";
   useEffect(() => {
     if (!openId || !employees.length) return;
     const row = employees.find((e) => e.name === openId);
@@ -433,7 +440,7 @@ export default function Employees({ contractorsOnly = false }) {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="mb-2 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--color-red-hover)]"><Users size={14} /> People operations</div>
-            <h2 className="text-lg font-semibold text-[var(--color-text)]">{contractorsOnly ? "Contractors" : "Employees"}</h2>
+            <h2 className="text-lg font-semibold text-[var(--color-text)]">{contractorsOnly || who === "contractors" ? "Contractors" : who === "all" ? "All People" : "Employees"}</h2>
             <p className="mt-1 text-[13px] text-[var(--color-text-muted)]">{contractorsOnly ? "People who work on projects but aren't staff. Give them a role on a project under Assignments." : "Create and maintain employee records, and give each employee a sign-in for the employee portal."}</p>
           </div>
           <div className="flex gap-2">
@@ -445,14 +452,14 @@ export default function Employees({ contractorsOnly = false }) {
         </div>
       </section>
 
-      {!contractorsOnly && <Tabs value={view} onChange={(v) => setParams((p) => { const next = new URLSearchParams(p); if (v === "list") next.delete("view"); else next.set("view", v); return next; })} tabs={[{ id: "list", label: "Employees" }, { id: "grades", label: "Grades & Roles" }]} />}
+      {!contractorsOnly && !embedded && <Tabs value={view} onChange={(v) => setParams((p) => { const next = new URLSearchParams(p); if (v === "list") next.delete("view"); else next.set("view", v); return next; })} tabs={[{ id: "list", label: "Employees" }, { id: "grades", label: "Grades & Roles" }]} />}
       {view === "grades" && <CareerGrades />}
       </>}
 
       {formOpen && companies.data && <HrRecordForm modal title={editing ? `Edit Employee · ${employees.find((r) => r.name === editing)?.employee_name || editing}` : "New Employee"} doctype="Employee" fields={withCompanies(editing ? FIELDS : NEW_FIELDS, companies.data)} recordName={editing} defaults={companies.data.length === 1 ? { company: companies.data[0] } : undefined} validate={validateEmployee} preview={!editing} afterSave={editing ? undefined : createLoginAfterSave} onCancel={closeForm} onSaved={(saved, extra) => { closeForm(); load(); reportLogin(saved, extra); }} />}
 
       {!profile && view === "list" && <Card className="overflow-hidden p-5">
-        {!contractorsOnly && (
+        {!contractorsOnly && !embedded && (
           <div role="tablist" aria-label="Employees or Contractors" className="mb-4 inline-flex rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] p-1">
             {[["staff", "Employees", Users], ["contractors", "Contractors", HardHat]].map(([id, label, Icon]) => (
               <button key={id} type="button" role="tab" aria-selected={who === id} onClick={() => { setWho(id); setPage(1); }}
@@ -474,7 +481,7 @@ export default function Employees({ contractorsOnly = false }) {
         </div>
         {state === "ready" && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--color-text-muted)]">
-            <span>{filtered.length === groupTotal ? `${groupTotal} ${contractorsOnly || who === "contractors" ? "contractors" : "employees"}` : `${filtered.length} of ${groupTotal} match`}{filtersOn && <button type="button" onClick={resetFilters} className="ml-2 text-[var(--color-red-hover)] hover:underline">Clear Filters</button>}</span>
+            <span>{filtered.length === groupTotal ? `${groupTotal} ${contractorsOnly || who === "contractors" ? "contractors" : who === "all" ? "people" : "employees"}` : `${filtered.length} of ${groupTotal} match`}{filtersOn && <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={resetFilters}>Clear Filters</Button>}</span>
             {issueCount > 0 && <button type="button" onClick={() => { setOnlyIssues(!onlyIssues); setFStatus(""); setPage(1); }} className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] ${onlyIssues ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-amber)] hover:bg-[var(--color-surface-2)]"}`}><AlertTriangle size={13} /> {issueCount} record{issueCount === 1 ? "" : "s"} need{issueCount === 1 ? "s" : ""} attention</button>}
           </div>
         )}
@@ -502,9 +509,9 @@ export default function Employees({ contractorsOnly = false }) {
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--color-text-muted)]">
             <span>Showing {(current - 1) * PAGE_SIZE + 1}–{Math.min(current * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
             <div className="flex items-center gap-1">
-              <Button variant="secondary" className="!px-2.5 !py-1 text-[12px]" disabled={current === 1} onClick={() => setPage(current - 1)}>Previous</Button>
+              <Button variant="secondary" size="sm" disabled={current === 1} onClick={() => setPage(current - 1)}>Previous</Button>
               <span className="px-2">Page {current} of {pages}</span>
-              <Button variant="secondary" className="!px-2.5 !py-1 text-[12px]" disabled={current === pages} onClick={() => setPage(current + 1)}>Next</Button>
+              <Button variant="secondary" size="sm" disabled={current === pages} onClick={() => setPage(current + 1)}>Next</Button>
             </div>
           </div>
         )}
