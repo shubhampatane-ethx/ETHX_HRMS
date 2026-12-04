@@ -75,27 +75,15 @@ if doc.status == "Active" and doc.employee and doc.start_date and doc.end_date:
             frappe.throw("This worker already has an active contract for these dates (" + c.name + "). Extend it, or end it first.")
 `;
 
-// A contractor works only inside a valid contract. Checked when an assignment is created or its dates change.
+// Contractors can be assigned to projects whatever the state of their contract (the app shows the contract for
+// information). Kept as a no-op so applying setup again replaces the old rule that blocked them.
 const ASSIGNMENT_IN_CONTRACT = `
-if "[ETHX Assignment]" in (doc.description or "") and doc.exp_start_date and doc.status not in ("Completed", "Cancelled"):
-    if doc.is_new() or doc.has_value_changed("exp_start_date") or doc.has_value_changed("exp_end_date") or doc.has_value_changed("description"):
-        text = doc.description or ""
-        who = ""
-        i = text.find("Assignee:")
-        if i >= 0:
-            who = text[i + 9:].split("\\n")[0].split("<")[0].strip()
-        meta = frappe.get_meta("Employee")
-        if who and meta.has_field("custom_is_contractor"):
-            emp = frappe.db.get_value("Employee", {"user_id": who, "status": "Active"} if "@" in who else who, ["name", "custom_is_contractor"], as_dict=True)
-            if emp and int(emp.custom_is_contractor or 0):
-                last = doc.exp_end_date or doc.exp_start_date
-                ok = frappe.db.exists("${CONTRACT_DOCTYPE}", {"employee": emp.name, "status": "Active", "start_date": ["<=", doc.exp_start_date], "end_date": [">=", last]})
-                if not ok:
-                    frappe.throw("This contractor has no active contract covering " + frappe.utils.formatdate(doc.exp_start_date) + " to " + frappe.utils.formatdate(last) + ". Extend or renew the contract first (HR › Lifecycle › Contracts).")
+# Contractors may be assigned in any contract state.
+pass
 `;
 
 export const JOURNEY_SCRIPTS = [
   { name: "ETHX - Probation on joining", script_type: "DocType Event", reference_doctype: "Employee", doctype_event: "Before Insert", script: PROBATION_DEFAULT, what: "New permanent employees start on a six-month probation; contractors are Not Applicable" },
   { name: "ETHX - Contract checks", script_type: "DocType Event", reference_doctype: CONTRACT_DOCTYPE, doctype_event: "Before Save", script: CONTRACT_CHECK, what: "A contract's dates make sense, don't start on a weekend and don't overlap another active contract" },
-  { name: "ETHX - Contractors work inside a contract", script_type: "DocType Event", reference_doctype: "Task", doctype_event: "Before Save", script: ASSIGNMENT_IN_CONTRACT, what: "A contractor's project assignment must fall inside an active contract" },
+  { name: "ETHX - Contractors work inside a contract", script_type: "DocType Event", reference_doctype: "Task", doctype_event: "Before Save", script: ASSIGNMENT_IN_CONTRACT, what: "Contractors can be assigned to projects whatever the state of their contract" },
 ];

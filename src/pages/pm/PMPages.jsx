@@ -418,7 +418,7 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
   const find = (key) => employees.find((x) => assigneeKey(x) === key || x.user_id === key || x.name === key);
   const joinOf = (key) => find(key)?.date_of_joining || "";
   const joining = joinOf(f.email);
-  // A contractor works only inside an active contract (hire-to-retire; the server checks this too).
+  // A contractor can be assigned whatever the state of their contract; the contract is shown for information only.
   const member = find(f.email);
   const isContractor = Number(member?.custom_is_contractor) === 1;
   const contracts = useAsync(() => (isContractor
@@ -445,7 +445,6 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
     if (!f.role) return setErr("Choose their role on the project.");
     if (f.eta < f.start) return setErr("The ETA can't be before the start date.");
     if (isWeekendDay(f.start)) return setErr(weekendMsg("An assignment's start date"));
-    if (needsContract) return setErr(`${member.employee_name} has no active contract covering ${dmy(f.start)} to ${dmy(f.eta)}. Extend or renew it under HR › Lifecycle › Contracts first.`);
     if (joining && f.start < joining) return setErr(`${member?.employee_name || f.email} joins on ${dmy(joining)}. The assignment can't start before their date of joining.`);
     if (!(pct > 0 && pct <= 100)) return setErr("The allocation must be more than 0% and at most 100% of a day.");
     if (sameProject) return setErr(`${member?.employee_name || f.email} is already allocated to this project from ${dmy(sameProject.start)} to ${dmy(sameProject.eta)}. Edit that allocation instead.`);
@@ -504,8 +503,8 @@ function AssignModal({ init, projects, employees, roles, active, history, onClos
               : <TeamMemberSearch people={employees} assignments={history} value={f.email} onChange={pickMember} />}
             {!edit && <p className="mt-1 text-[11px] text-[var(--color-text-faint)]">Search by name or role. People without a portal login can be assigned too.</p>}
             {isContractor && Array.isArray(contracts.data) && (
-              <p className={`mt-1 text-[11px] ${needsContract ? "font-medium text-[var(--color-red-hover)]" : "text-[var(--color-text-muted)]"}`}>
-                {contracts.data.length === 0 ? "Contractor with no active contract: no new work until one is added." : covering ? `Contract ${covering.name}: ${dmy(covering.start_date)} – ${dmy(covering.end_date)}` : `Contract${contracts.data.length > 1 ? "s" : ""} ${contracts.data.map((c) => `${dmy(c.start_date)} – ${dmy(c.end_date)}`).join(", ")}: these dates fall outside it.`}
+              <p className={`mt-1 text-[11px] ${needsContract ? "text-[var(--color-amber)]" : "text-[var(--color-text-muted)]"}`}>
+                {contracts.data.length === 0 ? "Contractor with no active contract. They can still be assigned; add a contract under HR › Lifecycle › Contracts when ready." : covering ? `Contract ${covering.name}: ${dmy(covering.start_date)} – ${dmy(covering.end_date)}` : `Contract${contracts.data.length > 1 ? "s" : ""} ${contracts.data.map((c) => `${dmy(c.start_date)} – ${dmy(c.end_date)}`).join(", ")}: these dates fall outside it (they can still be assigned).`}
               </p>
             )}
           </div>
