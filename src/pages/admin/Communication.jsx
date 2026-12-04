@@ -11,16 +11,17 @@ import { dmy, dmyHm, errMsg, isoDate, useAsync } from "../../lib/employeePortal"
 import { confirmDialog } from "../../components/ui/dialogs";
 import {
   AI_MODELS, commsError, DEFAULT_BIRTHDAY_SUBJECT, DEFAULT_BIRTHDAY_TEMPLATE, DEFAULT_EVENT_SUBJECT, DEFAULT_EVENT_TEMPLATE, fillTemplate, generateJdWithAi,
-  connectedAppInfo, findOAuthMailAccount, getCommsSettings, MAIL_PRESETS, mailDelivery, PLACEHOLDERS, saveMailAccount, sendTestEmail, SETTINGS, startMicrosoftSignIn,
+  connectedAppInfo, findCandidateMailAccount, findOAuthMailAccount, getCommsSettings, MAIL_PRESETS, mailDelivery, PLACEHOLDERS, saveMailAccount, sendTestEmail, SETTINGS, startMicrosoftSignIn,
   setInternalMailAccount,
 } from "../../lib/comms";
 
 async function load() {
   const settings = await getCommsSettings();
-  const accounts = await frappe.getList("Email Account", { filters: [["name", "in", Object.values(MAIL_PRESETS).map((p) => p.account)]], fields: ["name", "email_id", "enable_outgoing", "default_outgoing", "smtp_server", "smtp_port"], limit: 0 }).catch(() => []);
   const oauth = await findOAuthMailAccount(settings);
+  const candidate = await findCandidateMailAccount(settings, oauth);
+  const accounts = candidate ? [candidate] : [];
   const [app, delivery] = await Promise.all([connectedAppInfo(oauth?.connected_app), mailDelivery()]);
-  return { settings, accounts: Object.fromEntries(accounts.map((a) => [a.name, a])), oauth: oauth && { ...oauth, app }, delivery };
+  return { settings, accounts: Object.fromEntries(accounts.map((a) => [MAIL_PRESETS.candidate.account, a])), oauth: oauth && { ...oauth, app }, delivery };
 }
 
 export default function Communication() {
@@ -288,7 +289,7 @@ function MailAccount({ kind, account, onSaved }) {
     if (!account && !f.password) return setMsg({ ok: false, text: "Enter the password (or app password) for this mailbox." });
     setBusy("save");
     try {
-      await saveMailAccount(kind, f);
+      await saveMailAccount(kind, f, account?.name);
       setF((x) => ({ ...x, password: "" }));
       setMsg({ ok: true, text: "Saved - ERPNext signed in to the mail server successfully. Send a test email to be sure." });
       onSaved();
@@ -302,7 +303,7 @@ function MailAccount({ kind, account, onSaved }) {
     setMsg(null);
     setBusy("test");
     try {
-      const r = await sendTestEmail(p.account, testTo);
+      const r = await sendTestEmail(account?.name || p.account, testTo);
       setMsg({ ok: true, text: `Test email sent from ${r.from} to ${r.sent}. Check that inbox (and spam).` });
     } catch (x) {
       setMsg({ ok: false, text: commsError(x, errMsg, "The test email couldn't be sent.") });

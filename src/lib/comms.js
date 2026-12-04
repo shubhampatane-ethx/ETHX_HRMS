@@ -310,8 +310,8 @@ export const MAIL_PRESETS = {
  * save. Never touches an OAuth account (same record or same address): that would replace working Microsoft sign-in
  * with a password Microsoft 365 refuses.
  */
-export async function saveMailAccount(kind, { email, senderName, password, smtpServer, smtpPort }) {
-  const p = MAIL_PRESETS[kind];
+export async function saveMailAccount(kind, { email, senderName, password, smtpServer, smtpPort }, accountName) {
+  const p = { ...MAIL_PRESETS[kind], ...(accountName ? { account: accountName } : {}) };
   const clash = await frappe.getList("Email Account", { filters: [["auth_method", "=", "OAuth"]], fields: ["name", "email_id"], limit: 0 })
     .then((rows) => rows.find((r) => r.name === p.account || String(r.email_id || "").toLowerCase() === email.trim().toLowerCase()))
     .catch(() => null);
@@ -329,9 +329,30 @@ export async function saveMailAccount(kind, { email, senderName, password, smtpS
     ...(senderName ? { sender_name: senderName.trim() } : {}),
     ...(password ? { password } : {}),
   };
-  if (exists) await frappe.updateDoc("Email Account", p.account, doc);
-  else await frappe.createDoc("Email Account", doc);
+  if (exists) {
+    // An account set up in ERPNext under another name keeps its name.
+    const { email_account_name: _keep, ...changes } = doc;
+    await frappe.updateDoc("Email Account", p.account, p.account === MAIL_PRESETS[kind].account ? doc : changes);
+  } else await frappe.createDoc("Email Account", doc);
   await frappe.updateDoc(SETTINGS, SETTINGS, { [p.settingsField]: p.account, [p.senderField]: email.trim() });
+}
+
+const CANDIDATE_FIELDS = ["name", "email_id", "enable_outgoing", "default_outgoing", "smtp_server", "smtp_port", "auth_method", "service"];
+
+/**
+ * The candidate (Gmail) mail account: the one the settings point at, else "ETHX Candidate Mail", else a sending Gmail
+ * account set up directly in ERPNext under any name. One found that way is linked in the settings so candidate emails use it.
+ */
+export async function findCandidateMailAccount(settings, internal) {
+  const rows = await frappe.getList("Email Account", { filters: [["enable_outgoing", "=", 1]], fields: CANDIDATE_FIELDS, limit: 0 }).catch(() => []);
+  const others = rows.filter((r) => r.name !== internal?.name && r.name !== settings?.internal_email_account);
+  const found = others.find((r) => r.name === settings?.candidate_email_account)
+    || others.find((r) => r.name === CANDIDATE_ACCOUNT)
+    || others.find((r) => /gmail|googlemail/i.test(`${r.smtp_server} ${r.email_id} ${r.service}`));
+  if (found && settings && (settings.candidate_email_account !== found.name || settings.candidate_sender !== found.email_id)) {
+    await frappe.updateDoc(SETTINGS, SETTINGS, { candidate_email_account: found.name, candidate_sender: found.email_id }).catch(() => {});
+  }
+  return found || null;
 }
 
 /* ------------------------- Microsoft 365 (OAuth) mail ------------------------- */
