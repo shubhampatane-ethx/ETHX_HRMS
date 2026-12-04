@@ -87,15 +87,16 @@ export default function AttendanceRequests() {
             { key: "status", label: "Status", render: (r) => <span><StatusPill status={r.status} />{r.custom_decision_note && <span className="mt-1 block max-w-[14rem] break-words text-[11px] text-[var(--color-text-muted)]">Remark: {stripHtml(r.custom_decision_note)}</span>}</span> },
             { key: "_a", label: "", render: (r) => {
               if (r.status !== "Pending") return null;
-              const rule = r.canDecide(user?.email, hasPermission(user, "dashboard.admin"));
-              // HRMS flow: a request with an approver is decided by that approver, not by HR in their place.
-              const notMine = approverOnly && r.custom_approver && r.custom_approver !== user?.email && user?.email !== SUPER_ADMIN;
+              const admin = hasPermission(user, "dashboard.admin");
+              const rule = r.canDecide(user?.email, admin);
+              // HRMS flow: a request with an approver is decided by that approver, not by HR in their place. Admins can always decide.
+              const notMine = approverOnly && r.custom_approver && r.custom_approver !== user?.email && user?.email !== SUPER_ADMIN && !admin;
               const own = !rule.ok || notMine;
               const hint = !rule.ok ? (r.ownerUser === user?.email ? "You can't decide on your own request" : rule.reason) : notMine ? `Decided by the approver, ${r.approverName}` : undefined;
               return (
-                <div className="flex justify-end gap-3 whitespace-nowrap">
-                  <button type="button" disabled={own} title={hint} onClick={() => setDecide({ row: r, approve: true })} className="flex items-center gap-1 text-[12px] text-[var(--color-green)] hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"><Check size={13} /> Approve</button>
-                  <button type="button" disabled={own} title={hint} onClick={() => setDecide({ row: r, approve: false })} className="flex items-center gap-1 text-[12px] text-[var(--color-red-hover)] hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"><Ban size={13} /> Reject</button>
+                <div className="flex justify-end gap-1.5 whitespace-nowrap">
+                  <Button variant="secondary" size="sm" disabled={own} title={hint} onClick={() => setDecide({ row: r, approve: false })}><Ban size={13} /> Reject</Button>
+                  <Button size="sm" disabled={own} title={hint} onClick={() => setDecide({ row: r, approve: true })}><Check size={13} /> Approve</Button>
                 </div>
               );
             } },

@@ -137,7 +137,9 @@ if owner == user:
     frappe.throw("You can't decide on your own request.")
 roles = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
 is_hr = user == "Administrator" or "HR Manager" in roles or "HR User" in roles or "System Manager" in roles
+is_admin = user == "Administrator" or "System Manager" in roles
 # HRMS flow: where the company uses Approver Decides Requests (an approval step), HR can't decide in the approver's place.
+# Admins can always decide (except their own request).
 att_company = doc.get("company") or frappe.db.get_value("Employee", doc.employee, "company")
 ${stepOnPy("approver_decides", "att_company", "approver_only").trim()}
 # HR staff's own requests are decided by their approver or manager, not by fellow HR.
@@ -147,7 +149,7 @@ if owner_staff and user != "Administrator":
     boss = frappe.db.get_value("Employee", info.get("reports_to"), "user_id") if info.get("reports_to") else None
     if user not in (doc.get("custom_approver"), boss, info.get("leave_approver")) and "System Manager" not in roles:
         frappe.throw("This is an HR team member's request, so their approver, their manager or an admin decides it.")
-elif doc.get("custom_approver") != user and (not is_hr or (approver_only and doc.get("custom_approver"))) and user != "Administrator":
+elif doc.get("custom_approver") != user and (not is_hr or (approver_only and doc.get("custom_approver"))) and not is_admin:
     if is_hr:
         frappe.throw("Only the assigned approver (" + (doc.get("custom_approver") or "not set") + ") can approve or reject this request.", title="Not Your Approval")
     frappe.throw("Only the assigned approver or HR can approve or reject this request.")
@@ -321,7 +323,7 @@ export const ATTENDANCE_SCRIPTS = [
   { name: "ETHX - Attendance can't be deleted", script_type: "DocType Event", reference_doctype: "Attendance", doctype_event: "Before Delete", script: ATTENDANCE_NO_DELETE, what: "Saved attendance can't be deleted (only corrected with Edit, which keeps the history)" },
   { name: "ETHX - Attendance request approver", script_type: "DocType Event", reference_doctype: "Attendance Request", doctype_event: "Before Insert", script: ATTENDANCE_REQUEST_ASSIGN, what: "Attendance requests go to the employee's leave approver (else their manager)" },
   { name: "ETHX - Attendance requests for me", script_type: "API", api_method: "ethx_attendance_requests", script: ATTENDANCE_REQUESTS_API, what: "Approvers see the attendance requests waiting for them" },
-  { name: "ETHX - Attendance request decision", script_type: "API", api_method: "ethx_attendance_decision", script: ATTENDANCE_DECISION_API, what: "Only the assigned approver or HR approves or rejects an attendance request" },
+  { name: "ETHX - Attendance request decision", script_type: "API", api_method: "ethx_attendance_decision", script: ATTENDANCE_DECISION_API, what: "The assigned approver, HR or an admin approves or rejects an attendance request" },
   { name: "ETHX - Punch reminders", script_type: "Scheduler Event", event_frequency: "Hourly", script: PUNCH_REMINDERS, what: "Employees are notified when they haven't punched in or out on time (their shift, else their company's office hours)" },
   { name: "ETHX - Attendance by manager", script_type: "DocType Event", reference_doctype: "Attendance", doctype_event: "Before Validate", script: ATTENDANCE_GUARD, what: "Nobody marks their own attendance; HR staff's attendance is decided by their manager" },
   { name: "ETHX - Attendance by manager (cancel)", script_type: "DocType Event", reference_doctype: "Attendance", doctype_event: "Before Cancel", script: ATTENDANCE_GUARD, what: "Nobody cancels their own attendance; HR staff's is cancelled by their manager" },
