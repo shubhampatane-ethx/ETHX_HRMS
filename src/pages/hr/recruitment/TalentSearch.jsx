@@ -414,7 +414,7 @@ function JdModal({ openings, candidates = [], preselected = [], current, onClose
               </div>
               <div className="flex items-center justify-between text-[11.5px] text-[var(--color-text-muted)]">
                 <span>{chosen.size} chosen{needle && pickable.length === 60 ? " · showing the first 60 matches" : ""}</span>
-                <span className="flex gap-3">{pickable.length > 0 && <button type="button" className="hover:text-[var(--color-text)] hover:underline" onClick={() => setChosen((x) => new Set([...x, ...pickable.map((a) => a.name)]))}>Choose All Shown</button>}{chosen.size > 0 && <button type="button" className="hover:text-[var(--color-text)] hover:underline" onClick={() => setChosen(new Set())}>Clear</button>}</span>
+                <span className="flex gap-3">{pickable.length > 0 && <Button type="button" variant="secondary" size="sm" onClick={() => setChosen((x) => new Set([...x, ...pickable.map((a) => a.name)]))}>Choose All Shown</Button>}{chosen.size > 0 && <Button type="button" variant="ghost" size="sm" onClick={() => setChosen(new Set())}>Clear</Button>}</span>
               </div>
             </div>
           )}

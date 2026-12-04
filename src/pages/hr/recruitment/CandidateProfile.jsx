@@ -121,9 +121,9 @@ export default function CandidateProfile() {
                               {i.docstatus === 0 && (
                                 <div className="flex items-center gap-1">
                                   <IcsButton interview={i} applicantName={a.applicant_name} />
-                                  <Button variant="ghost" className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "reschedule", interview: i })}>Reschedule</Button>
-                                  <Button variant="ghost" className="!px-2 !py-1 text-[11px]" onClick={() => cancelInterview(i)}>Cancel</Button>
-                                  <Button variant="secondary" className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "decide", interview: i })}><Gavel size={12} /> Decide</Button>
+                                  <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "reschedule", interview: i })}>Reschedule</Button>
+                                  <Button variant="ghost" size="sm" onClick={() => cancelInterview(i)}>Cancel</Button>
+                                  <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "decide", interview: i })}><Gavel size={12} /> Decide</Button>
                                 </div>
                               )}
                             </div>

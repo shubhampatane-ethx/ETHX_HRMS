@@ -61,7 +61,7 @@ function AtRisk({ risks, onLog }) {
         { key: "level", label: "Risk", render: (r) => <span><Pill tone={LEVEL_TONE[r.level]}>{r.level}</Pill><span className="ml-1.5 text-[11px] text-[var(--color-text-faint)]">{r.score}</span></span> },
         { key: "why", label: "Why", render: (r) => (r.signals.length ? <ul className="space-y-0.5 text-[12px]">{r.signals.map((x) => <li key={x.text}>{x.text}</li>)}</ul> : <span className="text-[var(--color-text-faint)]">No warning signs</span>) },
         { key: "done", label: "Recent Actions", render: (r) => (r.recent.length ? <span className="text-[12px] text-[var(--color-green)]">{r.recent.map((a) => a.type).join(", ")}</span> : <span className="text-[12px] text-[var(--color-text-faint)]">None in 90 days</span>) },
-        { key: "_a", label: "", render: (r) => <Button variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={() => onLog(r.e)}><Plus size={13} /> Log Action</Button> },
+        { key: "_a", label: "", render: (r) => <Button variant="secondary" size="sm" onClick={() => onLog(r.e)}><Plus size={13} /> Log Action</Button> },
       ]} />
     </Panel>
   );

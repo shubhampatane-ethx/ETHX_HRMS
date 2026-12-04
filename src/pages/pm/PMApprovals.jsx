@@ -119,7 +119,7 @@ function TimeRequests() {
   }
 
   const actions = (kind, r) => r.status === "Pending"
-    ? <div className="flex justify-end gap-1.5"><Button variant="ghost" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setRejecting({ kind, r })}>Reject</Button><Button className="!px-2.5 !py-1 !text-[12px]" onClick={() => approve(kind, r)}>Approve</Button></div>
+    ? <div className="flex justify-end gap-1.5"><Button variant="ghost" size="sm" onClick={() => setRejecting({ kind, r })}>Reject</Button><Button size="sm" onClick={() => approve(kind, r)}>Approve</Button></div>
     : <span className="text-[11.5px] text-[var(--color-text-muted)]">{r.status}{r.decision_note ? `: ${r.decision_note}` : ""}</span>;
 
   return (

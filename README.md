@@ -165,6 +165,18 @@ src/
   permissions/roles.js    ERPNext roles → app permissions
 ```
 
+### Screen conventions
+
+Pages share one look through a few components, so a change there reaches every page:
+
+- **`PageHeader`** (`components/employee/EmployeeShell.jsx`): the page title, a one-line description, an icon and the
+  page's main actions.
+- **`Panel`**: a section card with a title, an optional hint and section actions above a divider.
+- **`Button`** (`components/ui/primitives.jsx`): `primary`, `secondary`, `ghost` and `danger`, in `md` or `sm`. Actions
+  are always buttons, never bare text links; use `size="sm"` in tables instead of overriding padding.
+- **`chipCls`**: filter and status tabs above a list.
+- Labels use Title Case. Confirmations and errors use the in-app dialogs and notifications, never browser pop-ups.
+
 ## Security
 
 - The app uses ERPNext's session login; it never stores passwords. Don't commit credentials or put them in this file.

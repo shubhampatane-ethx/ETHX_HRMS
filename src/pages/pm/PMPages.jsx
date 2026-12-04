@@ -334,8 +334,8 @@ export function PMAssignments() {
             { key: "_a", label: "", className: "w-[150px]", render: (a) => isActive(a) ? (
               <div className="flex items-center justify-end gap-1.5">
                 {a.eta < today
-                  ? <Button className="!px-2.5 !py-1 text-[11.5px]" onClick={() => setModal({ edit: a })}><CalendarClock size={12} /> Extend</Button>
-                  : <Button variant="secondary" className="!px-2.5 !py-1 text-[11.5px]" onClick={() => setModal({ edit: a })}><Pencil size={12} /> Edit</Button>}
+                  ? <Button size="sm" onClick={() => setModal({ edit: a })}><CalendarClock size={12} /> Extend</Button>
+                  : <Button variant="secondary" size="sm" onClick={() => setModal({ edit: a })}><Pencil size={12} /> Edit</Button>}
                 <RowMenu items={[
                   a.eta < today && { label: "Edit Assignment", icon: Pencil, onClick: () => setModal({ edit: a }) },
                   { label: "Release Allocation", icon: CheckCheck, onClick: () => setStatus(a, "Completed", `Release ${a.employee?.employee_name || "this person"} from ${a.projectName}? Their capacity on this project is freed, their tasks on it are released and timesheets stop filling after today. Their other projects aren't affected.`) },

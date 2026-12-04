@@ -49,8 +49,8 @@ export function ProbationTab({ data, onChanged }) {
               { key: "status", label: "Status", render: (e) => <span><Pill tone={PROB_TONE[st(e)] || "muted"}>{st(e)}</Pill>{e.custom_confirmed_on && st(e) === "Confirmed" && <span className="block text-[11px] text-[var(--color-text-faint)]">on {dmy(e.custom_confirmed_on)}</span>}</span> },
               { key: "_a", label: "", render: (e) => (
                 <div className="flex items-center justify-end gap-1.5">
-                  {["Pending", "Extended"].includes(st(e)) && <Button variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={() => setModal({ kind: "confirm", emp: e })}><BadgeCheck size={13} /> Confirm</Button>}
-                  {st(e) === "Not Set" && <Button variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={() => setModal({ kind: "start", emp: e })}>Start Probation</Button>}
+                  {["Pending", "Extended"].includes(st(e)) && <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "confirm", emp: e })}><BadgeCheck size={13} /> Confirm</Button>}
+                  {st(e) === "Not Set" && <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "start", emp: e })}>Start Probation</Button>}
                   <RowMenu items={[
                     ["Pending", "Extended", "Confirmed"].includes(st(e)) && { label: "Extend Probation", icon: CalendarPlus, onClick: () => setModal({ kind: "extend", emp: e }) },
                     st(e) !== "Not Applicable" && { label: "Not Applicable", onClick: () => setModal({ kind: "na", emp: e }) },
@@ -171,8 +171,8 @@ function ContractActions({ r, approver, setModal, onDecided }) {
   }
   return (
     <div className="flex items-center justify-end gap-1.5">
-      {c?.extension_status === "Requested" && approver && <><Button variant="secondary" disabled={busy} className="!px-2.5 !py-1 text-[12px]" onClick={() => decide(true)}>Approve Extension</Button><Button variant="ghost" disabled={busy} className="!px-2 !py-1 text-[12px]" onClick={() => decide(false)}>Reject</Button></>}
-      {!c && <Button variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={() => setModal({ kind: "new", preset: { employee: r.emp.name } })}><RefreshCw size={13} /> Re-engage</Button>}
+      {c?.extension_status === "Requested" && approver && <><Button variant="secondary" disabled={busy} size="sm" onClick={() => decide(true)}>Approve Extension</Button><Button variant="ghost" disabled={busy} size="sm" onClick={() => decide(false)}>Reject</Button></>}
+      {!c && <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "new", preset: { employee: r.emp.name } })}><RefreshCw size={13} /> Re-engage</Button>}
       <RowMenu items={[
         c && c.extension_status !== "Requested" && { label: approver ? "Extend Contract" : "Request Extension", icon: CalendarPlus, onClick: () => setModal({ kind: "extend", contract: c }) },
         c && { label: "End Engagement", icon: UserMinus, danger: true, onClick: () => setModal({ kind: "end", emp: r.emp, contract: c }) },

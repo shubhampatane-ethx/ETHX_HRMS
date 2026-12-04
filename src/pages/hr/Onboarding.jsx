@@ -65,8 +65,8 @@ export default function Onboarding() {
             { key: "employee", label: "Employee", render: (r) => r.employee || (r.blocking.length ? <span className="text-[11px] text-[var(--color-amber)]">{r.blocking.length} required task(s) open</span> : "Not created") },
             { key: "_a", label: "", render: (r) => (
               <div className="flex justify-end gap-1">
-                {!r.employee && r.docstatus === 1 && <Button className="!px-2 !py-1 text-[11px]" disabled={r.blocking.length > 0} onClick={() => hire(r)}><UserPlus size={12} /> Create employee</Button>}
-                {r.docstatus === 1 && r.boarding_status !== "Completed" && <Button variant="ghost" className="!px-2 !py-1 text-[11px]" onClick={() => complete(r)}><CheckCheck size={12} /> Complete</Button>}
+                {!r.employee && r.docstatus === 1 && <Button size="sm" disabled={r.blocking.length > 0} onClick={() => hire(r)}><UserPlus size={12} /> Create employee</Button>}
+                {r.docstatus === 1 && r.boarding_status !== "Completed" && <Button variant="ghost" size="sm" onClick={() => complete(r)}><CheckCheck size={12} /> Complete</Button>}
               </div>
             ) },
           ]} />}

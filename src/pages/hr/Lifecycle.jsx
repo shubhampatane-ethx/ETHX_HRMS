@@ -448,8 +448,8 @@ function Moves({ kind, byId, onOpen, onChanged }) {
             const due = r.docstatus === 0 && r[date] > isoDate();
             return (
               <div className="flex items-center justify-end gap-1.5">
-                {r.docstatus === 0 && (due ? <span className="whitespace-nowrap rounded-md border border-dashed border-[var(--color-border-strong)] px-2 py-1 text-[11px] text-[var(--color-text-faint)]" title={`Can be submitted on ${dmy(r[date])}`}>Due {dmy(r[date])}</span> : <Button className="!px-3 !py-1 text-[11.5px]" onClick={() => submit(r)}>Submit</Button>)}
-                {r.docstatus === 1 && <Button variant="secondary" className="!px-3 !py-1 text-[11.5px]" onClick={() => letter(r)}><FileDown size={12} /> Letter</Button>}
+                {r.docstatus === 0 && (due ? <span className="whitespace-nowrap rounded-md border border-dashed border-[var(--color-border-strong)] px-2 py-1 text-[11px] text-[var(--color-text-faint)]" title={`Can be submitted on ${dmy(r[date])}`}>Due {dmy(r[date])}</span> : <Button size="sm" onClick={() => submit(r)}>Submit</Button>)}
+                {r.docstatus === 1 && <Button variant="secondary" size="sm" onClick={() => letter(r)}><FileDown size={12} /> Letter</Button>}
                 <RowMenu items={[
                   r.docstatus === 0 && { label: "Edit", icon: Pencil, onClick: () => setModal({ record: r }) },
                   r.docstatus === 1 && { label: "Revise", hint: "Cancel and save a corrected copy", icon: Pencil, onClick: () => setModal({ record: r, revise: true }) },
@@ -658,11 +658,11 @@ function Exits({ onChanged }) {
           { key: "_a", label: "", render: (r) => {
             const e = emps.data?.[r.employee];
             return <div className="flex justify-end gap-1">
-              {r.docstatus === 0 && <Button variant="secondary" className="!px-2 !py-1 text-[11px]" onClick={async () => { if (!(await confirmDialog(`Start the separation checklist for ${r.employee_name || r.employee}?`))) return; try { await frappe.submitDoc(await frappe.getDoc("Employee Separation", r.name)); refresh(); } catch (x) { setMsg({ ok: false, text: errMsg(x, "Couldn't start the checklist.") }); } }}>Start Checklist</Button>}
-              <Button variant="ghost" className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "documents", row: r })}><Paperclip size={12} /> Documents</Button>
-              <Button variant="ghost" className="!px-2 !py-1 text-[11px]" title="Move their team, approvals and projects to someone else" onClick={() => setModal({ kind: "handover", row: r })}><Users size={12} /> Hand Over Work</Button>
-              {e && e.status !== "Left" && <Button variant="ghost" className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "left", row: r, emp: e })}><LogOut size={12} /> Mark as Left</Button>}
-              {e && <Button variant="ghost" className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "cancel", row: r, emp: e })}><Undo2 size={12} /> Cancel Exit</Button>}
+              {r.docstatus === 0 && <Button variant="secondary" size="sm" onClick={async () => { if (!(await confirmDialog(`Start the separation checklist for ${r.employee_name || r.employee}?`))) return; try { await frappe.submitDoc(await frappe.getDoc("Employee Separation", r.name)); refresh(); } catch (x) { setMsg({ ok: false, text: errMsg(x, "Couldn't start the checklist.") }); } }}>Start Checklist</Button>}
+              <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "documents", row: r })}><Paperclip size={12} /> Documents</Button>
+              <Button variant="ghost" size="sm" title="Move their team, approvals and projects to someone else" onClick={() => setModal({ kind: "handover", row: r })}><Users size={12} /> Hand Over Work</Button>
+              {e && e.status !== "Left" && <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "left", row: r, emp: e })}><LogOut size={12} /> Mark as Left</Button>}
+              {e && <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "cancel", row: r, emp: e })}><Undo2 size={12} /> Cancel Exit</Button>}
             </div>;
           } },
         ]} />}

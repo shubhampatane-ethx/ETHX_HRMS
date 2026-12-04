@@ -616,8 +616,8 @@ function HolidayListsTab() {
                     { key: "u", label: "Used By", render: (l) => (usedBy(l.name).length ? <span className="text-[12px]">{usedBy(l.name).join(" · ")}</span> : <span className="text-[var(--color-text-faint)]">Nobody yet</span>) },
                     { key: "a", label: "", render: (l) => (
                       <div className="flex justify-end gap-1">
-                        <Button variant="secondary" className="!px-2.5 !py-1 !text-[12px]" onClick={() => { setMsg(""); setEditing(l.name); }}><Pencil size={12} /> Edit Holidays</Button>
-                        <Button variant="ghost" className="!px-2.5 !py-1 !text-[12px]" onClick={() => { setMsg(""); setUsing(l); }}><Star size={12} /> Use This List</Button>
+                        <Button variant="secondary" size="sm" onClick={() => { setMsg(""); setEditing(l.name); }}><Pencil size={12} /> Edit Holidays</Button>
+                        <Button variant="ghost" size="sm" onClick={() => { setMsg(""); setUsing(l); }}><Star size={12} /> Use This List</Button>
                       </div>
                     ) },
                   ]} />
@@ -746,9 +746,9 @@ function HolListEditor({ doc, lists, onClose, onDone }) {
           <p className="text-[13px] font-semibold text-[var(--color-text)]">Holidays <span className="font-normal text-[var(--color-text-muted)]">({rows.length})</span></p>
           <div className="flex flex-wrap items-center gap-1.5">
             <select aria-label="Copy Holidays from" className={`${inputCls} !w-auto !py-1 text-[12px]`} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}><option value="">Copy from another list…</option>{lists.filter((l) => l.name !== doc.name).map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}</select>
-            {copyFrom && <Button type="button" variant="secondary" className="!px-2.5 !py-1 !text-[12px]" onClick={copy}>Copy</Button>}
-            <Button type="button" variant="secondary" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setPaste(paste === null ? "" : null)}><ClipboardPaste size={12} /> Paste List</Button>
-            <Button type="button" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setRows((l) => [...l, { id: Date.now(), holiday_date: "", description: "" }])}><Plus size={12} /> Add Holiday</Button>
+            {copyFrom && <Button type="button" variant="secondary" size="sm" onClick={copy}>Copy</Button>}
+            <Button type="button" variant="secondary" size="sm" onClick={() => setPaste(paste === null ? "" : null)}><ClipboardPaste size={12} /> Paste List</Button>
+            <Button type="button" size="sm" onClick={() => setRows((l) => [...l, { id: Date.now(), holiday_date: "", description: "" }])}><Plus size={12} /> Add Holiday</Button>
           </div>
         </div>
         {paste !== null && (

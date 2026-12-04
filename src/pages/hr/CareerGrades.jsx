@@ -179,12 +179,12 @@ export function CareerModal({ mode, emp, onClose, onSaved }) {
           {chartTitles.length > 0 && !typed ? (
             <div className="flex gap-2">
               <select className={inputCls} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })}>{chartTitles.map((t) => <option key={t}>{t}</option>)}</select>
-              <Button type="button" variant="ghost" className="shrink-0 !text-[12px]" onClick={() => setCustom(true)}>Type Another</Button>
+              <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => setCustom(true)}>Type Another</Button>
             </div>
           ) : (
             <div className="flex gap-2">
               <input required className={inputCls} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. Technical Consultant" />
-              {chartTitles.length > 0 && <Button type="button" variant="ghost" className="shrink-0 !text-[12px]" onClick={() => { setCustom(false); setF({ ...f, title: chartTitles[0] }); }}>Use Standard Title</Button>}
+              {chartTitles.length > 0 && <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => { setCustom(false); setF({ ...f, title: chartTitles[0] }); }}>Use Standard Title</Button>}
             </div>
           )}
         </Field>

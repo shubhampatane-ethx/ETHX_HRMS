@@ -175,7 +175,7 @@ export function ReleasedTeam({ team, nameOf }) {
         {people.map((p) => (
           <div key={p.key} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] px-3 py-2 text-[12.5px]">
             <span><b className="font-medium text-[var(--color-text)]">{p.name}</b><span className="block text-[11px] text-[var(--color-text-faint)]">{p.role}{p.contractor ? " · contractor: needs a contract covering the new dates" : ""}</span></span>
-            <Link to={`/pm/assignments?assign=1&person=${encodeURIComponent(p.key)}`}><Button variant="secondary" className="!px-2.5 !py-1 !text-[12px]"><UserPlus size={13} /> Assign to New Project</Button></Link>
+            <Link to={`/pm/assignments?assign=1&person=${encodeURIComponent(p.key)}`}><Button variant="secondary" size="sm"><UserPlus size={13} /> Assign to New Project</Button></Link>
           </div>
         ))}
       </div>

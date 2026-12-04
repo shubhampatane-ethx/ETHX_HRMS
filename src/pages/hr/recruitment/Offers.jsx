@@ -157,8 +157,8 @@ function Actions({ o, user, approver, lettersOn, setModal, act }) {
   return (
     <div className="flex flex-wrap justify-end gap-1 whitespace-nowrap">
       {o.docstatus === 0 && <button type="button" title="Edit" className={btn} onClick={() => setModal({ kind: "edit", offer: o })}><Pencil size={14} /></button>}
-      {o.docstatus === 0 && (lettersOn || o.custom_letter_template) && <Button variant={o.custom_letter_template ? "secondary" : "primary"} className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "letter", offer: o.name })}><FileText size={12} /> {o.custom_letter_template ? "Letter" : "Prepare Letter"}</Button>}
-      {["Draft", "Rejected"].includes(s) && <Button variant="secondary" className="!px-2 !py-1 text-[11px]" onClick={async () => {
+      {o.docstatus === 0 && (lettersOn || o.custom_letter_template) && <Button variant={o.custom_letter_template ? "secondary" : "primary"} size="sm" onClick={() => setModal({ kind: "letter", offer: o.name })}><FileText size={12} /> {o.custom_letter_template ? "Letter" : "Prepare Letter"}</Button>}
+      {["Draft", "Rejected"].includes(s) && <Button variant="secondary" size="sm" onClick={async () => {
         if (lettersOn && !o.custom_letter_template) {
           if (await confirmDialog({ title: "Letter Needed", message: `Prepare ${o.applicant_name}'s offer letter first. The HR Manager approves the offer together with its letter.`, confirmLabel: "Prepare Letter" })) setModal({ kind: "letter", offer: o.name });
           return;
@@ -171,15 +171,15 @@ function Actions({ o, user, approver, lettersOn, setModal, act }) {
         <button type="button" title="Reject" className={btn} onClick={() => setModal({ kind: "decide", offer: o, approve: false })}><X size={14} /></button>
       </>}
       {s === "Pending Approval" && !approver && <span className="px-1 text-[11px] text-[var(--color-text-faint)]">Awaiting HR Manager approval</span>}
-      {s === "Approved" && <Button className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "send", offer: o })}><Send size={12} /> Send</Button>}
+      {s === "Approved" && <Button size="sm" onClick={() => setModal({ kind: "send", offer: o })}><Send size={12} /> Send</Button>}
       {o.docstatus === 1 && <a href={o.custom_letter_template ? offerPdfUrl(o) : pdfUrl(o)} title="Offer Letter PDF" className={btn}><FileDown size={14} /></a>}
       {["Sent", "Expired"].includes(s) && <>
-        <Button variant="secondary" className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "response", offer: o })}>Response</Button>
+        <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "response", offer: o })}>Response</Button>
         <button type="button" title="Revise (cancel and create an amended copy)" className={btn} onClick={async () => (await confirmDialog("Revise this offer? It is cancelled and a new draft copy is created, which needs approval again.")) && act(() => reviseOffer(o), "Revised - edit the new draft and send it for approval.")}><RotateCcw size={14} /></button>
       </>}
       {s === "Accepted" && <>
-        <Button className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "hire", offer: o })}><UserPlus size={12} /> Hire</Button>
-        <Button variant="ghost" className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "noshow", offer: o })}>Didn't Join</Button>
+        <Button size="sm" onClick={() => setModal({ kind: "hire", offer: o })}><UserPlus size={12} /> Hire</Button>
+        <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "noshow", offer: o })}>Didn't Join</Button>
       </>}
       {o.docstatus === 0 && <button type="button" title="Delete Draft" className={`${btn} hover:!text-[var(--color-red-hover)]`} onClick={async () => (await confirmDialog("Delete this draft offer?")) && act(() => frappe.deleteDoc("Job Offer", o.name), "Draft deleted.")}><Trash2 size={14} /></button>}
     </div>

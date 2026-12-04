@@ -56,8 +56,8 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
                     </div>
                     {canManage && live && t.status !== "Cancelled" && (
                       <div className="flex items-center gap-1.5">
-                        {!Number(t.is_group) && t.status !== "Completed" && <Button variant="secondary" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setModal({ kind: "assign", task: t })}><UserPlus size={13} /> Assign</Button>}
-                        <Button variant="ghost" className="!px-2.5 !py-1 !text-[12px]" onClick={() => setModal({ kind: "task", task: t })}>Edit</Button>
+                        {!Number(t.is_group) && t.status !== "Completed" && <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "assign", task: t })}><UserPlus size={13} /> Assign</Button>}
+                        <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "task", task: t })}>Edit</Button>
                       </div>
                     )}
                   </div>

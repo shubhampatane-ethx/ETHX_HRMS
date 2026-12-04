@@ -245,10 +245,10 @@ export default function Attendance() {
             {statusFilter || dayFilter ? <>Showing <b className="text-[var(--color-text)]">{shown.length}</b> of {visible.length} days {statusFilter && <StatusPill status={statusFilter} />}{dayFilter && <StatusPill status={parseDate(dayFilter).label} />}</>
               : <>All <b className="text-[var(--color-text)]">{visible.length}</b> days · click a status card, bar or calendar day to filter</>}
           </p>
-          {(statusFilter || dayFilter) && <Button variant="ghost" className="!px-2 !py-1 !text-[12px]" onClick={clearFilters}><X size={12} /> Clear Filter</Button>}
+          {(statusFilter || dayFilter) && <Button variant="ghost" size="sm" onClick={clearFilters}><X size={12} /> Clear Filter</Button>}
         </div>
         {visible.length === 0 ? <div className="flex h-24 items-center justify-center text-[13px] text-[var(--color-text-muted)]">No attendance records found.</div> :
-        shown.length === 0 ? <div className="flex h-24 flex-col items-center justify-center gap-1 text-[13px] text-[var(--color-text-muted)]">No {statusFilter ? statusMeta(statusFilter).label : ""} days in this period.<button type="button" onClick={clearFilters} className="text-[12px] text-[var(--color-red-hover)] hover:underline">Show All Days</button></div> :
+        shown.length === 0 ? <div className="flex h-24 flex-col items-center justify-center gap-1 text-[13px] text-[var(--color-text-muted)]">No {statusFilter ? statusMeta(statusFilter).label : ""} days in this period.<Button type="button" variant="secondary" size="sm" className="mt-1" onClick={clearFilters}>Show All Days</Button></div> :
         <div className="overflow-x-auto"><table className="w-full text-left text-[12.5px]">
           <thead><tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-2)] text-[10.5px] uppercase tracking-wide text-[var(--color-text-faint)]"><th className="whitespace-nowrap px-3.5 py-2.5 font-semibold">Date</th><th className="px-3.5 py-2.5 font-semibold">Status</th><th className="px-3.5 py-2.5 font-semibold">In / Out</th><th className="px-3.5 py-2.5 font-semibold">Hours</th><th className="px-3.5 py-2.5 font-semibold">Company</th><th className="w-28 px-3.5 py-2.5" /></tr></thead>
           <tbody>

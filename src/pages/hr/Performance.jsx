@@ -179,7 +179,7 @@ function Appraisals() {
           { key: "avg_feedback_score", label: "Feedback", render: (a) => pct(a.avg_feedback_score) },
           { key: "final_score", label: "Final", render: (a) => <b>{pct(a.final_score)}</b> },
           { key: "status", label: "Status", render: (a) => <StatusPill status={a.docstatus === 1 ? "Submitted" : "Draft"} /> },
-          { key: "_a", label: "", render: (a) => (a.docstatus === 0 ? <Button variant="secondary" className="!px-2 !py-1 text-[11px]" onClick={() => submit(a)}>Submit</Button> : null) },
+          { key: "_a", label: "", render: (a) => (a.docstatus === 0 ? <Button variant="secondary" size="sm" onClick={() => submit(a)}>Submit</Button> : null) },
         ]} />}
       </Async>
       <p className="mt-3 text-[11px] text-[var(--color-text-faint)]">Employees complete their self-appraisal and managers provide feedback in the HR workspace - scores update here automatically.</p>

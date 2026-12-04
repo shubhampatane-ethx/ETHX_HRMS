@@ -45,7 +45,7 @@ export default function Interviews() {
       <div className="flex justify-end gap-1">
         <IcsButton interview={i} applicantName={i.applicant?.applicant_name} />
         {i.applicant && <button type="button" title="Reschedule" onClick={() => setModal({ kind: "reschedule", interview: i })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Pencil size={14} /></button>}
-        <Button variant="secondary" className="!px-2 !py-1 text-[11px]" onClick={() => setModal({ kind: "decide", interview: i })}><Gavel size={12} /> Decide</Button>
+        <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "decide", interview: i })}><Gavel size={12} /> Decide</Button>
       </div>
     ) : null },
   ];

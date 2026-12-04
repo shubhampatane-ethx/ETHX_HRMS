@@ -693,11 +693,11 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
           <div className="flex flex-wrap items-center gap-1.5">
             {editable ? (
               <>
-                <Button type="button" variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={() => change((v) => [...v, newRow()])}><Plus size={13} /> Add Line</Button>
-                <Button type="button" variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={() => fillFromAssignments(false)} disabled={waiting || !assignments.length} title="Lines and hours from the projects you're assigned to"><Wand2 size={13} /> From My Assignments ({assignments.length})</Button>
-                <Button type="button" variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={copyLastWeek} disabled={Boolean(busy) || waiting}><Copy size={13} /> {busy === "copy" ? "Copying…" : "Copy Last Week"}</Button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => change((v) => [...v, newRow()])}><Plus size={13} /> Add Line</Button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => fillFromAssignments(false)} disabled={waiting || !assignments.length} title="Lines and hours from the projects you're assigned to"><Wand2 size={13} /> From My Assignments ({assignments.length})</Button>
+                <Button type="button" variant="secondary" size="sm" onClick={copyLastWeek} disabled={Boolean(busy) || waiting}><Copy size={13} /> {busy === "copy" ? "Copying…" : "Copy Last Week"}</Button>
                 <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden" onChange={importCsv} />
-                <Button type="button" variant="ghost" className="!px-2.5 !py-1 text-[12px]" onClick={() => fileInput.current?.click()}><Upload size={13} /> Import CSV</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => fileInput.current?.click()}><Upload size={13} /> Import CSV</Button>
               </>
             ) : <span className="text-[12px] text-[var(--color-text-muted)]">{sheet?.name}</span>}
           </div>

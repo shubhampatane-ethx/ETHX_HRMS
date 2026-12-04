@@ -64,7 +64,7 @@ export function KraReviews() {
                 { key: "manager", label: "People Manager", render: (r) => r.manager_user || <span className="text-[var(--color-amber)]">Not set</span> },
                 { key: "status", label: "Stage", render: (r) => <span><StagePill stage={r.status} /><span className="block text-[11px] text-[var(--color-text-faint)]">{nextStep(r)}</span></span> },
                 { key: "final", label: "Final Rating", render: (r) => <RatingCell r={r} /> },
-                { key: "_a", label: "", render: (r) => <Button variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={() => setOpen(r)}>Open</Button> },
+                { key: "_a", label: "", render: (r) => <Button variant="secondary" size="sm" onClick={() => setOpen(r)}>Open</Button> },
               ]} />
             </Panel>
             {open && <HrReviewModal row={open} onClose={() => setOpen(null)} onSaved={(text) => { setOpen(null); setMsg(text); all.reload(); }} />}
@@ -215,7 +215,7 @@ export function KraTemplates() {
               { key: "areas", label: "KPI Areas", render: (t) => <span className="text-[11.5px]">{[...new Set(t.items.map((r) => r.area))].map((a) => { const w = t.items.filter((r) => r.area === a && !Number(r.not_applicable)).reduce((n, r) => n + Number(r.weight || 0), 0); return `${a} ${w}%`; }).join(" · ")}</span> },
               { key: "total", label: "Total", render: (t) => { const w = t.items.reduce((n, r) => n + (Number(r.not_applicable) ? 0 : Number(r.weight) || 0), 0); return <span className={Math.abs(w - 100) > 0.01 ? "font-medium text-[var(--color-red-hover)]" : "text-[var(--color-green)]"}>{Math.round(w * 100) / 100}%</span>; } },
               { key: "status", label: "", render: (t) => (Number(t.disabled) ? <span className="text-[11px] text-[var(--color-text-faint)]">Disabled</span> : null) },
-              { key: "_a", label: "", render: (t) => <div className="flex justify-end gap-1.5"><Button variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={() => setEdit({ template: t })}><Pencil size={13} /> Edit</Button><RowMenu items={[{ label: "Copy as New Template", icon: Copy, onClick: () => setEdit({ template: null, copyOf: t }) }]} /></div> },
+              { key: "_a", label: "", render: (t) => <div className="flex justify-end gap-1.5"><Button variant="secondary" size="sm" onClick={() => setEdit({ template: t })}><Pencil size={13} /> Edit</Button><RowMenu items={[{ label: "Copy as New Template", icon: Copy, onClick: () => setEdit({ template: null, copyOf: t }) }]} /></div> },
             ]} />
             {edit && <TemplateModal {...edit} onClose={() => setEdit(null)} onSaved={(text) => { setEdit(null); setMsg(text); list.reload(); }} />}
           </Panel>

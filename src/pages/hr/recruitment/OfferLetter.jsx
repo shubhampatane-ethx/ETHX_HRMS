@@ -292,10 +292,10 @@ export function LetterTemplatesModal({ onClose, uploaded, company }) {
                       </div>
                       <p className="line-clamp-2 text-[12px] text-[var(--color-text-muted)]">Email: {t.email_subject || "—"}</p>
                       <div className="mt-auto flex flex-wrap gap-2">
-                        <Button variant="secondary" className="!px-2.5 !py-1 text-[12px]" onClick={() => setEditing({ template: t })}><Pencil size={13} /> Edit</Button>
-                        <Button variant="ghost" className="!px-2.5 !py-1 text-[12px]" onClick={() => setEditing({ copy: t })}><Copy size={13} /> Duplicate</Button>
-                        <Button variant="ghost" className="!px-2.5 !py-1 text-[12px]" onClick={() => openPreviewTab(letterDocument(t, fill(t.body, computedValues({ ...SAMPLE(t.company), template: t }))))}><ExternalLink size={13} /> Preview</Button>
-                        <Button variant="ghost" className="ml-auto !px-2 !py-1 text-[12px] hover:!text-[var(--color-red-hover)]" onClick={() => remove(t)} aria-label={`Delete ${t.template_name}`}><Trash2 size={13} /></Button>
+                        <Button variant="secondary" size="sm" onClick={() => setEditing({ template: t })}><Pencil size={13} /> Edit</Button>
+                        <Button variant="ghost" size="sm" onClick={() => setEditing({ copy: t })}><Copy size={13} /> Duplicate</Button>
+                        <Button variant="ghost" size="sm" onClick={() => openPreviewTab(letterDocument(t, fill(t.body, computedValues({ ...SAMPLE(t.company), template: t }))))}><ExternalLink size={13} /> Preview</Button>
+                        <Button variant="ghost" size="sm" className="ml-auto hover:!text-[var(--color-red-hover)]" onClick={() => remove(t)} aria-label={`Delete ${t.template_name}`}><Trash2 size={13} /></Button>
                       </div>
                     </div>
                   ))}

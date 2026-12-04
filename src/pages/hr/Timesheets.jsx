@@ -336,7 +336,7 @@ export function Detail({ sheet, onClose, onChanged, readOnly = false, onlyProjec
               <div className="text-[12.5px] text-[var(--color-text)]"><b className="font-medium">{g.label}</b> · {g.hours.toFixed(2)} h<span className="ml-2 text-[11px] text-[var(--color-text-faint)]">Approver: {g.manager || "HR"}</span></div>
               <div className="flex items-center gap-2">
                 {fieldsMode && submitted && <span className="text-[11px]" style={{ color: g.pending ? LINE_TONE.Pending : LINE_TONE.Approved }}>{g.pending ? "Pending" : "Approved"}</span>}
-                {canAct && !mode && g.mine && g.pending && fieldsMode && status !== "finalized" && groups.length > 1 && <Button variant="secondary" className="!px-2 !py-1 text-[11px]" onClick={() => start("approve", [g.key])}><Check size={12} /> Approve {g.label}</Button>}
+                {canAct && !mode && g.mine && g.pending && fieldsMode && status !== "finalized" && groups.length > 1 && <Button variant="secondary" size="sm" onClick={() => start("approve", [g.key])}><Check size={12} /> Approve {g.label}</Button>}
               </div>
             </div>
             <table className="w-full text-left text-[12px]">

@@ -34,20 +34,24 @@ export function Field({ label, hint, children }) {
 
 export function PageHeader({ icon: Icon, avatar, title, subtitle, actions }) {
   return (
-    <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4">
-      <div className="flex items-center gap-3">
+    <section
+      className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+      style={{ backgroundImage: "linear-gradient(90deg, color-mix(in srgb, var(--color-red-wash) 70%, transparent), transparent 55%)" }}
+    >
+      <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-[var(--color-red)]" />
+      <div className="flex min-w-0 items-center gap-4">
         {avatar}
         {!avatar && Icon && (
-          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--color-red-wash)] text-[var(--color-red-hover)]">
-            <Icon size={18} strokeWidth={1.9} />
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--color-red)_25%,transparent)] bg-[var(--color-surface)] text-[var(--color-red-hover)] shadow-sm">
+            <Icon size={20} strokeWidth={1.9} />
           </span>
         )}
-        <div>
-          <h2 className="text-[15px] font-semibold text-[var(--color-text)]">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{subtitle}</p>}
+        <div className="min-w-0">
+          <h1 className="text-[18px] font-semibold leading-tight tracking-tight text-[var(--color-text)]">{title}</h1>
+          {subtitle && <p className="mt-1 max-w-3xl text-[12.5px] leading-relaxed text-[var(--color-text-muted)]">{subtitle}</p>}
         </div>
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </section>
   );
 }
@@ -56,12 +60,12 @@ export function Panel({ title, hint, action, children, className = "" }) {
   return (
     <section className={`rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 ${className}`}>
       {(title || action) && (
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-[13px] font-semibold text-[var(--color-text)]">{title}</h3>
-            {hint && <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{hint}</p>}
+        <div className="-mx-5 -mt-1 mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-5 pb-3.5">
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 text-[14px] font-semibold tracking-tight text-[var(--color-text)]"><span aria-hidden className="h-3.5 w-[3px] rounded-full bg-[var(--color-red)]" />{title}</h2>
+            {hint && <p className="mt-1 pl-[11px] text-[12px] leading-relaxed text-[var(--color-text-muted)]">{hint}</p>}
           </div>
-          {action}
+          {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
         </div>
       )}
       {children}
@@ -194,7 +198,7 @@ export function Tabs({ tabs, value, onChange }) {
 }
 
 export const chipCls = (active) =>
-  `shrink-0 rounded-md border px-2.5 py-1 text-[12px] transition-colors ${active ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`;
+  `inline-flex h-8 shrink-0 items-center gap-1 rounded-md border px-3 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-red)]/40 ${active ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-muted)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-text)]"}`;
 
 /** The app's standard table: framed, with a shaded header row. columns: [{ key, label, render?, className? }] */
 /** `onRowClick` makes each whole row open its record (by click, or Enter / Space when focused). */

@@ -105,7 +105,7 @@ function StepRow({ s, lane, action, onUndo, busy, compact, last }) {
 
 function CurrentAction({ s, st, applicant, interviews, employee, approver, onComplete, onSchedule, onOffer, onOpenOffer, onHire, onReject }) {
   const pending = (interviews || []).filter((i) => i.docstatus === 0);
-  const btn = (label, onClick, opts = {}) => <Button type="button" variant={opts.variant || "primary"} className="!px-3 !py-1.5 !text-[12px]" onClick={onClick} disabled={opts.disabled}>{opts.icon}{label}</Button>;
+  const btn = (label, onClick, opts = {}) => <Button type="button" variant={opts.variant || "primary"} size="sm" onClick={onClick} disabled={opts.disabled}>{opts.icon}{label}</Button>;
   const manual = <button type="button" onClick={onComplete} className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface-2)] px-2 text-[11px] font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-red-deep)]">Mark Done Manually</button>;
   const row = (...xs) => <div className="flex flex-wrap items-center gap-2">{xs}</div>;
   switch (s.id) {
@@ -334,7 +334,7 @@ export function RequirementList({ openings, onChanged }) {
           <div key={o.name} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] px-3 py-2.5">
             <span className="min-w-0 text-[13px]"><Link to={`/hr/recruitment/openings/${enc(o.name)}`} className="font-medium text-[var(--color-text)] hover:underline">{o.job_title}</Link> <HiringTypeBadge rec={o} />
               <span className="block text-[11.5px] text-[var(--color-text-muted)]">{s ? `${s.joined} of ${s.vacancies || "?"} filled · ${s.accepted} accepted, not joined yet · ${s.candidates} candidate(s)` : "Checking…"}</span></span>
-            {s && (s.filled ? <Button className="!px-3 !py-1.5 !text-[12px]" disabled={busy === o.name} onClick={() => close(o)}>{busy === o.name ? "Closing…" : "All Filled · Close Requirement"}</Button>
+            {s && (s.filled ? <Button size="sm" disabled={busy === o.name} onClick={() => close(o)}>{busy === o.name ? "Closing…" : "All Filled · Close Requirement"}</Button>
               : <span className="text-[12px] text-[var(--color-text-muted)]">Keep open · {s.open} position(s) left</span>)}
           </div>
         );

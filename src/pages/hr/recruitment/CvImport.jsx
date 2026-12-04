@@ -216,7 +216,7 @@ export function CvImport({ openings, onDone }) {
                       {it.v !== "imported" && !importing && <button type="button" title="Remove This CV from the List" onClick={() => removeRow(it.id)} className="inline-flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2 py-1 text-[11.5px] text-[var(--color-text-muted)] hover:border-[var(--color-red-hover)] hover:text-[var(--color-red-hover)]"><Trash2 size={12} /> Remove</button>}
                     </div>
                   </div>
-                  {it.v === "notcv" && <div className="mt-2"><Button type="button" variant="ghost" className="!px-2 !py-1 !text-[12px]" onClick={() => patch(it.id, { keep: true })}>It Is a CV - Import It</Button></div>}
+                  {it.v === "notcv" && <div className="mt-2"><Button type="button" variant="ghost" size="sm" onClick={() => patch(it.id, { keep: true })}>It Is a CV - Import It</Button></div>}
                   {it.dupKind === "contact" && it.v !== "imported" && (
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       {[["skip", "Skip It"], ["update", "Add as a New CV Version"], ["import", "Import as a Separate Candidate"]].map(([a, l]) => (
