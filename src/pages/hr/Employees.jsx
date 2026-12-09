@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Check, ChevronRight, Copy, HardHat, Plus, RefreshCw, Search, Users, UsersRound, Network } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Copy, HardHat, Plus, RefreshCw, Search, Users, UsersRound, Network, Trash2 } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { dmy, errMsg, isoDate, useAsync } from "../../lib/employeePortal";
 import { useAuth } from "../../context/AuthContext";
@@ -11,6 +11,7 @@ import { Field, Grid, inputCls, Modal, Notice, PageHeader, SwitchBar } from "../
 import { TRACKS } from "../../lib/gradeChart";
 import { EMP_WORK_MODES, OFFICE_FILTER } from "../../lib/workMode";
 import CareerGrades from "./CareerGrades";
+import RecycleBin from "./RecycleBin";
 import { ensureDepartment, ensureDesignation } from "../../lib/careerProgress";
 import { isStandardDesignation, STANDARD_DESIGNATIONS } from "../../lib/designations";
 import { createContractor } from "../../lib/contractors";
@@ -402,7 +403,7 @@ export default function Employees({ contractorsOnly = false, group = null }) {
   // ?open=EMP-0001 (from the app-wide search) opens that person's details once the list has loaded.
   const [params, setParams] = useSearchParams();
   const openId = params.get("open");
-  const view = !contractorsOnly && !embedded && params.get("view") === "grades" ? "grades" : "list";
+  const view = !contractorsOnly && !embedded && params.get("view") === "grades" ? "grades" : !contractorsOnly && !embedded && params.get("view") === "bin" ? "bin" : "list";
   useEffect(() => {
     if (!openId || !employees.length) return;
     const row = employees.find((e) => e.name === openId);
@@ -411,7 +412,7 @@ export default function Employees({ contractorsOnly = false, group = null }) {
   }, [openId, employees, setParams]);
 
   async function removeEmployee(employee) {
-    if (!(await confirmDialog(`Delete ${employee.employee_name || employee.name}? This cannot be undone.`))) return;
+    if (!(await confirmDialog(`Delete ${employee.employee_name || employee.name}? The record moves to the Recycle Bin, where it can be restored.`))) return;
     try {
       await frappe.deleteDoc("Employee", employee.name);
       setDetail(null);
@@ -438,8 +439,8 @@ export default function Employees({ contractorsOnly = false, group = null }) {
       {!profile && <>
       <PageHeader
         icon={contractorsOnly || who === "contractors" ? HardHat : Users}
-        title={view === "grades" ? "Grades & Roles" : contractorsOnly || who === "contractors" ? "Contractors" : who === "all" ? "All People" : "Employees"}
-        subtitle={view === "grades" ? "The career grades, tracks and titles used on employee records." : contractorsOnly || who === "contractors" ? "People who work on projects but aren't staff. Give them a role on a project under Assignments." : "Create and maintain employee records, and give each employee a sign-in for the employee portal."}
+        title={view === "bin" ? "Recycle Bin" : view === "grades" ? "Grades & Roles" : contractorsOnly || who === "contractors" ? "Contractors" : who === "all" ? "All People" : "Employees"}
+        subtitle={view === "bin" ? "Deleted employees and logins, kept so they can be restored." : view === "grades" ? "The career grades, tracks and titles used on employee records." : contractorsOnly || who === "contractors" ? "People who work on projects but aren't staff. Give them a role on a project under Assignments." : "Create and maintain employee records, and give each employee a sign-in for the employee portal."}
         actions={<>
           <Button variant="secondary" onClick={load} disabled={state === "loading"}><RefreshCw size={14} className={state === "loading" ? "animate-spin" : ""} /> Refresh</Button>
           {!contractorsOnly && <Link to="/hr/employee-groups"><Button variant="secondary"><Users size={14} /> Employee Groups</Button></Link>}
@@ -450,19 +451,21 @@ export default function Employees({ contractorsOnly = false, group = null }) {
 
       {/* One switch: who is listed, or the grades they're placed on. */}
       {!contractorsOnly && !embedded && (
-        <SwitchBar label="Who to list" value={view === "grades" ? "grades" : who}
+        <SwitchBar label="Who to list" value={view === "grades" || view === "bin" ? view : who}
           onChange={(id) => {
-            setParams((p) => { const next = new URLSearchParams(p); if (id === "grades") next.set("view", "grades"); else next.delete("view"); return next; });
-            if (id !== "grades") { setWho(id); setPage(1); }
+            setParams((p) => { const next = new URLSearchParams(p); if (id === "grades" || id === "bin") next.set("view", id); else next.delete("view"); return next; });
+            if (id !== "grades" && id !== "bin") { setWho(id); setPage(1); }
           }}
           options={[
             { id: "all", label: "All People", icon: UsersRound, count: state === "ready" ? counts.all : null },
             { id: "staff", label: "Employees", icon: Users, count: state === "ready" ? counts.staff : null },
             { id: "contractors", label: "Contractors", icon: HardHat, count: state === "ready" ? counts.contractors : null },
             { id: "grades", label: "Grades & Roles", icon: Network },
+            { id: "bin", label: "Recycle Bin", icon: Trash2 },
           ]} />
       )}
       {view === "grades" && <CareerGrades />}
+      {view === "bin" && <RecycleBin onRestored={load} />}
       </>}
 
       {formOpen && companies.data && <HrRecordForm modal title={editing ? `Edit Employee · ${employees.find((r) => r.name === editing)?.employee_name || editing}` : "New Employee"} doctype="Employee" fields={withCompanies(editing ? FIELDS : NEW_FIELDS, companies.data)} recordName={editing} defaults={companies.data.length === 1 ? { company: companies.data[0] } : undefined} validate={validateEmployee} preview={!editing} afterSave={editing ? undefined : createLoginAfterSave} onCancel={closeForm} onSaved={(saved, extra) => { closeForm(); load(); reportLogin(saved, extra); }} />}
@@ -653,7 +656,7 @@ function RemoveModal({ employee, onClose, onDone }) {
           setBusy(false);
           return;
         }
-        onDone(`${name}'s employee record ${employee.name} has been deleted.${loginDone}`);
+        onDone(`${name}'s employee record ${employee.name} has been moved to the Recycle Bin.${loginDone}`);
       } else {
         await noteOn(employee.name, shared ? `Login unlinked; it belongs to ${otherNames}` : "Portal access closed after leaving");
         onDone(`${employee.name} is kept as Left with its history.${employee.user_id ? (shared ? ` It is no longer linked to the login, which stays with ${otherNames}.` : ` ${name} can no longer sign in.`) : ""}`);
@@ -676,7 +679,7 @@ function RemoveModal({ employee, onClose, onDone }) {
       <form onSubmit={submit} className="space-y-3 text-[13px] text-[var(--color-text)]">
         {shared && <Notice tone="info">Their login ({employee.user_id}) is also used by the active record {clash.map(recordLabel).join(", ")}, so it won't be disabled.</Notice>}
         {choice("disable", "Close Access, Keep Records (Recommended)", `${!employee.user_id ? "" : shared ? `Unlinks the login from this old record. ` : `Disables the portal login (${employee.user_id}). `}The record stays as Left, with attendance, leave and payroll history intact.`)}
-        {choice("delete", "Delete Employee Permanently", "Removes the employee record. ERPNext refuses this if they have any history. This cannot be undone.")}
+        {choice("delete", "Delete Employee (Recycle Bin)", "Removes the employee record and keeps a copy in the Recycle Bin, so it can be restored. ERPNext refuses this if they have any history.")}
         {deleting && <Field label={`Type ${employee.name} to Confirm`}><input className={inputCls} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={employee.name} /></Field>}
         {err && <Notice>{err}</Notice>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || others.loading || (deleting && typed.trim() !== employee.name)}>{busy ? "Working…" : deleting ? "Delete Employee" : "Close Access"}</Button></div>

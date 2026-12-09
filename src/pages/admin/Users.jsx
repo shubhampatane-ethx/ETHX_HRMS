@@ -414,7 +414,7 @@ function HRUserModal({ user, onClose, onChanged, onEdit }) {
     doc.enabled ? { message: `Disable ${user.full_name || user.name}'s account? They won't be able to sign in.`, danger: true, confirmLabel: "Disable" } : `Enable ${user.full_name || user.name}'s account?`);
   const reset = () => run("pwd", async () => { await frappe.updateDoc("User", user.name, { new_password: pwd }); setPwd(""); }, "Password changed.", `Set a new password for ${user.full_name || user.name}?`);
   const remove = async () => {
-    if (!(await confirmDialog(`Delete ${user.full_name || user.name} permanently? Disabling the account is usually safer.`))) return;
+    if (!(await confirmDialog(`Delete ${user.full_name || user.name} ? It moves to the Recycle Bin (HR › Employees) and can be restored; disabling the account is usually safer.`))) return;
     setBusy("delete");
     setError("");
     try {

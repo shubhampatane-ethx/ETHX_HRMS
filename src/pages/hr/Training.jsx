@@ -212,18 +212,26 @@ function ProgramModal({ program, onClose, onSaved }) {
     setBusy(true);
     try {
       const body = { company: f.company, trainer_name: f.trainer || "", description: f.description || f.name, status: f.status };
-      if (program) await frappe.updateDoc("Training Program", program.name, body);
-      else await frappe.createDoc("Training Program", { training_program: f.name.trim(), ...body });
+      const wanted = f.name.trim();
+      if (program) {
+        // The program's name is its ID: a corrected spelling renames the record, so the events that use it follow.
+        const current = program.name;
+        if (wanted && wanted !== current) {
+          if (!(await confirmDialog(`Rename "${current}" to "${wanted}"? Events that use this program are updated too.`))) { setBusy(false); return; }
+          await frappe.callMethod("frappe.client.rename_doc", { doctype: "Training Program", old_name: current, new_name: wanted });
+        }
+        await frappe.updateDoc("Training Program", wanted || current, { ...body, training_program: wanted || current });
+      } else await frappe.createDoc("Training Program", { training_program: f.name.trim(), ...body });
       onSaved();
     } catch (x) {
-      setErr(errMsg(x, "Couldn't create the program."));
+      setErr(errMsg(x, program ? "Couldn't save the program." : "Couldn't create the program."));
       setBusy(false);
     }
   }
   return (
     <Modal title={program ? `Edit ${program.training_program || program.name}` : "New Training Program"} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        <Field label="Program Name"><input required disabled={Boolean(program)} className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Oracle Fusion SCM bootcamp" /></Field>
+        <Field label="Program Name"><input required className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Oracle Fusion SCM bootcamp" /></Field>
         {program && <Field label="Status"><select className={inputCls} value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{["Scheduled", "Completed", "Cancelled"].map((s) => <option key={s}>{s}</option>)}</select></Field>}
         <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />
         <Field label="Trainer"><input className={inputCls} value={f.trainer} onChange={(e) => setF({ ...f, trainer: e.target.value })} /></Field>

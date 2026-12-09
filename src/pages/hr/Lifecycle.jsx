@@ -6,12 +6,12 @@
 // The Overview and Employee History tabs put those records together per employee: a career timeline from joining to
 // today, with every change shown as before → after, so HR can see how anyone got to where they are.
 import { useMemo, useRef, useState } from "react";
-import { ArrowRightLeft, CalendarClock, FileDown, FilePen, History, LogOut, Paperclip, Pencil, Plus, Search, TrendingUp, Undo2, Upload, UserCheck, UserMinus, Users } from "lucide-react";
+import { ArrowRightLeft, CalendarClock, FileDown, FilePen, History, ListChecks, LogOut, Paperclip, Trash2, Pencil, Plus, Search, TrendingUp, Undo2, Upload, UserCheck, UserMinus, Users } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { Async, Empty, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, Stat, StatusPill, Tabs } from "../../components/employee/EmployeeShell";
 import { dmy, errMsg, isoDate, listTry, money, useAsync } from "../../lib/employeePortal";
-import { confirmDialog } from "../../components/ui/dialogs";
+import { alertDialog, confirmDialog } from "../../components/ui/dialogs";
 import { FileList } from "../../components/ui/FileList";
 import { HandoverModal } from "../../components/Handover";
 import { RowMenu } from "../../components/ui/RowMenu";
@@ -645,7 +645,7 @@ function Exits({ onChanged }) {
   const [msg, setMsg] = useState(null);
 
   return (
-    <Panel action={<div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setModal({ kind: "templates" })}><Paperclip size={14} /> Template Documents</Button><Button onClick={() => setModal({ kind: "new" })}><Plus size={14} /> Start Exit</Button></div>}>
+    <Panel action={<div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setModal({ kind: "templates" })}><ListChecks size={14} /> Checklist Templates</Button><Button onClick={() => setModal({ kind: "new" })}><Plus size={14} /> Start Exit</Button></div>}>
       {msg && <div className="mb-3"><Notice tone={msg.ok ? "info" : "error"}>{msg.text}</Notice></div>}
       <Async state={list}>
         {(rows) => <Grid rows={rows} empty="No exits in progress." columns={[
@@ -658,7 +658,7 @@ function Exits({ onChanged }) {
           { key: "_a", label: "", render: (r) => {
             const e = emps.data?.[r.employee];
             return <div className="flex justify-end gap-1">
-              {r.docstatus === 0 && <Button variant="secondary" size="sm" onClick={async () => { if (!(await confirmDialog(`Start the separation checklist for ${r.employee_name || r.employee}?`))) return; try { await frappe.submitDoc(await frappe.getDoc("Employee Separation", r.name)); refresh(); } catch (x) { setMsg({ ok: false, text: errMsg(x, "Couldn't start the checklist.") }); } }}>Start Checklist</Button>}
+              {r.docstatus === 0 && <Button variant="secondary" size="sm" onClick={async () => { if (!(await confirmDialog(`Start the separation checklist for ${r.employee_name || r.employee}?`))) return; try { await frappe.submitDoc(await frappe.getDoc("Employee Separation", r.name)); refresh(); } catch (x) { const text = errMsg(x, "Couldn't start the checklist."); setMsg({ ok: false, text }); alertDialog({ tone: "error", message: `${text} Check that each task has a role or person, or pick a template under Checklist Templates.` }); } }}>Start Checklist</Button>}
               <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "documents", row: r })}><Paperclip size={12} /> Documents</Button>
               <Button variant="ghost" size="sm" title="Move their team, approvals and projects to someone else" onClick={() => setModal({ kind: "handover", row: r })}><Users size={12} /> Hand Over Work</Button>
               {e && e.status !== "Left" && <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "left", row: r, emp: e })}><LogOut size={12} /> Mark as Left</Button>}
@@ -725,15 +725,102 @@ function AttachedDocuments({ doctype, name, empty }) {
   );
 }
 
-/** Documents kept on an exit checklist template. Each new exit that uses the template gets a copy of them. */
+const TEMPLATE_ROLES = ["HR Manager", "HR User", "System Manager", "Projects Manager", "Accounts User", "Employee"];
+const blankTask = () => ({ activity_name: "", kind: "role", role: "HR Manager", user: "", begin_on: 0, duration: 3, description: "" });
+
+/** Exit checklist templates: the tasks every exit using the template gets, each owned by a role or a person. */
 function TemplateDocumentsModal({ onClose }) {
-  const [template, setTemplate] = useState("");
+  const list = useAsync(() => listTry("Employee Separation Template", { fields: ["name", "modified"], orderBy: "modified desc", limit: 0 }, ["name"]), []);
+  const [edit, setEdit] = useState(null); // null | { name?: string }
+  if (edit) return <TemplateEditor name={edit.name} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); list.reload(); }} />;
   return (
-    <Modal title="Exit Checklist Template Documents" onClose={onClose} wide>
+    <Modal title="Exit Checklist Templates" onClose={onClose} wide>
       <div className="space-y-4">
-        <LinkField label="Exit Checklist Template" linkDoctype="Employee Separation Template" value={template} onChange={setTemplate} frappe={frappe} />
-        {template ? <AttachedDocuments key={template} doctype="Employee Separation Template" name={template} empty="No documents on this template yet." /> : <p className="text-[13px] text-[var(--color-text-muted)]">Choose a template to add its documents. Every new exit that uses it gets a copy.</p>}
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[13px] text-[var(--color-text-muted)]">A template lists the tasks of an exit and who does each one. Pick it when you start an exit; without one, the standard clearance is used.</p>
+          <Button onClick={() => setEdit({})}><Plus size={14} /> New Template</Button>
+        </div>
+        <Async state={list}>
+          {(rows) => <Grid rows={rows} empty="No templates yet. Create one to reuse your own checklist." columns={[
+            { key: "name", label: "Template", render: (r) => <button type="button" className="font-medium hover:underline" onClick={() => setEdit({ name: r.name })}>{r.name}</button> },
+            { key: "_a", label: "", render: (r) => <div className="flex justify-end"><Button variant="ghost" size="sm" onClick={() => setEdit({ name: r.name })}><Pencil size={12} /> Edit</Button></div> },
+          ]} />}
+        </Async>
       </div>
+    </Modal>
+  );
+}
+
+function TemplateEditor({ name, onClose, onSaved }) {
+  const [title, setTitle] = useState(name || "");
+  const [tasks, setTasks] = useState(name ? null : [
+    { ...blankTask(), activity_name: "Manager: Handover and Final Time", description: "Hand over work and projects; approve the final timesheet." },
+    { ...blankTask(), activity_name: "Admin: Verify Assets and Record Receipt", role: "HR User", description: "Collect company assets and record their return." },
+    { ...blankTask(), activity_name: "IT: Revoke Access at Cut-off", role: "System Manager", description: "Disable the login and system access on the last working day." },
+    { ...blankTask(), activity_name: "Payroll: Review Final Dues and Benefits", description: "Full and final settlement: salary, leave encashment, benefits." },
+  ]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const loaded = useAsync(async () => {
+    if (!name) return null;
+    const t = await frappe.getDoc("Employee Separation Template", name);
+    setTasks((t.activities || []).map((a) => ({ activity_name: a.activity_name || "", kind: a.user ? "user" : "role", role: a.role || "HR Manager", user: a.user || "", begin_on: a.begin_on || 0, duration: a.duration || 3, description: a.description || "" })));
+    return t;
+  }, [name]);
+  const set = (i, patch) => setTasks((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  async function submit(e) {
+    e.preventDefault();
+    const label = title.trim();
+    if (!label) return setErr("Give the template a name.");
+    const rows = (tasks || []).filter((t) => t.activity_name.trim());
+    if (!rows.length) return setErr("Add at least one task.");
+    if (rows.some((t) => t.kind === "user" && !t.user)) return setErr("Choose the person for each task that belongs to a person.");
+    setBusy(true);
+    setErr("");
+    const activities = rows.map((t) => ({ activity_name: t.activity_name.trim(), role: t.kind === "role" ? t.role : null, user: t.kind === "user" ? t.user : null, begin_on: Number(t.begin_on) || 0, duration: Number(t.duration) || 1, description: t.description || "" }));
+    try {
+      if (name) await frappe.updateDoc("Employee Separation Template", name, { activities });
+      else {
+        const company = (await frappe.getList("Company", { fields: ["name"], limit: 1 }).catch(() => []))[0]?.name;
+        await frappe.createDoc("Employee Separation Template", { __newname: label, company, activities });
+      }
+      onSaved();
+    } catch (x) {
+      setErr(errMsg(x, "Couldn't save the template."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={name ? `Edit Template · ${name}` : "New Exit Checklist Template"} onClose={onClose} wide>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Template Name"><input required disabled={Boolean(name)} className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Staff Exit Clearance" /></Field>
+        <div className="space-y-3">
+          <div className="text-[12px] font-medium text-[var(--color-text-muted)]">Tasks</div>
+          {!tasks ? <p className="text-[13px] text-[var(--color-text-muted)]">Loading…</p> : tasks.map((t, i) => (
+            <div key={i} className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
+              <div className="flex items-start gap-2">
+                <input className={inputCls} aria-label="Task" value={t.activity_name} onChange={(e) => set(i, { activity_name: e.target.value })} placeholder="Task, e.g. Return laptop and ID card" />
+                <Button type="button" variant="ghost" size="sm" aria-label="Remove task" onClick={() => setTasks((rows) => rows.filter((_, j) => j !== i))}><Trash2 size={13} /></Button>
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <select aria-label="Owned by" className={inputCls} value={t.kind} onChange={(e) => set(i, { kind: e.target.value })}><option value="role">Owned by a Role</option><option value="user">Owned by a Person</option></select>
+                {t.kind === "role"
+                  ? <select aria-label="Role" className={inputCls} value={t.role} onChange={(e) => set(i, { role: e.target.value })}>{TEMPLATE_ROLES.map((r) => <option key={r}>{r}</option>)}</select>
+                  : <LinkField label="" linkDoctype="User" value={t.user} onChange={(v) => set(i, { user: v })} frappe={frappe} />}
+                <input type="number" min="0" aria-label="Starts after (days)" title="Starts this many days after the exit begins" className={inputCls} value={t.begin_on} onChange={(e) => set(i, { begin_on: e.target.value })} placeholder="Starts after (days)" />
+                <input type="number" min="1" aria-label="Duration (days)" title="Days to finish it" className={inputCls} value={t.duration} onChange={(e) => set(i, { duration: e.target.value })} placeholder="Duration (days)" />
+              </div>
+              <input className={inputCls} aria-label="Details" value={t.description} onChange={(e) => set(i, { description: e.target.value })} placeholder="Details (optional)" />
+            </div>
+          ))}
+          {tasks && <Button type="button" variant="secondary" onClick={() => setTasks((rows) => [...rows, blankTask()])}><Plus size={14} /> Add Task</Button>}
+        </div>
+        {name && <div className="space-y-2"><div className="text-[12px] font-medium text-[var(--color-text-muted)]">Documents</div><AttachedDocuments doctype="Employee Separation Template" name={name} empty="No documents on this template yet. Every new exit that uses it gets a copy." /></div>}
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Back</Button><Button type="submit" disabled={busy || loaded.loading}>{busy ? "Saving…" : name ? "Save Template" : "Create Template"}</Button></div>
+      </form>
     </Modal>
   );
 }
