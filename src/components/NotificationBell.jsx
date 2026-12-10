@@ -8,6 +8,7 @@ import { getNotifications, isSentNotification } from "../lib/employeePortal";
 import { useAuth } from "../context/AuthContext";
 import { hasPermission } from "../permissions/roles";
 import { isPageBlocked } from "../permissions/pageAccess";
+import { notify } from "./ui/dialogs";
 
 const clean = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
 const ago = (stamp) => {
@@ -24,6 +25,7 @@ export function notificationLink(n) {
     case "Leave Application": return own ? "/employee/leave" : "/employee/approvals";
     case "Expense Claim": return own ? "/employee/expenses" : "/employee/approvals";
     case "Attendance Request": return own ? "/employee/attendance" : "/employee/approvals";
+    case "Attendance": return "/employee/attendance";
     case "Timesheet": return own ? "/employee/timesheet" : "/pm/approvals";
     case "Project": return `/pm/projects/${encodeURIComponent(n.document_name)}`;
     case "ETHX Cap Request": return own ? "/employee/tasks" : "/pm/approvals";
@@ -43,6 +45,8 @@ export function notificationLink(n) {
     case "Training Feedback": return "/hr/training";
     case "Note": return "/employee/notifications";
     default:
+      if (/punch/i.test(subject)) return "/employee/attendance";
+      if (/birthday|anniversary/i.test(subject)) return "/employee";
       if (/timesheet/i.test(subject)) return "/employee/timesheet";
       if (/approval/i.test(subject)) return "/employee/approvals";
       return "/employee/notifications";
@@ -56,13 +60,32 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState("all");
   const box = useRef(null);
+  // Remembers what has been seen, so a pop-up appears only for notifications that arrive after the page opened.
+  const seen = useRef(null);
+  const go = useRef(null);
+  go.current = (n) => {
+    if (!Number(n.read)) frappe.updateDoc("Notification Log", n.name, { read: 1 }).catch(() => {});
+    const to = notificationLink(n);
+    if (!isPageBlocked(user, to)) navigate(to);
+  };
 
   useEffect(() => {
     if (!user?.email) return undefined;
     let live = true;
-    const load = () => getNotifications(user.email, 30).then((r) => { if (live) setList(r); }).catch(() => { if (live) setList((l) => l || []); });
+    const load = () => getNotifications(user.email, 30).then((r) => {
+      if (!live) return;
+      setList(r);
+      if (seen.current === null) { seen.current = new Set(r.map((n) => n.name)); return; }
+      for (const n of r) {
+        if (seen.current.has(n.name)) continue;
+        seen.current.add(n.name);
+        if (!Number(n.read) && !isSentNotification(n)) {
+          notify({ tone: "info", title: "New Notification", message: clean(n.subject), duration: 9000, onClick: () => go.current(n) });
+        }
+      }
+    }).catch(() => { if (live) setList((l) => l || []); });
     load();
-    const t = setInterval(load, 60000);
+    const t = setInterval(load, 30000);
     return () => { live = false; clearInterval(t); };
   }, [user?.email]);
 

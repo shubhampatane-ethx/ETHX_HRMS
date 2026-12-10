@@ -1,6 +1,6 @@
 // Employee portal: all employee pages in one file.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowRight, BadgeCheck, Bell, Cake, CalendarCheck, CalendarClock, CalendarDays, CheckCheck, ChevronLeft, ChevronRight, ClipboardCheck, Download, ExternalLink, FileText, GraduationCap, HeartPulse, KeyRound, Laptop, LifeBuoy, LogIn, LogOut, Mail, Megaphone, Paperclip, Pencil, Phone, Plus, Receipt, Search, ShieldAlert, Target, Trash2, Undo2, Upload, UserRound, Users, Wallet } from "lucide-react";
 import { Async, ChangePasswordForm, chipCls, Empty, ErrorState, Field, Grid, inputCls, KeyValue, Loading, Modal, Notice, PageHeader, Panel, Skeleton, Stat, StatusPill, Tabs, useEmployee } from "../../components/employee/EmployeeShell";
 import { ProfileRecords } from "../../components/employee/ProfileRecords";
@@ -10,6 +10,8 @@ import { hasPermission } from "../../permissions/roles";
 import { greetingName } from "../../lib/names";
 import { searchPages, searchRecords } from "../../lib/appSearch";
 import { GROUP_ICONS } from "../../components/search/GlobalSearch";
+import { notificationLink } from "../../components/NotificationBell";
+import { isPageBlocked } from "../../permissions/pageAccess";
 
 // Workspace dashboards that HR staff / Project Managers who are also employees switch to from their one Dashboard.
 const HRDashboard = lazy(() => import("../hr/Dashboard"));
@@ -1480,6 +1482,7 @@ function ApplyModal({ employee, balance, leave, onClose, onSaved }) {
 /* ===== EmpNotifications.jsx ===== */
 export function EmpNotifications() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [tab, setTab] = useState("all");
   const notifs = useAsync(() => getNotifications(user.email), [user.email]);
   const news = useAsync(() => getAnnouncements(30), []);
@@ -1493,6 +1496,13 @@ export function EmpNotifications() {
       await frappe.updateDoc("Notification Log", n.name, { read: 1 });
       notifs.reload();
     } catch { /* not allowed - ignore */ }
+  }
+
+  // Opens the page the notification is about (and marks it read).
+  function openRow(n) {
+    if (!n.read) markOne(n);
+    const to = notificationLink(n);
+    if (!isPageBlocked(user, to)) navigate(to);
   }
 
   async function markAll() {
@@ -1521,7 +1531,7 @@ export function EmpNotifications() {
               <ul className="divide-y divide-[var(--color-border)]">
                 {rows.map((n) => (
                   <li key={n.name}>
-                    <button type="button" onClick={() => markOne(n)} className="flex w-full items-start gap-3 py-3 text-left">
+                    <button type="button" onClick={() => openRow(n)} className="flex w-full items-start gap-3 py-3 text-left hover:bg-[var(--color-surface-2)]">
                       <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${n.read ? "bg-transparent" : "bg-[var(--color-red)]"}`} />
                       <span className="min-w-0 flex-1"><span className={`block text-[13px] ${n.read ? "text-[var(--color-text-muted)]" : "text-[var(--color-text)]"}`}>{stripHtml(n.subject)}</span><span className="mt-0.5 block text-[11px] text-[var(--color-text-faint)]">{n.document_type ? `${n.document_type} · ` : ""}{dmyHm(n.creation)}</span></span>
                     </button>

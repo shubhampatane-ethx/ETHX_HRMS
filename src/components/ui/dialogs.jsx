@@ -61,7 +61,7 @@ export function notify(opts) {
   const key = `${tone}|${o.title || ""}|${toastText(o.message)}`;
   const same = toastText(o.message) && toasts.find((t) => t.key === key);
   const id = same ? same.id : Math.random().toString(36).slice(2);
-  const t = { id, key, tone, title: o.title, message: o.message, at: Date.now(), duration: o.duration ?? (tone === "error" || tone === "warning" ? 7000 : 4500) };
+  const t = { id, key, tone, title: o.title, message: o.message, onClick: o.onClick, at: Date.now(), duration: o.duration ?? (tone === "error" || tone === "warning" ? 7000 : 4500) };
   toasts = same ? toasts.map((x) => (x.id === id ? t : x)) : [...toasts, t].slice(-5);
   emitToasts();
   return id;
@@ -212,11 +212,13 @@ function Toast({ t }) {
   const Icon = tone.icon;
   return (
     <div role={t.tone === "error" ? "alert" : "status"} onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
-      className="pointer-events-auto flex items-start gap-3 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 pl-0 shadow-xl" style={{ boxShadow: `inset 3px 0 0 ${tone.bar}, 0 10px 25px -5px rgb(0 0 0 / 0.25)` }}>
+      className={`pointer-events-auto flex items-start gap-3 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 pl-0 shadow-xl ${t.onClick ? "cursor-pointer hover:bg-[var(--color-surface-2)]" : ""}`} style={{ boxShadow: `inset 3px 0 0 ${tone.bar}, 0 10px 25px -5px rgb(0 0 0 / 0.25)` }}
+      onClick={t.onClick ? () => { dismissToast(t.id); t.onClick(); } : undefined}>
       <span className={`ml-3.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${tone.cls}`}><Icon size={14} /></span>
       <div className="min-w-0 flex-1 pt-0.5">
         <p className="text-[13px] font-semibold text-[var(--color-text)]">{t.title || tone.title}</p>
         {t.message && <div className="mt-0.5 whitespace-pre-line break-words text-[12.5px] leading-relaxed text-[var(--color-text-muted)]">{t.message}</div>}
+        {t.onClick && <p className="mt-1 text-[11.5px] font-medium text-[var(--color-red-hover)]">Open</p>}
       </div>
       <button type="button" onClick={() => dismissToast(t.id)} aria-label="Dismiss" className="mr-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><X size={14} /></button>
     </div>
