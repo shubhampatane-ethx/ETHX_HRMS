@@ -83,6 +83,7 @@ const Board = lazy(() => import("./pages/hr/recruitment/Board"));
 const CandidateProfile = lazy(() => import("./pages/hr/recruitment/CandidateProfile"));
 const Interviews = lazy(() => import("./pages/hr/recruitment/Interviews"));
 const Offers = lazy(() => import("./pages/hr/recruitment/Offers"));
+const ClientReview = lazy(() => import("./pages/hr/recruitment/ClientReview"));
 const RecruitmentSetup = lazy(() => import("./pages/hr/recruitment/RecruitmentSetup"));
 const MyInterviews = lazy(() => import("./pages/hr/recruitment/MyInterviews"));
 const Onboarding = lazy(() => import("./pages/hr/Onboarding"));
@@ -223,6 +224,7 @@ export default function App() {
               <Route path="recruitment/candidates/:id" element={<CandidateProfile />} />
               <Route path="recruitment/interviews" element={<Interviews />} />
               <Route path="recruitment/offers" element={<Offers />} />
+              <Route path="recruitment/client-review" element={<ClientReview />} />
               <Route path="recruitment/setup" element={<RecruitmentSetup />} />
               <Route path="onboarding" element={<Onboarding />} />
               <Route path="performance" element={<Performance />} />
