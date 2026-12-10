@@ -9,6 +9,7 @@ import { useAuth } from "../context/AuthContext";
 import { hasPermission } from "../permissions/roles";
 import { isPageBlocked } from "../permissions/pageAccess";
 import { notify } from "./ui/dialogs";
+import { disablePush, enablePush, pushState } from "../lib/pushNotifications";
 
 const clean = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
 const ago = (stamp) => {
@@ -116,6 +117,21 @@ export function NotificationBell() {
     const to = notificationLink(n);
     if (!isPageBlocked(user, to)) navigate(to);
   }
+  // Desktop (system) notifications: this device gets the alerts in the operating system's notification panel.
+  const [desktop, setDesktop] = useState("off");
+  const [desktopBusy, setDesktopBusy] = useState(false);
+  useEffect(() => { pushState().then(setDesktop).catch(() => null); }, []);
+  async function toggleDesktop() {
+    setDesktopBusy(true);
+    try {
+      if (desktop === "on") { await disablePush(); setDesktop("off"); notify({ tone: "info", title: "Desktop Alerts Off" }); }
+      else { await enablePush(); setDesktop("on"); notify({ tone: "success", title: "Desktop Alerts On", message: "You'll get new notifications in your notification panel." }); }
+    } catch (e) {
+      notify({ tone: "error", title: "Couldn't Change Alerts", message: e?.message || "Try again." });
+      pushState().then(setDesktop).catch(() => null);
+    }
+    setDesktopBusy(false);
+  }
   async function readAll() {
     setList((l) => l.map((x) => ({ ...x, read: 1 })));
     await frappe.callMethod("frappe.desk.doctype.notification_log.notification_log.mark_all_as_read").catch(() => {});
@@ -132,7 +148,10 @@ export function NotificationBell() {
         <div className="absolute right-0 top-full z-50 mt-2 w-[22rem] overflow-hidden rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] shadow-xl">
           <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-2.5">
             <span className="text-[13px] font-semibold text-[var(--color-text)]">Notifications</span>
+            <span className="flex items-center gap-3">
+              {desktop !== "unsupported" && <button type="button" onClick={toggleDesktop} disabled={desktopBusy || desktop === "blocked"} className="text-[11.5px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] disabled:opacity-50">{desktop === "on" ? "Desktop Alerts: On" : desktop === "blocked" ? "Desktop Alerts Blocked" : "Turn On Desktop Alerts"}</button>}
             {unread > 0 && <button type="button" onClick={readAll} className="flex items-center gap-1 text-[11.5px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><CheckCheck size={13} /> Mark All Read</button>}
+            </span>
           </div>
           <div className="flex gap-1 border-b border-[var(--color-border)] px-3 py-1.5" role="tablist">
             {tabs.map((t) => (
