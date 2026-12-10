@@ -3,6 +3,7 @@
 // where each step is recorded.
 import { Link } from "react-router-dom";
 import { Async, Grid, PageHeader, Panel, StatusPill } from "../../../components/employee/EmployeeShell";
+import { Button } from "../../../components/ui/primitives";
 import { listApplicants, listOpenings, stageOf } from "../../../lib/recruitment";
 import { flowState, isExternal, readFlow } from "../../../lib/recruitmentFlow";
 import { useAsync } from "../../../lib/employeePortal";
@@ -50,6 +51,7 @@ export default function ClientReview() {
                 { key: "step", label: "Next Client Step" },
                 { key: "decision", label: "Client Decision", render: (r) => <StatusPill status={r.decision} /> },
                 { key: "sow", label: "SOW", render: (r) => <StatusPill status={r.sow} /> },
+                { key: "_a", label: "", render: (r) => <Link to={candidateUrl(r.name)}><Button variant="secondary" size="sm">Manage Steps</Button></Link> },
               ]}
             />
           )}

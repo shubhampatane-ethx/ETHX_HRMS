@@ -718,7 +718,6 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
     valid_till: o.custom_valid_till || isoPlus(7), template: o.job_offer_term_template || "", terms: o.terms || "", override: o.custom_rounds_override || "",
     onboarding: o.custom_onboarding_template || "",
   });
-  const onboardingList = useAsync(() => onboardingTemplates().catch(() => []), []);
   const { busy, err, setErr, run } = useSubmit();
   const missing = rs.data?.missing || [];
   // Extra files (policies, annexures, or a hand-made letter) go with the offer and are emailed when it's sent.
@@ -762,13 +761,6 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
           <DateField label="Valid Till" value={f.valid_till} onChange={(v) => setF({ ...f, valid_till: v })} required />
         </div>
         {Boolean(applicant.custom_expected_ctc || applicant.custom_current_ctc) && <p className="text-[11px] text-[var(--color-text-faint)]">Candidate: current {applicant.custom_current_ctc || "—"} · expected {applicant.custom_expected_ctc || "—"}</p>}
-        <Field label="Onboarding Template (Optional)" hint="Used when the candidate is hired: their onboarding tasks come from it.">
-          <select className={inputCls} value={f.onboarding} onChange={(e) => setF({ ...f, onboarding: e.target.value })}>
-            <option value="">No onboarding template</option>
-            {(onboardingList.data || []).map((t) => <option key={t.name} value={t.name}>{t.title || t.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Terms / Letter Body (Optional)"><textarea rows={3} className={inputCls} value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} /></Field>
         <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
           <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--color-text)]"><Paperclip size={13} /> Other Attachments (Optional)</p>
           {(templates.data || []).length > 0 && (
@@ -875,12 +867,6 @@ export function HireModal({ offer, onClose, onSaved }) {
           )}
           {f.useOnboarding && d.onboarding?.docstatus !== 1 && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Onboarding Template">
-                <select className={inputCls} value={f.template} onChange={(e) => setF({ ...f, template: e.target.value })}>
-                  <option value="">{(templateList.data || []).length ? "Choose a template…" : "No templates saved yet"}</option>
-                  {(templateList.data || []).map((t) => <option key={t.name} value={t.name}>{t.title || t.name}</option>)}
-                </select>
-              </Field>
               <LinkField label="Holiday List" linkDoctype="Holiday List" value={f.holidayList} onChange={(v) => setF({ ...f, holidayList: v })} required frappe={frappe} />
             </div>
           )}
