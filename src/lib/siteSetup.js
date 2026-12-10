@@ -131,7 +131,9 @@ export async function setupStatus() {
   for (const m of MODULES.filter((x) => x.levelPerms?.length)) levelGaps[m.id] = await missingLevelPerms(m.levelPerms);
   const have = new Set((fields || []).map((f) => `${f.dt}:${f.fieldname}`));
   const haveProps = new Map((props || []).map((p) => [propKey(p), String(p.value)]));
-  const scriptOk = (s) => Boolean((scripts || []).find((x) => x.name === s.name && !Number(x.disabled) && String(x.script || "").trim() === s.script.trim()));
+  // Compare the code ignoring line endings and trailing spaces: the server can store the same code with different ones.
+  const norm = (code) => String(code || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\s+$/, "")).join("\n").trim();
+  const scriptOk = (s) => Boolean((scripts || []).find((x) => x.name === s.name && !Number(x.disabled) && norm(x.script) === norm(s.script)));
   return {
     canRead: fields !== null,
     scriptsReadable: scripts !== null,

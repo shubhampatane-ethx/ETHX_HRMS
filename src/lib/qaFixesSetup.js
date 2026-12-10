@@ -2,15 +2,6 @@
 // BUG-003 promotion CTC check, BUG-004 employee identity checks, BUG-009 no group departments on employees,
 // BUG-011 passport details visible to HR only (PAN / Aadhaar / bank are restricted in securitySetup.js).
 
-const PROMOTION_CTC_CHECK = `
-rev = doc.revised_ctc or 0
-cur = doc.current_ctc or 0
-if rev and rev < 10000:
-    frappe.throw("Revised CTC of " + str(rev) + " looks wrong. Enter the full annual CTC in rupees (at least 10,000).")
-if rev and cur and rev < cur:
-    frappe.msgprint("Revised CTC is lower than the current CTC - please double-check it.", indicator="orange", alert=True)
-`;
-
 const EMPLOYEE_DATA_CHECKS = `
 for f in ["first_name", "middle_name", "last_name"]:
     v = (doc.get(f) or "").strip()
@@ -38,7 +29,6 @@ if doc.department and frappe.db.get_value("Department", doc.department, "is_grou
 `;
 
 export const QA_SCRIPTS = [
-  { name: "ETHX - Promotion CTC check", script_type: "DocType Event", reference_doctype: "Employee Promotion", doctype_event: "Before Validate", script: PROMOTION_CTC_CHECK, what: "Promotions can't record an impossible CTC (below 10,000), and a pay cut shows a warning" },
   { name: "ETHX - Employee data checks", script_type: "DocType Event", reference_doctype: "Employee", doctype_event: "Before Validate", script: EMPLOYEE_DATA_CHECKS, what: "Employee names are capitalised; under-18s, impossible CTCs, group departments and duplicate employees are refused" },
 ];
 
