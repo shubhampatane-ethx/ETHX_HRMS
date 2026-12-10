@@ -1,6 +1,6 @@
 // Employee portal: helpers, settings, async hook and ERPNext API calls in one file.
 import { useEffect, useRef, useState } from "react";
-import { frappe } from "./api/frappeClient";
+import { frappe, onDataChanged } from "./api/frappeClient";
 import { cacheDrop, cacheGet, cacheSet } from "./sessionCache";
 import { FULL_DAY_HOURS } from "./attendanceSetup";
 import { getReviewsSafe, listTimesheets, reviewOf } from "./timesheets";
@@ -217,6 +217,9 @@ export function useAsync(fn, deps = []) {
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const lastTick = useRef(tick);
+
+  // After any save anywhere in the app, the lists on screen reload quietly (the data stays until the new copy arrives).
+  useEffect(() => onDataChanged(() => setTick((t) => t + 1)), []);
 
   useEffect(() => {
     let off = false;

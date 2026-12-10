@@ -220,18 +220,66 @@ async function getDoc(doctype, name) {
   return res.data.data;
 }
 
+// Background activity. Every save runs through tracked(): it counts as busy for at least MIN_BUSY_MS (so a quick
+// save never flickers), and once it finishes the screens that show data reload themselves (see onDataChanged).
+// Nothing is drawn for it here.
+const MIN_BUSY_MS = 200;
+let busyCount = 0;
+let changeTimer = null;
+const changeListeners = new Set();
+const busyListeners = new Set();
+
+/** Call fn after a save has finished (bursts of saves are merged into one call). Returns an unsubscribe function. */
+export function onDataChanged(fn) {
+  changeListeners.add(fn);
+  return () => changeListeners.delete(fn);
+}
+
+/** Call fn(true) when saving starts and fn(false) when nothing is saving any more. Returns an unsubscribe function. */
+export function onBusyChange(fn) {
+  busyListeners.add(fn);
+  return () => busyListeners.delete(fn);
+}
+
+function announceChange() {
+  clearTimeout(changeTimer);
+  changeTimer = setTimeout(() => changeListeners.forEach((fn) => fn()), MIN_BUSY_MS);
+}
+
+async function tracked(work) {
+  if (busyCount === 0) busyListeners.forEach((fn) => fn(true));
+  busyCount += 1;
+  const started = Date.now();
+  try {
+    return await work();
+  } finally {
+    const wait = Math.max(0, MIN_BUSY_MS - (Date.now() - started));
+    setTimeout(() => {
+      busyCount -= 1;
+      if (busyCount === 0) busyListeners.forEach((fn) => fn(false));
+      announceChange();
+    }, wait);
+  }
+}
+
 async function createDoc(doctype, doc) {
-  const res = await client.post(`/resource/${encodeURIComponent(doctype)}`, doc);
-  return res.data.data;
+  return tracked(async () => {
+    const res = await client.post(`/resource/${encodeURIComponent(doctype)}`, doc);
+    return res.data.data;
+  });
 }
 
 async function updateDoc(doctype, name, doc) {
-  const res = await client.put(`/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`, doc);
-  return res.data.data;
+  return tracked(async () => {
+    const res = await client.put(`/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`, doc);
+    return res.data.data;
+  });
 }
 
 async function deleteDoc(doctype, name) {
-  await client.delete(`/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`);
+  return tracked(async () => {
+    await client.delete(`/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`);
+  });
 }
 
 /** Call a whitelisted server method, e.g. custom app APIs under my_hrms.api.* */
@@ -242,14 +290,18 @@ async function callMethod(method, params = {}) {
 
 /** Submit a (draft) document: pass the full doc as returned by getDoc. */
 async function submitDoc(doc) {
-  const res = await client.post("/method/frappe.client.submit", { doc });
-  return res.data.message;
+  return tracked(async () => {
+    const res = await client.post("/method/frappe.client.submit", { doc });
+    return res.data.message;
+  });
 }
 
 /** Cancel a submitted document (docstatus 1 -> 2). */
 async function cancelDoc(doctype, name) {
-  const res = await client.post("/method/frappe.client.cancel", { doctype, name });
-  return res.data.message;
+  return tracked(async () => {
+    const res = await client.post("/method/frappe.client.cancel", { doctype, name });
+    return res.data.message;
+  });
 }
 
 // Large photos and scans (JPEG / WebP over 1 MB) are resized to at most 2400 px and re-encoded before they are sent,
@@ -279,6 +331,10 @@ export async function shrinkImage(file) {
 
 /** Upload a browser File and (optionally) attach it to a document. */
 async function uploadFile(file, { doctype, docname, isPrivate = true, folder, allowDuplicate = false } = {}) {
+  return tracked(() => uploadFileNow(file, { doctype, docname, isPrivate, folder, allowDuplicate }));
+}
+
+async function uploadFileNow(file, { doctype, docname, isPrivate = true, folder, allowDuplicate = false } = {}) {
   file = await shrinkImage(file);
   // The same file (size and format) already on this record or in this folder isn't stored a second time.
   if (!allowDuplicate && ((doctype && docname) || folder)) {
