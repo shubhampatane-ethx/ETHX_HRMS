@@ -25,10 +25,11 @@ if full:
     others = frappe.get_all("Employee", filters={"employee_name": full, "status": "Active", "name": ["!=", doc.name or "new"]}, fields=["name", "date_of_birth", "personal_email", "cell_number"])
     if others:
         ids = ", ".join([o.name for o in others])
-        strong = [o for o in others if (doc.date_of_birth and str(o.date_of_birth) == str(doc.date_of_birth)) or (doc.personal_email and o.personal_email == doc.personal_email) or (doc.cell_number and o.cell_number == doc.cell_number)]
+        # Same name, same date of birth or both can be different people. Only the same email or mobile is a clash.
+        strong = [o for o in others if (doc.personal_email and o.personal_email == doc.personal_email) or (doc.cell_number and o.cell_number == doc.cell_number)]
         if doc.is_new() and strong:
-            frappe.throw("This looks like a duplicate of " + ids + " (same name and same date of birth, email or mobile). Open that record instead.")
-        frappe.msgprint("Another active employee has the same name: " + ids + ". Make sure this is not a duplicate.", indicator="orange", alert=True)
+            frappe.throw("This looks like a duplicate of " + ids + " (same email or mobile). Open that record instead.")
+        frappe.msgprint("Another active employee has the same name: " + ids + ". Check it isn't the same person.", indicator="orange", alert=True)
 if doc.department and frappe.db.get_value("Department", doc.department, "is_group"):
     # The top department ("All Departments") is allowed for the company's leadership: people with no Reports To.
     top = not frappe.db.get_value("Department", doc.department, "parent_department")

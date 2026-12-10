@@ -435,12 +435,35 @@ export async function scheduleInterview({ applicant, round, date, from, to, inte
     custom_mode: mode || undefined,
     custom_meeting_link: link || undefined,
   };
-  const saved = existing ? await frappe.updateDoc("Interview", existing.name, doc) : await frappe.createDoc("Interview", doc);
-  if (!existing && !["Interview", "Offer", "Hired"].includes(stageOf(applicant))) {
+  if (existing) {
+    const updated = await frappe.updateDoc("Interview", existing.name, doc);
+    // Read it back: a reschedule that the server quietly didn't keep must not look saved.
+    const check = await frappe.getDoc("Interview", (updated && updated.name) || existing.name);
+    if (String(check.scheduled_on) !== String(date) || fmtTime(check.from_time) !== from || fmtTime(check.to_time) !== to) {
+      const err = new Error("time not kept");
+      err.userMessage = `The new time didn't save: the interview still reads ${check.scheduled_on} ${fmtTime(check.from_time)} – ${fmtTime(check.to_time)}. Try again; if it still happens, ask the Administrator to check the Interview permissions.`;
+      throw err;
+    }
+    return check;
+  }
+  const saved = await frappe.createDoc("Interview", doc);
+  if (!["Interview", "Offer", "Hired"].includes(stageOf(applicant))) {
     try { await moveStage(applicant, "Interview", { note: `${round} scheduled for ${date}` }); } catch { /* keep the interview */ }
   }
   return saved;
 }
+
+/**
+ * Emails the candidate every round they are going through, and each panel member the round they are on. Returns the
+ * people who couldn't be emailed (a missing address, or the mail server refused).
+ */
+export async function notifyInterview(applicantName, interviewName) {
+  const r = await frappe.callMethod("ethx_interview_notice", { applicant: applicantName, interview: interviewName || "" });
+  return (r && r.problems) || [];
+}
+
+/** Onboarding templates, so a candidate can be given one when they are offered the job (and when they are hired). */
+export const onboardingTemplates = () => listTry("Employee Onboarding Template", { fields: ["name", "title"], orderBy: "title asc", limit: 0 }, ["name"]);
 
 /** Record the panel's decision and submit the interview (HRMS only allows submitting Cleared / Rejected). */
 export async function decideInterview(interview, result, summary) {
@@ -553,6 +576,7 @@ export async function saveOffer(existing, data) {
     custom_job_opening: data.opening || null,
     custom_rounds_override: data.override || null,
     job_offer_term_template: data.template || null,
+    custom_onboarding_template: data.onboarding || null,
     terms: data.terms || null,
   };
   if (!existing) doc.custom_approval_status = "Draft";

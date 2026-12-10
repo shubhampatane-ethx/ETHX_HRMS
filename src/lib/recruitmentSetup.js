@@ -96,6 +96,7 @@ export const RECRUITMENT_FIELDS = [
   { dt: "Job Offer", fieldname: "custom_ctc", label: "Offered CTC (annual)", fieldtype: "Currency", insert_after: "custom_job_opening", permlevel: 1 },
   { dt: "Job Offer", fieldname: "custom_joining_date", label: "Expected Joining Date", fieldtype: "Date", insert_after: "custom_ctc" },
   { dt: "Job Offer", fieldname: "custom_valid_till", label: "Offer Valid Till", fieldtype: "Date", insert_after: "custom_joining_date" },
+  { dt: "Job Offer", fieldname: "custom_onboarding_template", label: "Onboarding Template", fieldtype: "Link", options: "Employee Onboarding Template", insert_after: "custom_valid_till", description: "Given to the candidate when they are hired" },
   { dt: "Job Offer", fieldname: "custom_rounds_override", label: "Offered Without Interview Rounds", fieldtype: "Small Text", insert_after: "custom_valid_till" },
   { dt: "Job Offer", fieldname: "custom_ethx_col1", fieldtype: "Column Break", insert_after: "custom_rounds_override" },
   { dt: "Job Offer", fieldname: "custom_approval_status", label: "Approval Status", fieldtype: "Select", options: sel("Draft", "Pending Approval", "Approved", "Rejected"), default: "Draft", in_list_view: 1, insert_after: "custom_ethx_col1" },
@@ -317,6 +318,68 @@ if done:
     frappe.db.commit()
 `;
 
+// Emails for an interview: the candidate gets every round they are going through, and each panel member gets the round
+// they are on. Sent through the candidate mail account (to the candidate) and the internal account (to the panel).
+const INTERVIEW_NOTICE_API = `
+args = frappe.form_dict
+user = frappe.session.user
+roles = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
+if not (user == "Administrator" or "HR Manager" in roles or "HR User" in roles or "System Manager" in roles):
+    frappe.throw("Only HR can send interview emails.")
+applicant = args.get("applicant")
+focus = args.get("interview") or ""
+ap = frappe.db.get_value("Job Applicant", applicant, ["applicant_name", "email_id", "job_title", "designation"], as_dict=True)
+if not ap:
+    frappe.throw("Candidate not found.")
+round_field = "interview_type" if frappe.get_meta("Interview").has_field("interview_type") else "interview_round"
+ints = frappe.get_all("Interview", filters={"job_applicant": applicant, "docstatus": ["<", 2]}, fields=["name", round_field, "scheduled_on", "from_time", "to_time", "custom_mode", "custom_meeting_link", "status"], order_by="scheduled_on asc, from_time asc")
+names = [i.name for i in ints]
+panel = {}
+if names:
+    for d in frappe.get_all("Interview Detail", filters={"parent": ["in", names], "parenttype": "Interview"}, fields=["parent", "interviewer"]):
+        panel.setdefault(d.parent, []).append(d.interviewer)
+def who(u):
+    return frappe.db.get_value("User", u, "full_name") or u
+def when(i):
+    return frappe.utils.formatdate(i.scheduled_on) + ", " + str(i.from_time)[:5] + " to " + str(i.to_time)[:5]
+rows = ""
+for n, i in enumerate(ints):
+    mark = " (this round)" if i.name == focus else ""
+    names_on_panel = ", ".join([who(u) for u in panel.get(i.name, [])]) or "to be confirmed"
+    where = (i.custom_mode or "") + ((" - " + i.custom_meeting_link) if i.custom_meeting_link else "")
+    rows = rows + "<tr><td style='padding:6px 10px;border-bottom:1px solid #eee'>" + str(n + 1) + ". " + (i.get(round_field) or "Interview") + mark + "</td><td style='padding:6px 10px;border-bottom:1px solid #eee'>" + when(i) + "</td><td style='padding:6px 10px;border-bottom:1px solid #eee'>" + (where or "-") + "</td><td style='padding:6px 10px;border-bottom:1px solid #eee'>" + names_on_panel + "</td></tr>"
+table = "<table style='border-collapse:collapse;width:100%;font-size:13px'><tr><th align='left' style='padding:6px 10px;border-bottom:2px solid #ccc'>Round</th><th align='left' style='padding:6px 10px;border-bottom:2px solid #ccc'>When</th><th align='left' style='padding:6px 10px;border-bottom:2px solid #ccc'>Mode / Link</th><th align='left' style='padding:6px 10px;border-bottom:2px solid #ccc'>Panel</th></tr>" + rows + "</table>"
+job = ap.job_title or ap.designation or "the role"
+cand_sender = frappe.db.get_single_value("ETHX Communication Settings", "candidate_sender") if frappe.db.exists("DocType", "ETHX Communication Settings") else None
+int_sender = frappe.db.get_single_value("ETHX Communication Settings", "internal_sender") if frappe.db.exists("DocType", "ETHX Communication Settings") else None
+problems = []
+def send(to, sender, subject, html, dt, dn):
+    if not to or "@" not in to:
+        return
+    body = "<div style='font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#111'>" + html + "<p style='color:#777;font-size:12px;margin-top:18px'>Sent by HRMS 360.</p></div>"
+    try:
+        if sender:
+            frappe.sendmail(recipients=[to], sender=sender, subject=subject, message=body, reference_doctype=dt, reference_name=dn, now=True)
+        else:
+            frappe.sendmail(recipients=[to], subject=subject, message=body, reference_doctype=dt, reference_name=dn, now=True)
+    except Exception:
+        problems.append(to + ": the email couldn't be sent (check the mail account)")
+if not ap.email_id:
+    problems.append(ap.applicant_name + ": no email address on the candidate, so they weren't emailed")
+else:
+    send(ap.email_id, cand_sender, "Your interview schedule for " + job, "<p>Dear " + ap.applicant_name + ",</p><p>Here are all the interview rounds for the " + job + " role. Please be on time, and keep this email for reference.</p>" + table + "<p>If anything needs to change, reply to this email.</p>", "Job Applicant", applicant)
+seen = []
+for i in ints:
+    if focus and i.name != focus:
+        continue
+    for u in panel.get(i.name, []):
+        if not u or u in seen:
+            continue
+        seen.append(u)
+        send(u, int_sender, "Interview: " + ap.applicant_name + " - " + str(i.get(round_field) or "Interview"), "<p>You are on the panel for <b>" + ap.applicant_name + "</b> (" + job + "), " + str(i.get(round_field) or "Interview") + " on " + when(i) + ".</p>" + table, "Interview", i.name)
+frappe.response["message"] = {"problems": problems}
+`;
+
 export const RECRUITMENT_SCRIPTS = [
   { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "New requisitions wait for approval; only HR Managers approve, hold or reject them, never their own" },
   { name: "ETHX - Opening needs approved requisition", reference_doctype: "Job Opening", doctype_event: "Before Insert", script: OPENING_NEEDS_APPROVAL, what: "An opening made from a requisition needs that requisition approved" },
@@ -325,6 +388,7 @@ export const RECRUITMENT_SCRIPTS = [
   { name: "ETHX - Applicant duplicates", reference_doctype: "Job Applicant", doctype_event: "Before Insert", script: APPLICANT_DUPLICATE, what: "Blocks the same person applying twice to one opening (email or phone)" },
   { name: "ETHX - One employee per candidate", reference_doctype: "Employee", doctype_event: "Before Insert", script: EMPLOYEE_DUPLICATE, what: "Prevents converting the same candidate into two employees" },
   { name: "ETHX - Candidate data retention", script_type: "Scheduler Event", event_frequency: "Daily", script: RETENTION_DAILY, what: "Every night, rejected, withdrawn and on-hold candidates past their 12-month retention are anonymised automatically" },
+  { name: "ETHX - Interview emails", script_type: "API", api_method: "ethx_interview_notice", script: INTERVIEW_NOTICE_API, what: "Emails the candidate every interview round, and each panel member their round" },
   { name: "ETHX - Anonymise applicant", script_type: "API", api_method: "ethx_anonymise_applicant", script: ANONYMISE, what: "Anonymises a candidate completely (including sent offers, interviews and emails)" },
 ];
 

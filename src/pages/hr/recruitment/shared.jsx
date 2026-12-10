@@ -9,7 +9,7 @@ import { Field, inputCls, Modal, Notice } from "../../../components/employee/Emp
 import { dmy, errMsg, isoDate, nowStamp, useAsync, isWeekendDay, noWeekend, weekendMsg, nextWorkday } from "../../../lib/employeePortal";
 import {
   addComment, ALL_STAGES, attachedFiles, listApplicants, listOpenings, offerTemplates, stageLabel, createEmployee, decideInterview, downloadIcs, emailDocument, employeeForApplicant, feedbackFor, findSamePerson,
-  fmtTime, interviewClashes, interviewersOf, isoPlus, listRounds, listUsers, moveStage, onboardingForApplicant, prepareInterviewers,
+  fmtTime, interviewClashes, interviewersOf, isoPlus, listRounds, listUsers, moveStage, notifyInterview, onboardingForApplicant, onboardingTemplates, prepareInterviewers,
   recordJoining, recordResponse, regretEmail, roundsOf, roundsStatus, saveOffer, saveRound, scheduleInterview, stageOf, STAGE_TONE, startOnboarding, toStars, isDuplicateRound, STANDARD_ROUNDS,
 } from "../../../lib/recruitment";
 import { recruitmentReady } from "../../../lib/recruitmentSetup";
@@ -514,11 +514,13 @@ export function ScheduleModal({ applicant, opening, interview, onClose, onSaved 
     if (isWeekendDay(f.date)) return setErr(weekendMsg("An interview"));
     if (f.to <= f.from) return setErr("The end time must be after the start time.");
     run(async () => {
-      await scheduleInterview({ applicant, round: f.round, date: f.date, from: f.from, to: f.to, interviewers: f.panel, mode: f.mode, link: f.link, existing: interview });
+      const saved = await scheduleInterview({ applicant, round: f.round, date: f.date, from: f.from, to: f.to, interviewers: f.panel, mode: f.mode, link: f.link, existing: interview });
       if (interview && (interview.scheduled_on !== f.date || fmtTime(interview.from_time) !== f.from)) {
         try { await addComment("Job Applicant", applicant.name, `${f.round} rescheduled from ${dmy(interview.scheduled_on)} ${fmtTime(interview.from_time)} to ${dmy(f.date)} ${f.from}`); } catch { /* optional */ }
       }
       const p = await prepareInterviewers(f.panel, applicant.name);
+      // Everyone hears about it: the panel, and the candidate with every round they are going through.
+      try { p.push(...(await notifyInterview(applicant.name, saved?.name || interview?.name))); } catch (x) { p.push(`Emails weren't sent: ${errMsg(x, "the server refused them")}`); }
       if (p.length) setProblems(p);
       else onSaved();
     }, "Couldn't schedule the interview.");
@@ -714,7 +716,9 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
     offer_date: o.offer_date || isoDate(), designation: o.designation || applicant.designation || opening?.designation || "", company: o.company || opening?.company || "",
     ctc: o.custom_ctc ?? applicant.custom_expected_ctc ?? "", joining: o.custom_joining_date || nextWorkday(isoPlus(Math.max(30, Number(applicant.custom_notice_days) || 30))),
     valid_till: o.custom_valid_till || isoPlus(7), template: o.job_offer_term_template || "", terms: o.terms || "", override: o.custom_rounds_override || "",
+    onboarding: o.custom_onboarding_template || "",
   });
+  const onboardingList = useAsync(() => onboardingTemplates().catch(() => []), []);
   const { busy, err, setErr, run } = useSubmit();
   const missing = rs.data?.missing || [];
   // Extra files (policies, annexures, or a hand-made letter) go with the offer and are emailed when it's sent.
@@ -759,6 +763,12 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
         </div>
         {(applicant.custom_expected_ctc || applicant.custom_current_ctc) && <p className="text-[11px] text-[var(--color-text-faint)]">Candidate: current {applicant.custom_current_ctc || "—"} · expected {applicant.custom_expected_ctc || "—"}</p>}
         <LinkField label="Offer Terms Template (Optional)" linkDoctype="Job Offer Term Template" value={f.template} onChange={(v) => setF({ ...f, template: v })} frappe={frappe} />
+        <Field label="Onboarding Template (Optional)" hint="Used when the candidate is hired: their onboarding tasks come from it.">
+          <select className={inputCls} value={f.onboarding} onChange={(e) => setF({ ...f, onboarding: e.target.value })}>
+            <option value="">No onboarding template</option>
+            {(onboardingList.data || []).map((t) => <option key={t.name} value={t.name}>{t.title || t.name}</option>)}
+          </select>
+        </Field>
         <Field label="Terms / Letter Body (Optional)"><textarea rows={3} className={inputCls} value={f.terms} onChange={(e) => setF({ ...f, terms: e.target.value })} /></Field>
         <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
           <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--color-text)]"><Paperclip size={13} /> Other Attachments (Optional)</p>
@@ -816,8 +826,11 @@ export function HireModal({ offer, onClose, onSaved }) {
     const [employee, onboarding, company] = await Promise.all([employeeForApplicant(applicant.name), onboardingForApplicant(applicant.name).catch(() => null), frappe.getDoc("Company", offer.company).catch(() => null)]);
     return { applicant, employee, onboarding, holidayList: onboarding?.holiday_list || company?.default_holiday_list || "" };
   }, [offer.name]);
-  const [f, setF] = useState({ joining: offer.custom_joining_date || nextWorkday(isoDate()), gender: "", dob: "", department: "", template: "", holidayList: "", useOnboarding: false });
-  useEffect(() => { if (state.data) setF((v) => ({ ...v, holidayList: v.holidayList || state.data.holidayList, useOnboarding: v.useOnboarding || state.data.onboarding?.docstatus === 0, template: v.template || state.data.onboarding?.employee_onboarding_template || "" })); }, [state.data]);
+  const [f, setF] = useState({ joining: offer.custom_joining_date || nextWorkday(isoDate()), gender: "", dob: "", department: "", template: offer.custom_onboarding_template || "", holidayList: "", useOnboarding: false });
+  const templateList = useAsync(() => onboardingTemplates().catch(() => []), []);
+  useEffect(() => { if (state.data) setF((v) => ({ ...v, holidayList: v.holidayList || state.data.holidayList, useOnboarding: v.useOnboarding || state.data.onboarding?.docstatus === 0 || Boolean(offer.custom_onboarding_template), template: v.template || state.data.onboarding?.employee_onboarding_template || offer.custom_onboarding_template || "" })); }, [state.data]);
+  // One template and none chosen yet: that's the one.
+  useEffect(() => { if (!f.template && templateList.data?.length === 1) setF((v) => ({ ...v, template: templateList.data[0].name })); }, [templateList.data]);
   const { busy, err, run } = useSubmit();
   const d = state.data;
 
@@ -863,7 +876,12 @@ export function HireModal({ offer, onClose, onSaved }) {
           )}
           {f.useOnboarding && d.onboarding?.docstatus !== 1 && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <LinkField label="Onboarding Template" linkDoctype="Employee Onboarding Template" titleField="title" value={f.template} onChange={(v) => setF({ ...f, template: v })} frappe={frappe} />
+              <Field label="Onboarding Template">
+                <select className={inputCls} value={f.template} onChange={(e) => setF({ ...f, template: e.target.value })}>
+                  <option value="">{(templateList.data || []).length ? "Choose a template…" : "No templates saved yet"}</option>
+                  {(templateList.data || []).map((t) => <option key={t.name} value={t.name}>{t.title || t.name}</option>)}
+                </select>
+              </Field>
               <LinkField label="Holiday List" linkDoctype="Holiday List" value={f.holidayList} onChange={(v) => setF({ ...f, holidayList: v })} required frappe={frappe} />
             </div>
           )}
