@@ -207,7 +207,7 @@ function letterStale(ctx) {
   return !offer.custom_letter_html.includes(fill(offer.custom_letter_body, letterValues(ctx, t, parseOverrides(offer.custom_letter_values))));
 }
 
-function ApproveModal({ offer, approve, onClose, onSaved }) {
+export function ApproveModal({ offer, approve, onClose, onSaved }) {
   const ctx = useAsync(() => loadLetterContext(offer.name).catch(() => null), [offer.name]);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -248,7 +248,7 @@ function ApproveModal({ offer, approve, onClose, onSaved }) {
   );
 }
 
-function SendModal({ offer, onClose, onSaved }) {
+export function SendModal({ offer, onClose, onSaved }) {
   const ctx = useAsync(() => loadLetterContext(offer.name).catch(() => null), [offer.name]);
   const files = useAsync(() => attachedFiles("Job Offer", offer.name).catch(() => []), [offer.name]);
   if (ctx.loading || files.loading) return <Modal title={`Send Offer · ${offer.applicant_name}`} onClose={onClose}><p className="text-[13px] text-[var(--color-text-muted)]">Loading…</p></Modal>;

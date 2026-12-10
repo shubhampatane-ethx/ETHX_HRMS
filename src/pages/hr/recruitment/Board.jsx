@@ -6,12 +6,14 @@ import { frappe } from "../../../lib/api/frappeClient";
 import { Button } from "../../../components/ui/primitives";
 import { Async, Notice, PageHeader } from "../../../components/employee/EmployeeShell";
 import { daysUntil, dmy, errMsg, useAsync } from "../../../lib/employeePortal";
-import { EXITS, fmtTime, listApplicants, listInterviews, listOffers, moveStage, offerStage, roundsOf, stageOf, STAGES, vacanciesOf } from "../../../lib/recruitment";
+import { canApprove, EXITS, fmtTime, listApplicants, setOfferApproval, listInterviews, listOffers, moveStage, offerStage, roundsOf, stageOf, STAGES, vacanciesOf } from "../../../lib/recruitment";
 import { RequirementList } from "./Process";
 import { CandidateModal, candidateUrl, PickCandidates, HiringTypeBadge, MoveStageModal, OfferModal, Rating, ScheduleModal, SetupHint, StageBadge } from "./shared";
 import { OpeningModal, PostJobModal } from "./Openings";
 import { LetterModal } from "./OfferLetter";
 import { listLetterTemplates, templatesReady } from "../../../lib/offerLetter";
+import { ApproveModal, SendModal } from "./Offers";
+import { useAuth } from "../../../context/AuthContext";
 import { alertDialog, confirmDialog, notify } from "../../../components/ui/dialogs";
 
 export default function Board() {
@@ -42,6 +44,24 @@ export default function Board() {
   // Offer letters are in use once the company has a template: then the offer is followed straight by its letter.
   const letters = useAsync(async () => ((await templatesReady()) ? (await listLetterTemplates().catch(() => [])).length > 0 : false), []);
   const lettersOn = Boolean(letters.data);
+  const { user } = useAuth();
+  const approver = canApprove(user);
+
+  // The same steps as on the Offers page, from the card: send for approval, approve, then send to the candidate.
+  async function sendForApproval(off) {
+    if (lettersOn && !off.custom_letter_template) {
+      if (await confirmDialog({ title: "Letter Needed", message: `Prepare ${off.applicant_name}'s offer letter first. The HR Manager approves the offer together with its letter.`, confirmLabel: "Prepare Letter" })) setModal({ kind: "letter", offer: off.name });
+      return;
+    }
+    if (!(await confirmDialog(`Send ${off.applicant_name}'s offer for approval?`))) return;
+    try {
+      await setOfferApproval(off, "Pending Approval");
+      notify({ tone: "success", title: "Sent for approval." });
+      extra.reload();
+    } catch (e) {
+      notify({ title: "Couldn't Send", message: errMsg(e, "This action was refused.") });
+    }
+  }
   const reload = () => { apps.reload(); opening.reload(); };
 
   async function setStatus(status) {
@@ -143,6 +163,15 @@ export default function Board() {
                         {ni && <p className="mt-1 flex items-center gap-1 text-[11px] text-[var(--color-amber)]"><CalendarClock size={11} /> {ni.interview_round} · {dmy(ni.scheduled_on)} {fmtTime(ni.from_time)}</p>}
                         {s.id === "Interview" && rounds.length > 0 && <p className="mt-1 text-[10.5px] text-[var(--color-text-faint)]">{cleared(a)}/{rounds.length} rounds cleared</p>}
                         {off && <p className="mt-1 text-[10.5px] text-[var(--color-text-faint)]">Offer: {offerStage(off)}</p>}
+                        {off && <div className="mt-2 flex flex-wrap gap-1.5" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+                          {off.docstatus === 0 && ["Draft", "Rejected"].includes(offerStage(off)) && <Button size="sm" variant="secondary" onClick={() => sendForApproval(off)}>Send for Approval</Button>}
+                          {offerStage(off) === "Pending Approval" && approver && <>
+                            <Button size="sm" onClick={() => setModal({ kind: "decide", offer: off, approve: true })}>Approve</Button>
+                            <Button size="sm" variant="secondary" onClick={() => setModal({ kind: "decide", offer: off, approve: false })}>Reject</Button>
+                          </>}
+                          {offerStage(off) === "Pending Approval" && !approver && <span className="text-[10.5px] text-[var(--color-text-faint)]">Awaiting HR Manager approval</span>}
+                          {offerStage(off) === "Approved" && <Button size="sm" onClick={() => setModal({ kind: "send", offer: off })}>Send to Candidate</Button>}
+                        </div>}
                         {since != null && since > 0 && <p className={`mt-1 text-[10.5px] ${since > 14 ? "text-[var(--color-red-hover)]" : "text-[var(--color-text-faint)]"}`}>{since} day(s) in stage</p>}
                       </Link>
                     );
@@ -165,6 +194,13 @@ export default function Board() {
         if (lettersOn && saved?.name) setModal({ kind: "letter", offer: saved.name, applicant: modal.applicant, notice: `Offer drafted for ${modal.applicant.applicant_name}. Now prepare the offer letter - the details are already filled in.` });
         else setModal(null);
       }} />}
+      {modal?.kind === "decide" && <ApproveModal offer={modal.offer} approve={modal.approve} onClose={() => setModal(null)} onSaved={async () => {
+        const off = modal.offer;
+        setModal(null);
+        extra.reload();
+        if (modal.approve && (await confirmDialog({ title: "Offer Approved", message: `Send ${off.applicant_name}'s offer to the candidate now?`, confirmLabel: "Send Now", cancelLabel: "Later" }))) setModal({ kind: "send", offer: { ...off, custom_approval_status: "Approved" } });
+      }} />}
+      {modal?.kind === "send" && <SendModal offer={modal.offer} onClose={() => setModal(null)} onSaved={(text) => { setModal(null); extra.reload(); notify({ tone: "success", title: text || "Offer sent." }); }} />}
       {modal?.kind === "letter" && <LetterModal offerName={modal.offer} notice={modal.notice} onClose={() => { setModal(null); reload(); extra.reload(); }} onSaved={(text) => { setModal(null); extra.reload(); notify({ tone: "success", title: text || "Offer letter saved." }); }} />}
     </div>
   );
