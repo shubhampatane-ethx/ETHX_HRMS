@@ -61,9 +61,10 @@ export function hrSections({ myProjects = false } = {}) {
     moduleSection("recruitment", [
       // In the order of the hiring flow: requirement -> opening -> candidates -> interviews -> offer -> joining.
       { to: "/hr/recruitment", label: "Overview & Reports", icon: LayoutGrid, end: true },
-      { to: "/hr/recruitment/requisitions", label: "Job Requisitions", icon: ClipboardList },
+      { to: "/hr/recruitment/requisitions", label: "Requisitions", icon: ClipboardList },
       { to: "/hr/recruitment/openings", label: "Job Openings", icon: Kanban },
-      { to: "/hr/recruitment/candidates", label: "Candidates & CV Search", icon: Contact },
+      { to: "/hr/recruitment/candidates?view=search", label: "CV Matching & Screening", icon: Contact },
+      { to: "/hr/recruitment/candidates", label: "Candidate Database", icon: Contact, end: true },
       { to: "/hr/recruitment/interviews", label: "Interviews", icon: CalendarClock },
       { to: "/hr/recruitment/offers", label: "Offers", icon: FileSignature },
       { to: "/hr/onboarding", label: "Onboarding", icon: UserPlus },
