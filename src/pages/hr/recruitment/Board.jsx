@@ -8,7 +8,7 @@ import { Async, Notice, PageHeader } from "../../../components/employee/Employee
 import { daysUntil, dmy, errMsg, useAsync } from "../../../lib/employeePortal";
 import { canApprove, EXITS, fmtTime, listApplicants, setOfferApproval, listInterviews, listOffers, moveStage, offerStage, roundsOf, stageOf, STAGES, vacanciesOf } from "../../../lib/recruitment";
 import { RequirementList } from "./Process";
-import { CandidateModal, candidateUrl, PickCandidates, HiringTypeBadge, MoveStageModal, OfferModal, Rating, ScheduleModal, SetupHint, StageBadge } from "./shared";
+import { CandidateModal, candidateUrl, DecideModal, HireModal, HiringTypeBadge, MoveStageModal, OfferModal, PickCandidates, Rating, ResponseModal, ScheduleModal, SetupHint, StageBadge } from "./shared";
 import { OpeningModal, PostJobModal } from "./Openings";
 import { LetterModal } from "./OfferLetter";
 import { listLetterTemplates, templatesReady } from "../../../lib/offerLetter";
@@ -91,7 +91,7 @@ export default function Board() {
     setOver(null);
     if (!a || stageOf(a) === stage) return;
     setErr("");
-    if (stage === "Hired") return setErr("Candidates become Hired from Offers once they accept and an employee is created.");
+    if (stage === "Hired") return setErr("Hire the candidate from their Offer card once the offer is accepted. An employee is created then.");
     if (stage === "Interview") return setModal({ kind: "schedule", applicant: a });
     // Dropping on Offer opens the offer right here (and its letter, if the company uses letter templates).
     if (stage === "Offer" && !offerOf(a)) return setModal({ kind: "offer", applicant: a });
@@ -173,6 +173,14 @@ export default function Board() {
                           {offerStage(off) === "Approved" && <Button size="sm" onClick={() => setModal({ kind: "send", offer: off })}>Send to Candidate</Button>}
                         </div>}
                         {since != null && since > 0 && <p className={`mt-1 text-[10.5px] ${since > 14 ? "text-[var(--color-red-hover)]" : "text-[var(--color-text-faint)]"}`}>{since} day(s) in stage</p>}
+                        {/* Each step of the pipeline is done from its card, in the same window the page uses. */}
+                        <div className="mt-2 flex flex-wrap gap-1.5" onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+                          {ni && <Button size="sm" variant="secondary" onClick={() => setModal({ kind: "decide", interview: ni, applicant: a })}>Record Result</Button>}
+                          {s.id === "Selected" && !off && <Button size="sm" onClick={() => setModal({ kind: "offer", applicant: a })}>Make Offer</Button>}
+                          {off && off.docstatus === 1 && offerStage(off) === "Sent" && <Button size="sm" variant="secondary" onClick={() => setModal({ kind: "response", offer: off })}>Record Response</Button>}
+                          {off && off.docstatus === 1 && offerStage(off) === "Accepted" && <Button size="sm" onClick={() => setModal({ kind: "hire", offer: off, applicant: a })}>Hire</Button>}
+                          {s.id === "Hired" && <Link to="/hr/onboarding" className="text-[11.5px] text-[var(--color-red-hover)] hover:underline" onClick={(e) => e.stopPropagation()}>Onboarding →</Link>}
+                        </div>
                       </Link>
                     );
                   })}
@@ -194,7 +202,10 @@ export default function Board() {
         if (lettersOn && saved?.name) setModal({ kind: "letter", offer: saved.name, applicant: modal.applicant, notice: `Offer drafted for ${modal.applicant.applicant_name}. Now prepare the offer letter - the details are already filled in.` });
         else setModal(null);
       }} />}
-      {modal?.kind === "decide" && <ApproveModal offer={modal.offer} approve={modal.approve} onClose={() => setModal(null)} onSaved={async () => {
+      {modal?.kind === "decide" && modal.interview && <DecideModal interview={modal.interview} applicant={modal.applicant} onClose={() => setModal(null)} onSaved={() => { setModal(null); extra.reload(); apps.reload(); }} />}
+      {modal?.kind === "response" && <ResponseModal offer={modal.offer} onClose={() => setModal(null)} onSaved={() => { setModal(null); extra.reload(); apps.reload(); }} />}
+      {modal?.kind === "hire" && <HireModal offer={modal.offer} onClose={() => setModal(null)} onSaved={(r) => { setModal(null); extra.reload(); apps.reload(); notify({ tone: "success", title: r?.employee ? `Employee ${r.employee.name} created.` : "Onboarding started." }); }} />}
+      {modal?.kind === "decide" && !modal.interview && <ApproveModal offer={modal.offer} approve={modal.approve} onClose={() => setModal(null)} onSaved={async () => {
         const off = modal.offer;
         setModal(null);
         extra.reload();
