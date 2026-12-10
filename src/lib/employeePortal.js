@@ -161,6 +161,8 @@ export const ensureAssetFolder = () => ensureHomeFolder(ASSET_FOLDER);
 export const ensurePolicyFolder = () => ensureHomeFolder(POLICY_FOLDER);
 export const OFFER_TEMPLATE_FOLDER = "Home/Offer Letter Templates";
 export const ensureOfferTemplateFolder = () => ensureHomeFolder(OFFER_TEMPLATE_FOLDER);
+export const CONTRACTOR_DOC_FOLDER = "Home/Contractor Documents";
+export const ensureContractorDocFolder = () => ensureHomeFolder(CONTRACTOR_DOC_FOLDER);
 export const getAssetLists = () =>
   frappe.getList("File", { filters: [["is_private", "=", 1], ["folder", "=", ASSET_FOLDER], ["is_folder", "=", 0]], fields: ["name", "file_name", "file_url", "creation", "file_size", "owner", "is_private"], orderBy: "creation desc", limit: 0 });
 
