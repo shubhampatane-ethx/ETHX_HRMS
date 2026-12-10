@@ -17,9 +17,10 @@ import { HandoverModal } from "../../components/Handover";
 import { RowMenu } from "../../components/ui/RowMenu";
 import { MIN_ANNUAL_CTC } from "../../lib/peopleSetup";
 import { assetLabel, assetsHeldBy } from "../../lib/assetTracking";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ContractsTab, DueSoonTab, ProbationTab } from "./Journey";
 import { dueSoon, loadJourney } from "../../lib/journey";
+import { listResignations, Resignations } from "./Resignations";
 
 // Employee fields a promotion or transfer can change, with the doctype they link to.
 const PROPS = [
@@ -159,7 +160,11 @@ export default function Lifecycle() {
   const data = useAsync(loadLifecycle, []);
   // Hire-to-retire: probation, contracts and what's due soon (Journey.jsx).
   const journey = useAsync(loadJourney, []);
-  const [tab, setTab] = useState("overview");
+  // Notifications link straight to a tab (?tab=resignations).
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(params.get("tab") || "overview");
+  const resignations = useAsync(listResignations, []);
+  const waiting = (resignations.data || []).filter((r) => r.status === "Pending").length;
   const [person, setPerson] = useState("");
   const open = (id) => { setPerson(id); setTab("history"); };
   const d = data.data;
@@ -185,8 +190,10 @@ export default function Lifecycle() {
         { id: "contracts", label: "Contracts" },
         { id: "promotions", label: "Promotions", count: d?.promotions.length },
         { id: "transfers", label: "Transfers", count: d?.transfers.length },
+        { id: "resignations", label: "Resignations", count: resignations.data ? waiting : undefined },
         { id: "exits", label: "Exits", count: d?.exits.length },
       ]} />
+      {tab === "resignations" && <Resignations list={resignations} startExit={createExit} onChanged={() => { data.reload(); journey.reload(); }} />}
       {tab === "due" && <DueSoonTab data={journey} onGo={setTab} />}
       {tab === "probation" && <ProbationTab data={journey} onChanged={() => { journey.reload(); data.reload(); }} />}
       {tab === "contracts" && <ContractsTab data={journey} onChanged={journey.reload} />}
@@ -842,6 +849,22 @@ function clearanceTasks(emp, managerUser) {
   ];
 }
 
+// Records the notice on the employee and creates the Employee Separation with its checklist.
+async function createExit(f) {
+  const emp = await frappe.getDoc("Employee", f.employee);
+  let activities;
+  if (f.template) {
+    const t = await frappe.getDoc("Employee Separation Template", f.template);
+    activities = (t.activities || []).map(({ activity_name, user, role, required_for_employee_creation, description, duration, begin_on, task_weight }) => ({ activity_name, user, role, required_for_employee_creation, description, duration, begin_on, task_weight }));
+  } else {
+    const manager = emp.reports_to ? (await frappe.getList("Employee", { filters: [["name", "=", emp.reports_to]], fields: ["user_id"], limit: 1 }).catch(() => []))[0]?.user_id : "";
+    activities = clearanceTasks(emp, manager);
+  }
+  // Record the notice on the employee first: the separation copies the resignation date from the employee.
+  try { await frappe.updateDoc("Employee", f.employee, { resignation_letter_date: f.resigned, relieving_date: f.last, reason_for_leaving: f.reason || undefined }); } catch { /* not allowed - HR can set it later */ }
+  return frappe.createDoc("Employee Separation", { employee: f.employee, company: emp.company, department: emp.department, designation: emp.designation, resignation_letter_date: f.resigned, boarding_begins_on: f.last, employee_separation_template: f.template || undefined, activities });
+}
+
 function ExitModal({ onClose, onSaved }) {
   const [f, setF] = useState({ employee: "", resigned: isoDate(), last: "", template: "", reason: "" });
   const [files, setFiles] = useState([]);
@@ -853,18 +876,7 @@ function ExitModal({ onClose, onSaved }) {
     setBusy(true);
     setErr("");
     try {
-      const emp = await frappe.getDoc("Employee", f.employee);
-      let activities;
-      if (f.template) {
-        const t = await frappe.getDoc("Employee Separation Template", f.template);
-        activities = (t.activities || []).map(({ activity_name, user, role, required_for_employee_creation, description, duration, begin_on, task_weight }) => ({ activity_name, user, role, required_for_employee_creation, description, duration, begin_on, task_weight }));
-      } else {
-        const manager = emp.reports_to ? (await frappe.getList("Employee", { filters: [["name", "=", emp.reports_to]], fields: ["user_id"], limit: 1 }).catch(() => []))[0]?.user_id : "";
-        activities = clearanceTasks(emp, manager);
-      }
-      // Record the notice on the employee first: the separation copies the resignation date from the employee.
-      try { await frappe.updateDoc("Employee", f.employee, { resignation_letter_date: f.resigned, relieving_date: f.last, reason_for_leaving: f.reason || undefined }); } catch { /* not allowed - HR can set it later */ }
-      const exit = await frappe.createDoc("Employee Separation", { employee: f.employee, company: emp.company, department: emp.department, designation: emp.designation, resignation_letter_date: f.resigned, boarding_begins_on: f.last, employee_separation_template: f.template || undefined, activities });
+      const exit = await createExit(f);
       // The exit is saved by now, so a document that fails is reported rather than undoing it.
       let failed = (await frappe.uploadFiles(files, { doctype: "Employee Separation", docname: exit.name, isPrivate: true })).failed.length;
       for (const d of templateFiles.data || []) await frappe.createDoc("File", { file_name: d.file_name, file_url: d.file_url, is_private: d.is_private, attached_to_doctype: "Employee Separation", attached_to_name: exit.name }).catch(() => { failed += 1; });

@@ -19,7 +19,7 @@ export const MODULES = [
       "/hr/setup/employee-checkin", "/hr/setup/monthly-attendance-sheet", "/hr/setup/employee-leave-balance", "/hr/setup/employee-leave-balance-summary", "/hr/setup/employee-exits",
       "/hr/setup/employees-working-on-a-holiday", "/hr/setup/payroll-settings",
       "/employee/attendance", "/employee/leave", "/employee/approvals", "/employee/calendar", "/employee/expenses", "/employee/payslips", "/employee/documents",
-      "/employee/assets", "/employee/help", "/employee/benefits", "/employee/team", "/pm/leave-approvals",
+      "/employee/assets", "/employee/help", "/employee/resignation", "/employee/benefits", "/employee/team", "/pm/leave-approvals",
     ],
   },
   {

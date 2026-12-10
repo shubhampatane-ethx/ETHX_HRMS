@@ -32,6 +32,7 @@ export function notificationLink(n) {
     case "Task": return "/employee/tasks";
     case "Job Offer": return "/hr/recruitment/offers";
     case "Issue": return own ? "/employee/help" : "/hr/requests";
+    case "ETHX Resignation": return own ? "/employee/resignation" : "/hr/lifecycle?tab=resignations";
     case "Employee Promotion": return "/employee/profile";
     case "Event": return "/employee/calendar";
     case "Employee Advance":

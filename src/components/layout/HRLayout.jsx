@@ -100,6 +100,7 @@ const SELF_SERVICE_MORE = [
   { to: "/employee/documents", label: "My Documents" },
   { to: "/employee/assets", label: "My Assets" },
   { to: "/employee/help", label: "Help & Requests" },
+  { to: "/employee/resignation", label: "My Resignation" },
   { to: "/employee/benefits", label: "My Benefits" },
   { to: "/employee/goals", label: "My Goals & Feedback" },
   { to: "/employee/training", label: "My Training" },

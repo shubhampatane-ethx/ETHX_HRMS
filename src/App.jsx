@@ -52,6 +52,7 @@ const EmpApprovals = lazy(() => import("./pages/employee/EmployeePages").then((m
 const EmpCalendar = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpCalendar })));
 const EmpTimesheet = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpTimesheet })));
 const MyTasks = lazy(() => import("./pages/employee/MyTasks"));
+const Resignation = lazy(() => import("./pages/employee/Resignation"));
 const EmpExpenses = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpExpenses })));
 const EmpPayslips = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpPayslips })));
 const EmpDocuments = lazy(() => import("./pages/employee/EmployeePages").then((m) => ({ default: m.EmpDocuments })));
@@ -170,6 +171,7 @@ export default function App() {
               <Route path="documents" element={<EmpDocuments />} />
               <Route path="assets" element={<EmpAssets />} />
               <Route path="help" element={<EmpHelp />} />
+              <Route path="resignation" element={<Resignation />} />
               <Route path="notifications" element={<EmpNotifications />} />
               <Route path="goals" element={<EmpGoals />} />
               {/* KRA reviews are run by HR (HR › Performance › KRA Reviews); old links land on the dashboard. */}

@@ -4,7 +4,7 @@ import { PageBoundary } from "../PageBoundary";
 import { createContext, useContext, useEffect, useRef, useState, Suspense } from "react";
 import { notify } from "../ui/dialogs";
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { AlertCircle, ArrowLeft, ArrowRight, Bell, Briefcase, CalendarCheck, ClipboardCheck, FileText, GraduationCap, Inbox, LayoutDashboard, LifeBuoy, ListChecks, Loader2, Search, Target, Timer, Wallet, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Bell, Briefcase, CalendarCheck, ClipboardCheck, FileText, GraduationCap, Inbox, LayoutDashboard, LifeBuoy, ListChecks, Loader2, LogOut, Search, Target, Timer, Wallet, X } from "lucide-react";
 import { errMsg, friendlyError, getMyEmployee, isoDate, useAsync } from "../../lib/employeePortal";
 import { frappe } from "../../lib/api/frappeClient";
 import { Brand } from "../Brand";
@@ -394,6 +394,7 @@ export const EMPLOYEE_NAV = [
       ],
     },
     { to: "/employee/help", label: "Help & Requests", icon: LifeBuoy },
+    { to: "/employee/resignation", label: "Resignation", icon: LogOut },
   ]),
   moduleSection("projects", [{ to: "/employee/tasks", label: "My Tasks", icon: ListChecks }, { to: "/employee/timesheet", label: "Timesheet", icon: Timer }]),
   moduleSection("recruitment", []),

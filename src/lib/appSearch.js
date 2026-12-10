@@ -22,6 +22,8 @@ const KEYWORDS = {
   "/employee/documents": "policy policies handbook letters files",
   "/employee/assets": "laptop mobile device equipment",
   "/employee/help": "request ticket letter support contacts",
+  "/employee/resignation": "resign resigning quit leave the company notice period exit",
+  "/hr/lifecycle": "resignation resign approve exit quit promotion transfer probation contract",
   "/employee/notifications": "announcements alerts",
   "/employee/goals": "kra appraisal feedback performance",
   "/employee/benefits": "insurance medical",

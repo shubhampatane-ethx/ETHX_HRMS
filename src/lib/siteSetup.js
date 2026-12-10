@@ -34,6 +34,7 @@ import { PROJECT_TIME_DOCTYPES, PROJECT_TIME_SCRIPTS } from "./projectTimeSetup"
 import { PROJECT_CLOSE_SCRIPTS } from "./projectCloseSetup";
 import { NOTIFY_SCRIPTS } from "./notifySetup";
 import { PROFILE_DOCTYPES, PROFILE_FIELDS, PROFILE_SCRIPTS } from "./profileSetup";
+import { RESIGNATION_DOCTYPES, RESIGNATION_SCRIPTS } from "./resignationSetup";
 import { LETTER_DOCTYPES, LETTER_FIELDS, LETTER_RECORDS } from "./offerLetter";
 
 export const MODULES = [
@@ -66,6 +67,7 @@ export const MODULES = [
   { id: "projectClose", label: "Project Review, Billing & Closure", fields: [], scripts: PROJECT_CLOSE_SCRIPTS, track: [] },
   { id: "notify", label: "Notifications & Reminders", fields: [], scripts: NOTIFY_SCRIPTS, track: [] },
   { id: "profile", label: "Employee Profile: Family, Education, Previous Employers", doctypes: PROFILE_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROFILE_FIELDS, scripts: PROFILE_SCRIPTS, track: [] },
+  { id: "resignations", label: "Resignations", doctypes: RESIGNATION_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: RESIGNATION_SCRIPTS, track: [] },
   { id: "offerLetters", label: "Offer Letters", doctypes: LETTER_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), records: LETTER_RECORDS, fields: LETTER_FIELDS, scripts: [], track: [] },
   { id: "pageAccess", label: "Page Access", fields: PAGE_ACCESS_FIELDS, scripts: PAGE_ACCESS_SCRIPTS, track: [] },
   { id: "contractors", label: "Contractors", records: CONTRACTOR_RECORDS, permissions: CONTRACTOR_PERMISSIONS, fields: CONTRACTOR_FIELDS, scripts: CONTRACTOR_SCRIPTS, retiredScripts: CONTRACTOR_RETIRED_SCRIPTS, track: [] },
