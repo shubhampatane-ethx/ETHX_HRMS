@@ -761,8 +761,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
           <DateField label="Joining Date" value={f.joining} onChange={(v) => setF({ ...f, joining: v })} required />
           <DateField label="Valid Till" value={f.valid_till} onChange={(v) => setF({ ...f, valid_till: v })} required />
         </div>
-        {(applicant.custom_expected_ctc || applicant.custom_current_ctc) && <p className="text-[11px] text-[var(--color-text-faint)]">Candidate: current {applicant.custom_current_ctc || "—"} · expected {applicant.custom_expected_ctc || "—"}</p>}
-        <LinkField label="Offer Terms Template (Optional)" linkDoctype="Job Offer Term Template" value={f.template} onChange={(v) => setF({ ...f, template: v })} frappe={frappe} />
+        {Boolean(applicant.custom_expected_ctc || applicant.custom_current_ctc) && <p className="text-[11px] text-[var(--color-text-faint)]">Candidate: current {applicant.custom_current_ctc || "—"} · expected {applicant.custom_expected_ctc || "—"}</p>}
         <Field label="Onboarding Template (Optional)" hint="Used when the candidate is hired: their onboarding tasks come from it.">
           <select className={inputCls} value={f.onboarding} onChange={(e) => setF({ ...f, onboarding: e.target.value })}>
             <option value="">No onboarding template</option>
