@@ -10,6 +10,8 @@ import { EXITS, fmtTime, listApplicants, listInterviews, listOffers, moveStage, 
 import { RequirementList } from "./Process";
 import { CandidateModal, candidateUrl, PickCandidates, HiringTypeBadge, MoveStageModal, OfferModal, Rating, ScheduleModal, SetupHint, StageBadge } from "./shared";
 import { OpeningModal, PostJobModal } from "./Openings";
+import { LetterModal } from "./OfferLetter";
+import { listLetterTemplates, templatesReady } from "../../../lib/offerLetter";
 import { alertDialog, confirmDialog, notify } from "../../../components/ui/dialogs";
 
 export default function Board() {
@@ -37,6 +39,9 @@ export default function Board() {
   const nextInterview = (a) => (extra.data?.interviews || []).filter((i) => i.job_applicant === a.name && i.docstatus === 0).sort((x, y) => `${x.scheduled_on}${x.from_time}`.localeCompare(`${y.scheduled_on}${y.from_time}`))[0];
   const cleared = (a) => (extra.data?.interviews || []).filter((i) => i.job_applicant === a.name && i.docstatus === 1 && i.status === "Cleared").length;
   const offerOf = (a) => (extra.data?.offers || []).find((o) => o.job_applicant === a.name);
+  // Offer letters are in use once the company has a template: then the offer is followed straight by its letter.
+  const letters = useAsync(async () => ((await templatesReady()) ? (await listLetterTemplates().catch(() => [])).length > 0 : false), []);
+  const lettersOn = Boolean(letters.data);
   const reload = () => { apps.reload(); opening.reload(); };
 
   async function setStatus(status) {
@@ -68,7 +73,9 @@ export default function Board() {
     setErr("");
     if (stage === "Hired") return setErr("Candidates become Hired from Offers once they accept and an employee is created.");
     if (stage === "Interview") return setModal({ kind: "schedule", applicant: a });
+    // Dropping on Offer opens the offer right here (and its letter, if the company uses letter templates).
     if (stage === "Offer" && !offerOf(a)) return setModal({ kind: "offer", applicant: a });
+    if (stage === "Offer" && offerOf(a)?.docstatus === 0) return setModal({ kind: "letter", offer: offerOf(a).name, applicant: a });
     if (["Rejected", "Withdrawn", "Hold", "Selected"].includes(stage)) return setModal({ kind: "move", applicant: a, to: stage });
     if (!(await confirmDialog(`Move ${a.applicant_name} from ${stageOf(a)} to ${stage}?`))) return;
     try {
@@ -152,7 +159,13 @@ export default function Board() {
       {modal?.kind === "new" && <CandidateModal openings={[o]} defaultOpening={o.name} lockOpening onClose={() => setModal(null)} onSaved={() => { setModal(null); reload(); }} />}
       {modal?.kind === "move" && <MoveStageModal applicant={modal.applicant} to={modal.to} opening={o} onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); }} />}
       {modal?.kind === "schedule" && <ScheduleModal applicant={modal.applicant} opening={o} onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); extra.reload(); }} />}
-      {modal?.kind === "offer" && <OfferModal applicant={modal.applicant} opening={o} onClose={() => setModal(null)} onSaved={() => { setModal(null); apps.reload(); extra.reload(); }} />}
+      {modal?.kind === "offer" && <OfferModal applicant={modal.applicant} opening={o} onClose={() => setModal(null)} onSaved={(saved) => {
+        apps.reload();
+        extra.reload();
+        if (lettersOn && saved?.name) setModal({ kind: "letter", offer: saved.name, applicant: modal.applicant, notice: `Offer drafted for ${modal.applicant.applicant_name}. Now prepare the offer letter - the details are already filled in.` });
+        else setModal(null);
+      }} />}
+      {modal?.kind === "letter" && <LetterModal offerName={modal.offer} notice={modal.notice} onClose={() => { setModal(null); reload(); extra.reload(); }} onSaved={(text) => { setModal(null); extra.reload(); notify({ tone: "success", title: text || "Offer letter saved." }); }} />}
     </div>
   );
 }
