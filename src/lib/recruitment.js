@@ -5,7 +5,7 @@
 // stage, CTC, offer approval, joining outcome, consent, retention) live in custom fields that the Administrator
 // installs once from HR > Recruitment > Setup (see recruitmentSetup.js).
 import { frappe } from "./api/frappeClient";
-import { candidateSender } from "./comms";
+import { getCommsSettings } from "./comms";
 import { addDays, ensureOfferTemplateFolder, isoDate, listTry, nowStamp, OFFER_TEMPLATE_FOLDER, pad, stripHtml } from "./employeePortal";
 
 /* --------------------------------- stages --------------------------------- */
@@ -612,7 +612,13 @@ export const recordJoining = (offer, joining) => frappe.updateDoc("Job Offer", o
  * candidate mail account (Gmail) set up in Admin › Communication, else ERPNext's default outgoing account.
  */
 export async function emailDocument({ doctype, name, to, subject, message, printFormat, letterhead = true, files = [] }) {
-  const sender = await candidateSender();
+  // The mail goes out from the candidate account when it is set up, else from the internal (admin) account. The
+  // outgoing server only accepts its own address as sender, so the sender is set explicitly (not the logged-in user).
+  // HR (the person sending) and the admin are copied so replies reach both.
+  const settings = await getCommsSettings().catch(() => null);
+  const sender = settings?.candidate_sender || settings?.internal_sender || undefined;
+  const me = await frappe.getLoggedUser().catch(() => "");
+  const cc = [...new Set([me, settings?.candidate_sender ? settings?.internal_sender : null].filter((x) => x && x !== "Administrator" && x !== sender && x !== to))];
   return frappe.callMethod("frappe.core.doctype.communication.email.make", {
     doctype,
     name,
@@ -621,6 +627,7 @@ export async function emailDocument({ doctype, name, to, subject, message, print
     content: message,
     send_email: 1,
     ...(sender ? { sender } : {}),
+    ...(cc.length ? { cc: cc.join(", ") } : {}),
     print_format: printFormat || "Standard",
     // Uploaded files (e.g. the offer letter HR attached) go by their File record names.
     attachments: [...(printFormat === false ? [] : [{ print_format_attachment: 1, doctype, name, print_format: printFormat || "Standard", print_letterhead: letterhead ? 1 : 0 }]), ...files],
