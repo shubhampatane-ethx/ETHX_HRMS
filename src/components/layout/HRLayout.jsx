@@ -7,6 +7,7 @@ import { Sidebar } from "./Sidebar";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission, isStaffEmployee } from "../../permissions/roles";
 import { Topbar } from "./Topbar";
+import { RecruitmentPipeline } from "./RecruitmentPipeline";
 import { useClientScope } from "../../lib/clientScope";
 import { HR_SETUP_SECTIONS, slugify } from "../../lib/hrSetupConfig";
 import { coreSection, flattenNav, moduleSection, switchLink } from "./navSections";
@@ -202,6 +203,7 @@ export function HRLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar search roleLabel={isAdmin ? "Admin" : "HR"} pageTitle={hrTitleFor(pathname)} />
         <main className="flex-1 overflow-y-auto p-6">
+          {(pathname.startsWith("/hr/recruitment") || pathname.startsWith("/hr/onboarding")) && pathname !== "/hr/recruitment" && <RecruitmentPipeline />}
           <PageBoundary><Suspense key={client || "all"} fallback={<PageLoading />}><Outlet /></Suspense></PageBoundary>
         </main>
       </div>
