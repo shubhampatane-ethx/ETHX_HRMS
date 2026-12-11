@@ -97,7 +97,7 @@ const EXPLICIT = [
       { fieldname: "job_applicant", label: "Job Applicant", fieldtype: "Link", options: "Job Applicant", reqd: 1, in_list_view: 1 },
       { fieldname: "job_opening", label: "Job Opening", fieldtype: "Link", options: "Job Opening", fetch_from: "job_applicant.job_title" },
       { fieldname: "designation", label: "Designation", fieldtype: "Link", options: "Designation", fetch_from: "interview_round.designation" },
-      { fieldname: "status", label: "Status", fieldtype: "Select", options: "Pending\nUnder Review\nCleared\nRejected", default: "Pending", in_list_view: 1, allow_on_submit: 1 },
+      { fieldname: "status", label: "Status", fieldtype: "Select", options: "Pending\nUnder Review\nCleared\nRejected\nNo Show", default: "Pending", in_list_view: 1, allow_on_submit: 1 },
       { fieldname: "scheduled_on", label: "Scheduled On", fieldtype: "Date", reqd: 1, in_list_view: 1 },
       { fieldname: "from_time", label: "From Time", fieldtype: "Time", reqd: 1 },
       { fieldname: "to_time", label: "To Time", fieldtype: "Time", reqd: 1 },

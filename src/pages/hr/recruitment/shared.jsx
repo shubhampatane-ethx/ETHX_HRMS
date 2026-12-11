@@ -683,7 +683,7 @@ export function DecideModal({ interview, applicant, onClose, onSaved }) {
         <FeedbackMatrix items={fb.data} />
         {pending.length > 0 && <Notice tone="info">Still waiting for feedback from: {pending.join(", ")}</Notice>}
         <div className="flex flex-wrap gap-2">
-          {["Cleared", "Rejected"].map((r) => <button key={r} type="button" onClick={() => setResult(r)} className={`rounded-md border px-3 py-1.5 text-[12px] ${result === r ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-text-muted)]"}`}>{r}</button>)}
+          {[["Cleared", "Cleared"], ["Rejected", "Rejected"], ["No Show", "Did Not Attend"]].map(([r, label]) => <button key={r} type="button" onClick={() => setResult(r)} className={`rounded-md border px-3 py-1.5 text-[12px] ${result === r ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-text)]" : "border-[var(--color-border)] text-[var(--color-text-muted)]"}`}>{label}</button>)}
         </div>
         <Field label="Summary"><textarea rows={2} className={inputCls} value={summary} onChange={(e) => setSummary(e.target.value)} /></Field>
         {result === "Rejected" && applicant && <label className="flex items-center gap-2 text-[12px] text-[var(--color-text-muted)]"><input type="checkbox" checked={alsoReject} onChange={(e) => setAlsoReject(e.target.checked)} /> Also move the candidate to Rejected</label>}
@@ -749,7 +749,7 @@ export function OfferModal({ applicant, opening, offer, amendFrom, onClose, onSa
   return (
     <Modal title={`${offer ? "Edit" : amendFrom ? "Revise" : "Draft"} Offer · ${applicant.applicant_name}`} onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-3">
-        {rs.data && rs.data.required.length > 0 && (missing.length ? (roundsFirst ? <Notice tone="warning">Interview rounds not cleared: <b>{missing.join(", ")}</b>. You can draft the offer now; it can be sent once every round is cleared.</Notice> : <Notice tone="info">Interview rounds not cleared: <b>{missing.join(", ")}</b>. You can still release the offer - the offer notes which rounds were skipped.</Notice>) : <Notice tone="info">All {rs.data.required.length} interview round(s) cleared.</Notice>)}
+        {rs.data && rs.data.required.length > 0 && (missing.length ? (roundsFirst ? null : <Notice tone="info">Interview rounds not cleared: <b>{missing.join(", ")}</b>. You can still release the offer - the offer notes which rounds were skipped.</Notice>) : <Notice tone="info">All {rs.data.required.length} interview round(s) cleared.</Notice>)}
         <Row>
           <LinkField label="Designation" linkDoctype="Designation" value={f.designation} onChange={(v) => setF({ ...f, designation: v })} required frappe={frappe} />
           <LinkField label="Company" linkDoctype="Company" value={f.company} onChange={(v) => setF({ ...f, company: v })} required frappe={frappe} />

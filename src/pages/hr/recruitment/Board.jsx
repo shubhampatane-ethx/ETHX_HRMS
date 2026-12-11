@@ -48,6 +48,17 @@ export default function Board() {
   const approver = canApprove(user);
 
   // The same steps as on the Offers page, from the card: send for approval, approve, then send to the candidate.
+  // A draft offer can be deleted and drafted again from the pipeline; the candidate goes back to Selected.
+  async function deleteOffer(a, off) {
+    if (!(await confirmDialog({ title: "Delete Offer", message: `Delete the draft offer for ${off.applicant_name}? You can draft it again from this pipeline.`, confirmLabel: "Delete Offer" }))) return;
+    try {
+      await frappe.deleteDoc("Job Offer", off.name);
+      if (stageOf(a) === "Offer") await moveStage(a, "Selected", { note: "Draft offer deleted" });
+      reload();
+    } catch (e) {
+      alertDialog({ tone: "error", message: errMsg(e, "Couldn't delete this offer.") });
+    }
+  }
   async function sendForApproval(off) {
     if (lettersOn && !off.custom_letter_template) {
       if (await confirmDialog({ title: "Letter Needed", message: `Prepare ${off.applicant_name}'s offer letter first. The HR Manager approves the offer together with its letter.`, confirmLabel: "Prepare Letter" })) setModal({ kind: "letter", offer: off.name });
@@ -171,6 +182,7 @@ export default function Board() {
                           </>}
                           {offerStage(off) === "Pending Approval" && !approver && <span className="text-[10.5px] text-[var(--color-text-faint)]">Awaiting HR Manager approval</span>}
                           {offerStage(off) === "Approved" && <Button size="sm" onClick={() => setModal({ kind: "send", offer: off })}>Send to Candidate</Button>}
+                          {off.docstatus === 0 && <Button size="sm" variant="secondary" onClick={() => deleteOffer(a, off)}><Trash2 size={12} /> Delete Offer</Button>}
                         </div>}
                         {since != null && since > 0 && <p className={`mt-1 text-[10.5px] ${since > 14 ? "text-[var(--color-red-hover)]" : "text-[var(--color-text-faint)]"}`}>{since} day(s) in stage</p>}
                         {/* Each step of the pipeline is done from its card, in the same window the page uses. */}

@@ -223,8 +223,6 @@ for r in required:
 # the offer can be released without them and the skipped rounds are noted on the offer.
 offer_company = doc.company or frappe.db.get_single_value("Global Defaults", "default_company")
 ${stepOnPy("interview_rounds", "offer_company", "rounds_needed").trim()}
-if missing and rounds_needed:
-    frappe.throw("Clear every interview round before sending this offer. Still to clear: " + ", ".join(missing) + ".", title="Interview Rounds Pending")
 if missing and not (doc.custom_rounds_override or "").strip():
     doc.custom_rounds_override = "Offered without interview round(s): " + ", ".join(missing)
 `;
