@@ -36,6 +36,25 @@ export function AssetTracker({ assets, track, movements, onFind, onMove }) {
         <Stat icon={AlertTriangle} label="Needs Attention" value={track.attention.length} sub={track.attention.length ? "See the list below" : "All clear"} accent="var(--color-red-hover)" />
       </div>
 
+      <div className="grid grid-cols-1 gap-4">
+          <Panel title={`Needs Attention (${track.attention.length})`} hint="Fix these first: someone who left still holds it, drafts, missing or repeated codes" className="border-[color-mix(in_srgb,var(--color-red)_45%,transparent)]">
+            {track.attention.length === 0 ? <Empty icon={PackageCheck} text="Nothing to follow up." /> : (
+              <ul className="space-y-2">
+                {track.attention.map((a) => (
+                  <li key={a.name} className="flex items-start justify-between gap-3 rounded-lg border-l-4 border-l-[var(--color-red)] bg-[color-mix(in_srgb,var(--color-red)_7%,transparent)] px-3.5 py-3">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-[var(--color-text)]">{assetLabel(a)} <span className="font-normal text-[var(--color-text-muted)]">· {a.asset_name}</span></p>
+                      <p className="text-[11.5px] text-[var(--color-text-muted)]">{a.custodian ? `With ${name(a.custodian)}` : `In ${a.location || "the office"}`}{a.custodian && a.location ? ` · ${a.location}` : ""}</p>
+                      <ul className="mt-1 space-y-0.5">{track.issues[a.name].map((i) => <li key={i} className="flex items-start gap-1 text-[11.5px] text-[var(--color-red-hover)]"><AlertTriangle size={11} className="mt-0.5 shrink-0" />{i}</li>)}</ul>
+                    </div>
+                    {Number(a.docstatus) === 1 && <button type="button" onClick={() => onMove(a)} className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--color-red-hover)] hover:underline"><ArrowRightLeft size={13} /> {a.custodian ? "Reassign / return" : "Assign"}</button>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <Panel title="Who Has What" hint="Every asset out with an employee, and where the rest are kept" className="xl:col-span-2">
           {track.holders.length === 0 && track.places.length === 0 ? <Empty text="No assets yet." /> : (
@@ -78,22 +97,6 @@ export function AssetTracker({ assets, track, movements, onFind, onMove }) {
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Panel title="Needs Attention" hint="Assets with someone who left, damaged, drafts and missing or repeated codes">
-          {track.attention.length === 0 ? <Empty icon={PackageCheck} text="Nothing to follow up." /> : (
-            <ul className="divide-y divide-[var(--color-border)]">
-              {track.attention.map((a) => (
-                <li key={a.name} className="flex items-start justify-between gap-3 py-2.5">
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-medium text-[var(--color-text)]">{assetLabel(a)} <span className="font-normal text-[var(--color-text-muted)]">· {a.asset_name}</span></p>
-                    <p className="text-[11.5px] text-[var(--color-text-muted)]">{a.custodian ? `With ${name(a.custodian)}` : `In ${a.location || "the office"}`}{a.custodian && a.location ? ` · ${a.location}` : ""}</p>
-                    <ul className="mt-1 space-y-0.5">{track.issues[a.name].map((i) => <li key={i} className="flex items-start gap-1 text-[11.5px] text-[var(--color-red-hover)]"><AlertTriangle size={11} className="mt-0.5 shrink-0" />{i}</li>)}</ul>
-                  </div>
-                  {Number(a.docstatus) === 1 && <button type="button" onClick={() => onMove(a)} className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--color-red-hover)] hover:underline"><ArrowRightLeft size={13} /> {a.custodian ? "Reassign / return" : "Assign"}</button>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
 
         <Panel title="Recent Movements" hint="Issued, returned and moved - the asset's history in ERPNext">
           {movements === null ? <p className="text-[13px] text-[var(--color-text-muted)]">Loading…</p> : movements.length === 0 ? <Empty text="No movements recorded yet." /> : (
