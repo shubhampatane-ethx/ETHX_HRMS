@@ -7,7 +7,7 @@
 //    submitted.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, CalendarDays, ChevronDown, Copy, Download, FileSpreadsheet, Plus, RotateCcw, Search, Send, Trash2, Upload, Wand2, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronDown, Copy, Download, FileSpreadsheet, Pencil, Plus, RotateCcw, Search, Send, Trash2, Upload, Wand2, X } from "lucide-react";
 import { Async, Notice, StatusPill, useEmployee } from "../../components/employee/EmployeeShell";
 import { Button, DateField } from "../../components/ui/primitives";
 import { useAuth } from "../../context/AuthContext";
@@ -295,7 +295,6 @@ function TimesheetSheet({ ws, sheets, onBack, onWeek }) {
   }, [ws, today, sheets.data]);
 
   const review = shown?.review;
-  const statusText = !shown ? "Not Started" : review?.label || "Draft";
   const banner = !shown
     ? { tone: "info", text: `No timesheet for this week yet. Enter your hours and save a draft; you can submit from Saturday ${dMy(weekEnd(ws))}.` }
     : review?.key === "returned"
@@ -312,7 +311,7 @@ function TimesheetSheet({ ws, sheets, onBack, onWeek }) {
     <section className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
       <div className="flex items-center gap-2.5 border-b border-[var(--color-border)] px-5 py-3.5"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--color-red-wash)] text-[var(--color-red-hover)]"><CalendarDays size={16} /></span><div><h2 className="text-[15px] font-semibold text-[var(--color-text)]">Timesheet</h2><p className="text-[12px] text-[var(--color-text-muted)]">Hours by project for the week, and who approves them</p></div></div>
       <div className="space-y-4 p-5">
-        <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.4fr_1.2fr_auto]">
+        <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.6fr_auto]">
           <div><div className="text-[12.5px] font-semibold text-[var(--color-text)]">Name:</div><div className="mt-1 text-[14px] font-medium text-[var(--color-text)]">{employee.employee_name}</div></div>
           <div><div className="text-[12.5px] font-semibold text-[var(--color-text)]">Ecode:</div><div className="mt-1 text-[14px] font-medium text-[var(--color-text)]">{employee.employee_number || employee.name}</div></div>
           <label className="block"><span className="text-[12.5px] font-semibold text-[var(--color-text)]">Period:</span>
@@ -320,7 +319,7 @@ function TimesheetSheet({ ws, sheets, onBack, onWeek }) {
               {periods.map((p) => <option key={p} value={p}>{periodLabel(p, " To ")}</option>)}
             </select>
           </label>
-          <div><span className="text-[12.5px] font-semibold text-[var(--color-text)]">Status:</span><div className="mt-1 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-3 py-2 text-[13.5px] text-[var(--color-text)]">{statusText}</div></div>
+
           <Button variant="secondary" onClick={goBack}><ArrowLeft size={14} /> My Timesheet Entries</Button>
         </div>
 
@@ -671,12 +670,46 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     setBusy("");
   }
 
-  const known = [...new Set([...readList(storeKey), ...(recent.data || []), ...(projects.data || []).filter((p) => p.custom_billing_type !== "Non-Billable").map(projectLabel)])];
   const waiting = editable && existing.loading && !existing.data;
   const returned = sheet?.review?.key === "returned";
   const remark = sheet?.review?.note || "";
   const lineStatus = (r) => (!sheet || sheet.docstatus === 0 ? (returned ? "Returned" : sheet ? "Draft" : "New") : r.status === "Approved" ? "Approved" : "Pending Approval");
   const approverStatus = (r) => (!sheet || sheet.docstatus === 0 ? (returned ? "Returned" : "—") : r.status === "Approved" ? "Approved" : "Pending");
+  // Projects and tasks can only be picked from what is assigned. A saved project is locked until its pencil is pressed.
+  const [unlocked, setUnlocked] = useState({});
+  const assignedProjects = useMemo(() => [...new Set([...assignments.map((a) => a.project), ...(myTasks.data || []).map((a) => a.project)].filter(Boolean))], [assignments, myTasks.data]);
+  const tasksFor = (projectId) => (myTasks.data || []).filter((a) => !projectId || a.project === projectId).map((a) => a.taskDoc.subject);
+  const projectCell = (r, p) => {
+    const locked = Boolean(r.project) && !unlocked[r.id];
+    if (locked) {
+      return (
+        <div className="flex items-center justify-between gap-2">
+          <span className="block max-w-[200px] truncate font-medium" title={r.project}>{p ? projectLabel(p) : r.project}</span>
+          <button type="button" title="Change project" aria-label="Change project" onClick={() => setUnlocked((u) => ({ ...u, [r.id]: true }))} className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><Pencil size={11} /></button>
+        </div>
+      );
+    }
+    const options = [...new Set([...(r.project && !assignedProjects.includes(r.project) ? [r.project] : []), ...assignedProjects])];
+    return (
+      <div>
+        <select value={r.project} onChange={(e) => { const np = projectRow(e.target.value); setUnlocked((u) => ({ ...u, [r.id]: false })); patchRow(r.id, { project: e.target.value, task: "", ...(np ? { billable: Boolean(np.customer) } : {}) }); }} className={inp}>
+          <option value="">Choose a project</option>
+          {options.map((id) => <option key={id} value={id}>{labelOf(id)}</option>)}
+        </select>
+        {r.project && !assignedProjects.includes(r.project) && <span className="block text-[10px] text-[var(--color-amber)]">Not assigned to you</span>}
+      </div>
+    );
+  };
+  const taskCell = (r) => {
+    const list = tasksFor(r.project);
+    const options = [...new Set([...(r.task && !list.includes(r.task) ? [r.task] : []), ...list])];
+    return (
+      <select value={r.task} onChange={(e) => patchRow(r.id, { task: e.target.value })} className={inp}>
+        <option value="">{r.project ? "Choose a task" : "Choose a project first"}</option>
+        {options.map((t) => <option key={t} value={t}>{t}</option>)}
+      </select>
+    );
+  };
   const inp = "w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2 py-1.5 text-[12.5px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)]";
   const th = "border-r border-[var(--color-border)] px-2 py-2 text-[11px] font-semibold uppercase tracking-wide";
   const td = "border-r border-[var(--color-border)] px-2 py-2 align-middle";
@@ -707,23 +740,20 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
           </div>
         </div>
 
-        <datalist id="ts-known-projects">{known.map((p) => <option key={p} value={p} />)}</datalist>
-        <datalist id="ts-tasks">{allTasks.map((t) => <option key={`${t.name}-${t.subject}`} value={t.subject}>{t.project || ""}</option>)}</datalist>
 
         <div className="overflow-x-auto">
           {waiting ? <p className="p-4 text-[13px] text-[var(--color-text-muted)]">Checking what you've already logged…</p> : (
             <table className="w-full min-w-[1500px] border-collapse text-[12.5px]">
               <thead className="text-[var(--color-text-muted)]">
                 <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-2)]">
-                  <th className={th} colSpan={4}>Date</th>
+                  <th className={th} colSpan={3}>Date</th>
                   {days.map((d) => <th key={d.date} className={`${th} w-[68px] min-w-[68px] text-center normal-case ${d.date === today ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : ""}`}>{pad(fromIso(d.date).getDate())}</th>)}
                   <th className={th} colSpan={editable ? 7 : 6} />
                 </tr>
                 <tr className="border-b border-[var(--color-border-strong)] bg-[var(--color-surface-2)]">
                   <th className={`${th} min-w-[180px] text-left`}>Project Name</th>
-                  <th className={`${th} min-w-[150px] text-left`}>Customer Name</th>
                   <th className={`${th} min-w-[110px] text-left`}>Billing Type</th>
-                  <th className={`${th} min-w-[150px] text-left`}>Job/Module</th>
+                  <th className={`${th} min-w-[220px] text-left`}>Job/Module</th>
                   {days.map((d) => <th key={d.date} title={d.label || undefined} className={`${th} w-[68px] min-w-[68px] text-center normal-case ${d.date === today ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : ""}`}>{WEEKDAYS[d.wd]}</th>)}
                   <th className={`${th} w-[64px] text-right`}>Total</th>
                   <th className={`${th} min-w-[170px] text-left`}>Comments</th>
@@ -735,16 +765,16 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
                 </tr>
               </thead>
               <tbody>
-                {rows.length === 0 && <tr><td colSpan={18} className="px-3 py-6 text-center text-[var(--color-text-muted)]">No hours on this timesheet.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={17} className="px-3 py-6 text-center text-[var(--color-text-muted)]">No hours on this timesheet.</td></tr>}
                 {rows.map((r) => {
                   const p = projectRow(r.project);
                   const ap = approverFor(r);
                   return (
                     <tr key={r.id} className="border-t border-[var(--color-border)] hover:bg-[color-mix(in_srgb,var(--color-surface-2)_60%,transparent)]">
-                      <td className={td}>{editable ? <><input list="ts-known-projects" value={r.project} onChange={(e) => { const np = projectRow(e.target.value); patchRow(r.id, { project: e.target.value, ...(np ? { billable: Boolean(np.customer) } : {}) }); }} placeholder="Project" className={inp} />{r.project && projects.data && !p && <span className="block text-[10px] text-[var(--color-amber)]">Not in the project list</span>}</> : <span className="block max-w-[220px] truncate" title={r.project}>{p ? projectLabel(p) : r.project || "—"}</span>}</td>
-                      <td className={td}><span className="block max-w-[180px] truncate" title={p?.customer || ""}>{p?.customer || "—"}</span></td>
+                      <td className={td}>{editable ? projectCell(r, p) : <span className="block max-w-[220px] truncate" title={r.project}>{p ? projectLabel(p) : r.project || "—"}</span>}</td>
+
                       <td className={td}>{editable ? <select value={r.billable ? "1" : "0"} onChange={(e) => patchRow(r.id, { billable: e.target.value === "1" })} className={inp}><option value="1">Billable</option><option value="0">Non-Billable</option></select> : r.billable ? "Billable" : "Non-Billable"}</td>
-                      <td className={td}>{editable ? <input list="ts-tasks" value={r.task} onChange={(e) => patchRow(r.id, { task: e.target.value })} placeholder="Job / module" className={inp} /> : <span className="block max-w-[180px] truncate" title={r.task}>{r.task || "—"}</span>}</td>
+                      <td className={td}>{editable ? taskCell(r) : <span className="block max-w-[200px] truncate" title={r.task}>{r.task || "—"}</span>}</td>
                       {days.map((d) => {
                         const grey = d.off || (d.leave && !d.leave.half);
                         return (
@@ -771,7 +801,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-[var(--color-border-strong)] bg-[var(--color-surface-2)] font-semibold text-[var(--color-text)]">
-                  <td className="px-2 py-2.5 text-center" colSpan={4}>Total</td>
+                  <td className="px-2 py-2.5 text-center" colSpan={3}>Total</td>
                   {days.map((d) => {
                     const t = dayTotal(d.date) + (editable ? d.logged?.hours || 0 : 0);
                     const target = d.off ? 0 : d.leave ? (d.leave.half ? DAY_HOURS / 2 : 0) : DAY_HOURS;
