@@ -206,8 +206,8 @@ export function NotificationBell() {
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-semibold text-[var(--color-text)]">Desktop alerts</span>
                 <span className="block text-[11.5px] text-[var(--color-text-muted)]">
-                  {desktop === "on" ? <>On for this computer · <button type="button" onClick={sendTest} className="font-medium text-[var(--color-red-hover)] hover:underline">Send a test</button></>
-                    : desktop === "blocked" ? "Blocked in this browser's settings" : "Off - get alerts even when HRMS 360 is closed"}
+                  {desktop === "on" ? <>On · <button type="button" onClick={sendTest} className="font-medium text-[var(--color-red-hover)] hover:underline">Send a test</button></>
+                    : desktop === "blocked" ? "Blocked in browser" : "Off"}
                 </span>
               </span>
               <button type="button" role="switch" aria-checked={desktop === "on"} aria-label="Desktop alerts" onClick={toggleDesktop} disabled={desktopBusy || desktop === "blocked"}
