@@ -183,7 +183,21 @@ export function Modal({ title, onClose, children, wide = false }) {
   );
 }
 
-export function Tabs({ tabs, value, onChange }) {
+export function Tabs({ tabs, value, onChange, bar = true }) {
+  // Every page's tabs are a boxed row with the active tab filled. Pass bar={false} only for a small underlined set.
+  if (bar) {
+    return (
+      <div role="tablist" className="flex gap-1 overflow-x-auto overflow-y-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-sm">
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={value === t.id} type="button" onClick={() => onChange(t.id)}
+            className={`flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors ${value === t.id ? "bg-[var(--color-red)] text-white shadow-sm" : "text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"}`}>
+            {t.label}
+            {t.count != null && <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${value === t.id ? "bg-white/20 text-white" : "bg-[var(--color-surface-2)] text-[var(--color-text-muted)]"}`}>{t.count}</span>}
+          </button>
+        ))}
+      </div>
+    );
+  }
   return (
     <div role="tablist" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--color-border)]">
       {tabs.map((t) => (

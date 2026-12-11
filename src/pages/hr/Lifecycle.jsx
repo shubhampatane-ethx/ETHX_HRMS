@@ -182,7 +182,7 @@ export default function Lifecycle() {
         <Stat icon={LogOut} label="Exits in Progress" value={activeExits} sub="Resigned, not yet left" accent="var(--color-amber)" />
         <Stat icon={FilePen} label="Awaiting Submission" value={drafts} sub="Draft promotions and transfers" accent="var(--color-text-muted)" />
       </div>
-      <Tabs value={tab} onChange={setTab} tabs={[
+      <Tabs bar value={tab} onChange={setTab} tabs={[
         { id: "overview", label: "Overview" },
         { id: "due", label: "Due Soon", count: journey.data ? dueSoon(journey.data).length : undefined },
         { id: "history", label: "Employee History" },

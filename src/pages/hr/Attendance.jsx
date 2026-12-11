@@ -183,11 +183,11 @@ export default function Attendance() {
 
     {state === "ready" && current && <>
       {/* Employee tabs */}
-      <div role="tablist" aria-label="Employees" className="flex gap-1 overflow-x-auto border-b border-[var(--color-border)]">
+      <div role="tablist" aria-label="Employees" className="flex gap-1 overflow-x-auto overflow-y-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 shadow-sm">
         {employees.map((emp) => {
           const active = emp.id === current.id;
           return <button key={emp.id} role="tab" aria-selected={active} type="button" onClick={() => pickEmployee(emp.id)}
-            className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3.5 py-2 text-[13px] font-medium transition-colors ${active ? "border-[var(--color-red)] text-[var(--color-text)]" : "border-transparent text-[var(--color-text-muted)] hover:text-[var(--color-text)]"}`}>
+            className={`flex shrink-0 items-center gap-2 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-colors ${active ? "bg-[var(--color-red)] text-white shadow-sm" : "text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)]"}`}>
             {emp.label}
             {!decide(emp.id, user?.email).ok && <Lock size={11} className="text-[var(--color-text-faint)]" aria-label="View Only" />}
             <span className="rounded-full bg-[var(--color-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-muted)]">{emp.records.length}</span>

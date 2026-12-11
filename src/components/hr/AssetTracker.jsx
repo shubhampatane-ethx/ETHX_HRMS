@@ -47,7 +47,7 @@ export function AssetTracker({ assets, track, movements, onFind, onMove }) {
                       <p className="text-[11.5px] text-[var(--color-text-muted)]">{a.custodian ? `With ${name(a.custodian)}` : `In ${a.location || "the office"}`}{a.custodian && a.location ? ` · ${a.location}` : ""}</p>
                       <ul className="mt-1 space-y-0.5">{track.issues[a.name].map((i) => <li key={i} className="flex items-start gap-1 text-[11.5px] text-[var(--color-red-hover)]"><AlertTriangle size={11} className="mt-0.5 shrink-0" />{i}</li>)}</ul>
                     </div>
-                    {Number(a.docstatus) === 1 && <button type="button" onClick={() => onMove(a)} className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--color-red-hover)] hover:underline"><ArrowRightLeft size={13} /> {a.custodian ? "Reassign / return" : "Assign"}</button>}
+                    {Number(a.docstatus) === 1 && <button type="button" onClick={() => onMove(a)} className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 text-[12px] font-medium text-[var(--color-text)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)]"><ArrowRightLeft size={13} /> {a.custodian ? "Reassign / Return" : "Assign"}</button>}
                   </li>
                 ))}
               </ul>
