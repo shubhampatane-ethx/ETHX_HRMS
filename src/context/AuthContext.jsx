@@ -4,6 +4,7 @@ import { setClientScope, storedClient } from "../lib/clientScope";
 import { SUPER_ADMIN } from "../lib/modules";
 import { cacheClear, cacheGet, cacheSet } from "../lib/sessionCache";
 import { ADMIN_USERNAME, appRolesFor, effectiveRolesForUser, rolesToPermissions } from "../permissions/roles";
+import { pushSignOut } from "../lib/pushNotifications";
 
 const AuthContext = createContext(null);
 
@@ -130,6 +131,7 @@ export function AuthProvider({ children }) {
   );
 
   const logout = useCallback(async () => {
+    await pushSignOut(); // this browser stops getting the signed-out person's desktop alerts
     try {
       await frappe.logout();
     } catch {

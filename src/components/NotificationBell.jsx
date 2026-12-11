@@ -9,7 +9,7 @@ import { useAuth } from "../context/AuthContext";
 import { hasPermission } from "../permissions/roles";
 import { isPageBlocked } from "../permissions/pageAccess";
 import { notify } from "./ui/dialogs";
-import { disablePush, enablePush, pushState } from "../lib/pushNotifications";
+import { disablePush, enablePush, pushState, sendTestPush, syncPush } from "../lib/pushNotifications";
 
 const clean = (s) => String(s || "").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
 const ago = (stamp) => {
@@ -120,12 +120,13 @@ export function NotificationBell() {
   // Desktop (system) notifications: this device gets the alerts in the operating system's notification panel.
   const [desktop, setDesktop] = useState("off");
   const [desktopBusy, setDesktopBusy] = useState(false);
-  useEffect(() => { pushState().then(setDesktop).catch(() => null); }, []);
+  // Alerts already on in this browser: re-register it to whoever is signed in now.
+  useEffect(() => { pushState().then((s) => { setDesktop(s); if (s === "on") syncPush(); }).catch(() => null); }, [user?.email]);
   async function toggleDesktop() {
     setDesktopBusy(true);
     try {
       if (desktop === "on") { await disablePush(); setDesktop("off"); notify({ tone: "info", title: "Desktop Alerts Off" }); }
-      else { await enablePush(); setDesktop("on"); notify({ tone: "success", title: "Desktop Alerts On", message: "You'll get new notifications in your notification panel." }); }
+      else { await enablePush(); setDesktop("on"); notify({ tone: "success", title: "Desktop Alerts On", message: "You'll get new notifications in your notification panel - a test is on its way." }); sendTestPush().catch(() => null); }
     } catch (e) {
       notify({ tone: "error", title: "Couldn't Change Alerts", message: e?.message || "Try again." });
       pushState().then(setDesktop).catch(() => null);

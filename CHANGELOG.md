@@ -5,6 +5,19 @@ Branch: `feat/recruitment` · 3 commits · 54 files changed.
 
 ---
 
+## 11 Dec 2026 — Desktop alerts through a push service
+
+- New `server/push-service`: a small container that receives ERPNext's webhook for every bell notification (Notification Log)
+  and sends it as a Web Push to each device where the person turned on **Desktop Alerts**. Signed webhooks only; devices are
+  registered only for the signed-in user, from hr.ethxsoftcon.com.
+- `src/lib/pushNotifications.js` now talks to `/push/*` and fetches the VAPID key from the server (no `VITE_VAPID_PUBLIC_KEY`
+  build setting). Turning alerts on sends a test; signing out unregisters the browser; switching users re-registers it.
+- Click on an alert opens the same page the bell would.
+- Replaces `server/ethx_push` (an ERPNext app that needed the ERPNext image rebuilt with pywebpush).
+- Server setup: `server/push-service/README.md`.
+
+---
+
 ## 30 Nov 2026 — Recruitment process flow (Internal ETHX / External Client)
 
 - Requisitions and openings carry a **hiring type** (Internal – ETHX / External – Client), the client name and an assigned recruiter.

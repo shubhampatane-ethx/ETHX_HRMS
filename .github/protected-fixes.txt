@@ -6,7 +6,7 @@ src/lib/securitySetup.js|bank_ac_no
 src/lib/attendanceSetup.js|can't be deleted
 src/App.jsx|path="leave-types"
 src/App.jsx|path="employee-groups"
-src/pages/hr/Attendance.jsx|Delete draft
+src/pages/hr/Attendance.jsx|Delete Draft
 src/pages/hr/Employees.jsx|/hr/employee-groups
 src/pages/hr/Training.jsx|Reschedule
 src/pages/employee/EmployeePages.jsx|aria-label="Month"
