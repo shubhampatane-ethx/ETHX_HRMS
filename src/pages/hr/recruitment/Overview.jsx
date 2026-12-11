@@ -41,6 +41,14 @@ export default function Overview() {
         <Link to="/hr/recruitment/candidates?add=1"><Button><Plus size={14} /> Add Candidate</Button></Link>
       </>} />
       <SetupHint />
+      {(toDecide.length > 0 || (canApprove(user) && pendingOffers.length > 0)) && (
+        <Panel title="Needs Your Attention">
+          <ul className="space-y-1.5 text-[12.5px]">
+            {toDecide.slice(0, 8).map((i) => <li key={i.name}><Gavel size={12} className="mr-1.5 inline text-[var(--color-amber)]" /><Link to={candidateUrl(i.job_applicant)} className="hover:underline">{appName(i.job_applicant)}</Link> · {i.interview_round} on {dmy(i.scheduled_on)} needs a Cleared / Rejected decision</li>)}
+            {canApprove(user) && pendingOffers.map((o) => <li key={o.name}><Handshake size={12} className="mr-1.5 inline text-[var(--color-red-hover)]" /><Link to="/hr/recruitment/offers" className="hover:underline">Offer for {o.applicant_name}</Link> is waiting for approval{o.owner === user.email ? " (drafted by you - another HR Manager must approve)" : ""}</li>)}
+          </ul>
+        </Panel>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat to="/hr/recruitment/openings" icon={Briefcase} label="Open Positions" value={d ? d.openings.length : s.error ? "—" : undefined} sub={d ? (requisitions ? `${d.reqs.filter((r) => r.status === "Pending").length} requisition(s) awaiting approval · ${d.reqs.filter((r) => r.status === "Open & Approved").length} approved` : `${d.openings.reduce((n, o) => n + vacanciesOf(o), 0)} vacancies across open openings`) : ""} accent="#4f8cff" />
         <Stat to="/hr/recruitment/candidates" icon={Users} label="Candidates in Process" value={d ? active.length : undefined} sub={d ? `${d.apps.length} in total` : ""} accent="var(--color-green)" />
@@ -72,14 +80,6 @@ export default function Overview() {
             ]} />}
           </Async>
         </Panel>
-        {(toDecide.length > 0 || (canApprove(user) && pendingOffers.length > 0)) && (
-          <Panel title="Needs Your Attention" className="xl:col-span-2">
-            <ul className="space-y-1.5 text-[12.5px]">
-              {toDecide.slice(0, 8).map((i) => <li key={i.name}><Gavel size={12} className="mr-1.5 inline text-[var(--color-amber)]" /><Link to={candidateUrl(i.job_applicant)} className="hover:underline">{appName(i.job_applicant)}</Link> · {i.interview_round} on {dmy(i.scheduled_on)} needs a Cleared / Rejected decision</li>)}
-              {canApprove(user) && pendingOffers.map((o) => <li key={o.name}><Handshake size={12} className="mr-1.5 inline text-[var(--color-red-hover)]" /><Link to="/hr/recruitment/offers" className="hover:underline">Offer for {o.applicant_name}</Link> is waiting for approval{o.owner === user.email ? " (drafted by you - another HR Manager must approve)" : ""}</li>)}
-            </ul>
-          </Panel>
-        )}
       </div>
     </div>
   );

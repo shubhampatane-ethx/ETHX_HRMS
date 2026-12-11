@@ -112,6 +112,7 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
     custom_reporting_manager: req?.custom_reporting_manager || (req ? "" : me?.name || ""), custom_experience: req?.custom_experience || "", custom_key_skills: req?.custom_key_skills || "",
     description: "", custom_project: req?.custom_project || "", kind: "New position",
     custom_hiring_type: req?.custom_hiring_type || "Internal - ETHX", custom_client: req?.custom_client || "",
+    custom_billing_rate: req?.custom_billing_rate || "", custom_billing_unit: req?.custom_billing_unit || "Per Day",
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -156,6 +157,8 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
         requested_by: f.requested_by, expected_by: f.expected_by || null, reason_for_requesting: reason, custom_project: f.custom_project || null,
         custom_reporting_manager: f.custom_reporting_manager || null, custom_experience: f.custom_experience.trim() || null, custom_key_skills: f.custom_key_skills.trim() || null,
         custom_hiring_type: f.custom_hiring_type, custom_client: f.custom_hiring_type.startsWith("External") ? f.custom_client.trim() || null : null,
+        custom_billing_rate: f.custom_hiring_type.startsWith("External") && f.custom_billing_rate !== "" ? Number(f.custom_billing_rate) || 0 : null,
+        custom_billing_unit: f.custom_hiring_type.startsWith("External") ? f.custom_billing_unit : null,
       };
       if (!req) Object.assign(doc, { status: "Pending", posting_date: isoDate(), description: f.description || reason || f.designation });
       else if (f.description) doc.description = f.description;
@@ -188,7 +191,11 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
             })}
           </div>
         </div>
-        {f.custom_hiring_type.startsWith("External") && <Field label="Client"><input required className={inputCls} value={f.custom_client} onChange={set("custom_client")} placeholder="e.g. AIR Control Concepts" /></Field>}
+        {f.custom_hiring_type.startsWith("External") && <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto]">
+          <Field label="Client"><input required className={inputCls} value={f.custom_client} onChange={set("custom_client")} placeholder="e.g. AIR Control Concepts" /></Field>
+          <Field label="Client Billing Rate (₹)"><input type="number" min="0" required className={inputCls} value={f.custom_billing_rate} onChange={set("custom_billing_rate")} placeholder="e.g. 12000" /></Field>
+          <Field label="Billed Per"><select className={inputCls} value={f.custom_billing_unit} onChange={set("custom_billing_unit")}><option>Per Day</option><option>Per Hour</option></select></Field>
+        </div>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <LinkField label="Position (Designation)" linkDoctype="Designation" value={f.designation} onChange={(v) => setF({ ...f, designation: v })} required frappe={frappe} />
           <LinkField label="Department" linkDoctype="Department" value={f.department} onChange={(v) => setF({ ...f, department: v })} required frappe={frappe} />
@@ -199,7 +206,7 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <Field label="Positions"><input type="number" min="1" required className={inputCls} value={f.no_of_positions} onChange={set("no_of_positions")} /></Field>
-          <Field label="Budget per Position (₹/Yr)"><input type="number" min="0" required className={inputCls} value={f.expected_compensation} onChange={set("expected_compensation")} /></Field>
+          <Field label="Budget (₹/Yr)"><input type="number" min="0" required className={inputCls} value={f.expected_compensation} onChange={set("expected_compensation")} /></Field>
           <Field label="Experience Required"><input required className={inputCls} value={f.custom_experience} onChange={set("custom_experience")} placeholder="e.g. 4-6 years" /></Field>
           <DateField label="Needed By (Joining)" value={f.expected_by} onChange={(v) => setF({ ...f, expected_by: v })} />
         </div>

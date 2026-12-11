@@ -107,9 +107,9 @@ export default function EmployeeRequests() {
             { key: "creation", label: "Date", render: (r) => dmy(r.creation) },
             { key: "status", label: "Status", render: (r) => <span><StatusPill status={r.status} />{r.note && <span className="mt-1 block max-w-[14rem] break-words text-[11px] text-[var(--color-text-muted)]">Note: {r.note}</span>}</span> },
             { key: "_a", label: "", render: (r) => r.status === "Closed" ? null : (
-              <div className="flex justify-end gap-3 whitespace-nowrap text-[12px]">
+              <div className="flex justify-end gap-1.5 whitespace-nowrap">
                 {ACTIONS.filter((a) => a.status !== r.status).map((a) => (
-                  <button key={a.status} type="button" disabled={busy === r.name} onClick={() => act(r, a)} className="flex items-center gap-1 text-[var(--color-text-muted)] hover:text-[var(--color-text)] disabled:opacity-40"><a.icon size={13} /> {a.label}</button>
+                  <button key={a.status} type="button" disabled={busy === r.name} onClick={() => act(r, a)} className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 text-[12px] font-medium text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text)] disabled:opacity-40"><a.icon size={13} /> {a.label}</button>
                 ))}
               </div>
             ) },

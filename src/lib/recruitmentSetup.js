@@ -62,6 +62,8 @@ export const RECRUITMENT_FIELDS = [
   // and each candidate's progress through the process steps.
   { dt: "Job Requisition", fieldname: "custom_hiring_type", label: "Hiring Type", fieldtype: "Select", options: sel("Internal - ETHX", "External - Client"), default: "Internal - ETHX", in_list_view: 1, in_standard_filter: 1, insert_after: "custom_project" },
   { dt: "Job Requisition", fieldname: "custom_client", label: "Client", fieldtype: "Data", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_hiring_type" },
+  { dt: "Job Requisition", fieldname: "custom_billing_rate", label: "Client Billing Rate", fieldtype: "Currency", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_client" },
+  { dt: "Job Requisition", fieldname: "custom_billing_unit", label: "Billed Per", fieldtype: "Select", options: sel("Per Hour", "Per Day"), default: "Per Day", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_billing_rate" },
   { dt: "Job Opening", fieldname: "custom_hiring_type", label: "Hiring Type", fieldtype: "Select", options: sel("Internal - ETHX", "External - Client"), default: "Internal - ETHX", in_list_view: 1, in_standard_filter: 1, insert_after: "designation" },
   { dt: "Job Opening", fieldname: "custom_client", label: "Client", fieldtype: "Data", depends_on: "eval:doc.custom_hiring_type=='External - Client'", insert_after: "custom_hiring_type" },
   // External openings: where the client's site is (free text - it's not one of ETHX's office branches).
