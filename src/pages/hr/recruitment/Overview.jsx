@@ -36,7 +36,7 @@ export default function Overview() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={UserSearch} title="Recruitment" subtitle={`${requisitions ? "Requisition → " : ""}Opening → candidates → interviews → offer → onboarding`} actions={<>
+      <PageHeader icon={UserSearch} title="Recruitment" subtitle="Openings, candidates, interviews and offers in one place. The steps are above." actions={<>
         {requisitions && <Link to="/hr/recruitment/requisitions"><Button variant="secondary"><ClipboardList size={14} /> Requisitions</Button></Link>}
         <Link to="/hr/recruitment/candidates?add=1"><Button><Plus size={14} /> Add Candidate</Button></Link>
       </>} />
