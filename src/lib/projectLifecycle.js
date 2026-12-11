@@ -2,18 +2,19 @@
 // to it - stage and status changes, new dates, manager handovers, progress, notes and who joined or left the team.
 // The history comes from ERPNext's own version log and comments (server rule ethx_project_timeline).
 import { frappe } from "./api/frappeClient";
-import { PROJECT_STAGES } from "./projectRoleSetup";
+import { PROJECT_STAGES, TASK_TYPES } from "./projectRoleSetup";
 import { dmy } from "./employeePortal";
 
 export { PROJECT_STAGES };
 
 /** The main path a project moves along; On Hold and Cancelled sit beside it. */
-export const STAGE_PATH = ["Planning", "In Progress", "Testing", "Delivered", "Closed"];
+export const STAGE_PATH = ["Planning", "In Progress", "Testing", "Bug Fixing & Add-ons", "Delivered", "Closed"];
 export const STAGE_TONE = {
   Planning: "#6366f1",
   "In Progress": "#2563eb",
   "On Hold": "var(--color-amber)",
   Testing: "#0891b2",
+  "Bug Fixing & Add-ons": "#d97706",
   Delivered: "var(--color-green)",
   Closed: "var(--color-text-muted)",
   Cancelled: "var(--color-red-hover)",
@@ -47,17 +48,53 @@ export async function setStage(project, from, to, note = "") {
 /** A free note on the project's timeline. */
 export const addProjectNote = (project, note) => addComment(project, `${NOTE_MARK} ${note.trim()}`);
 
-/* ---- projects start on a Monday (the server checks this too) ---- */
+/* ---- projects start on a weekday, Monday to Friday (the server checks this too) ---- */
 const parseIso = (iso) => { const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d); };
 const toIso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-export const isMonday = (iso) => Boolean(iso) && parseIso(iso).getDay() === 1;
-/** The Monday on or after a date. */
-export function mondayFrom(iso) {
+export const isWorkday = (iso) => Boolean(iso) && parseIso(iso).getDay() % 6 !== 0;
+/** The first weekday on or after a date. */
+export function workdayFrom(iso) {
   const dt = parseIso(iso);
-  dt.setDate(dt.getDate() + ((8 - dt.getDay()) % 7));
+  while (dt.getDay() % 6 === 0) dt.setDate(dt.getDate() + 1);
   return toIso(dt);
 }
-export const MONDAY_START = "A project's start date must be a Monday.";
+export const WORKDAY_START = "A project can't start on a Saturday or Sunday.";
+
+/* ---- progress and stage from the project's tasks ---- */
+// Each task type's share of the project's progress.
+export const TYPE_SHARE = { Development: 70, Testing: 20, "Bug Fixing & Add-ons": 10 };
+const STAGE_ORDER = ["Planning", "In Progress", "Testing", "Bug Fixing & Add-ons", "Delivered"];
+const isDone = (t) => t.status === "Completed" || Number(t.progress) >= 100;
+const progressOf = (t) => (isDone(t) ? 100 : Math.min(100, Number(t.progress) || 0));
+
+/**
+ * Recalculate a project's progress and stage from its tasks. Progress: 70% development, 20% testing, 10% bug fixing,
+ * each the average progress of its tasks. Stage moves forward only: Planning -> In Progress once any task has started,
+ * -> Testing when every development task is done, -> Bug Fixing & Add-ons when every testing task is done,
+ * -> Delivered when every bug-fixing task is done. On Hold, Closed and Cancelled are left alone.
+ */
+export async function syncProjectFromTasks(project, tasks) {
+  const current = stageOf(project);
+  if (!STAGE_ORDER.includes(current)) return null;
+  const real = (tasks || []).filter((t) => !Number(t.is_group) && t.status !== "Cancelled");
+  const of = (type) => real.filter((t) => (t.custom_task_type || "Development") === type);
+  const all = (type) => of(type).length > 0 && of(type).every(isDone);
+  const percent = Math.round(TASK_TYPES.reduce((sum, type) => {
+    const ts = of(type);
+    return ts.length ? sum + (TYPE_SHARE[type] * ts.reduce((n, t) => n + progressOf(t), 0)) / ts.length / 100 : sum;
+  }, 0));
+  let target = current;
+  const reach = (stage) => { if (STAGE_ORDER.indexOf(stage) > STAGE_ORDER.indexOf(target)) target = stage; };
+  if (real.some((t) => isDone(t) || Number(t.progress) > 0 || t.status === "Working")) reach("In Progress");
+  if (all("Development")) reach("Testing");
+  if (all("Testing")) reach("Bug Fixing & Add-ons");
+  if (all("Bug Fixing & Add-ons")) reach("Delivered");
+  if (target !== current) await setStage(project.name, current, target, "Moved automatically from task progress");
+  // ERPNext would otherwise recalculate progress from its own task rule; the app's figure is the one shown.
+  if (percent !== Math.round(Number(project.percent_complete) || 0) || project.percent_complete_method !== "Manual")
+    await frappe.updateDoc("Project", project.name, { percent_complete: percent, percent_complete_method: "Manual" });
+  return { percent, stage: target };
+}
 
 /** New start / end dates, with the reason on the timeline. */
 export async function setProjectDates(project, { start, end }, reason = "") {

@@ -1,12 +1,14 @@
 // Project Details › Tasks: the project's work tasks (planned hours, dates, priority, milestone / parent, billable) and
 // who works on each with their hour cap. A task is assigned through the person's allocation to the project; the caps
 // on a task stay within its planned hours, and the planned hours of all tasks within the project's total hours allocated.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCheck, Flag, Gauge, ListChecks, Plus, UserMinus, UserPlus } from "lucide-react";
 import { Button, DateField } from "../../components/ui/primitives";
 import { Async, Empty, Field, inputCls, Modal, Notice, Panel } from "../../components/employee/EmployeeShell";
 import { dmy, errMsg, useAsync } from "../../lib/employeePortal";
 import { assignTask, cappedHours, listProjectTasks, listTaskAssignments, PRIORITIES, saveTask, updateTaskAssignment } from "../../lib/projectTasks";
+import { syncProjectFromTasks, TYPE_SHARE } from "../../lib/projectLifecycle";
+import { TASK_TYPES } from "../../lib/projectRoleSetup";
 import { RowMenu } from "../../components/ui/RowMenu";
 import { confirmDialog, notify } from "../../components/ui/dialogs";
 
@@ -18,6 +20,25 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
   const assigned = useAsync(() => listTaskAssignments(project.name), [project.name]);
   const [modal, setModal] = useState(null);
   const reload = () => { tasks.reload(); assigned.reload(); };
+  // The project's progress and stage follow its tasks: recalculated when the page opens and after any task changes.
+  const syncNow = async () => {
+    if (!canManage || ended) return;
+    try { await syncProjectFromTasks(project, await listProjectTasks(project.name)); } catch { /* shown on the next change */ }
+  };
+  useEffect(() => { syncNow(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [project.name]);
+  // When everyone on a task has finished, the task is complete.
+  async function settleTask(taskName) {
+    const [ass, all] = await Promise.all([listTaskAssignments(project.name), listProjectTasks(project.name)]);
+    const task = all.find((x) => x.name === taskName);
+    const active = ass.some((a) => a.task === taskName && a.status === "Active");
+    const finished = ass.some((a) => a.task === taskName && a.status === "Completed");
+    if (task && task.status !== "Completed" && !active && finished) await saveTask(taskName, { status: "Completed", progress: 100 });
+    await syncNow();
+  }
+  async function completeTask(t) {
+    if (!(await confirmDialog({ title: "Complete Task", message: `Mark ${t.subject} complete? It moves the project's progress.`, confirmLabel: "Complete" }))) return;
+    try { await saveTask(t.name, { status: "Completed", progress: 100 }); await syncNow(); notify({ tone: "success", title: "Task completed." }); reload(); } catch (e) { notify({ title: "Couldn't Complete", message: errMsg(e, "The server refused it.") }); }
+  }
   const list = tasks.data || [];
   const rows = assigned.data || [];
   const budget = Number(project.custom_budget_hours) || 0;
@@ -26,13 +47,14 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
 
   async function act(a, status, text, done) {
     if (!(await confirmDialog({ title: status === "Released" ? "Release From Task" : "Complete", message: text, confirmLabel: status === "Released" ? "Release" : "Complete" }))) return;
-    try { await updateTaskAssignment(a.name, { status, ...(status === "Completed" ? { progress: 100 } : {}) }); notify({ tone: "success", title: done }); reload(); } catch (e) { notify({ title: "Couldn't Update", message: errMsg(e, "The server refused it.") }); }
+    try { await updateTaskAssignment(a.name, { status, ...(status === "Completed" ? { progress: 100 } : {}) }); if (status === "Completed") await settleTask(a.task); notify({ tone: "success", title: done }); reload(); } catch (e) { notify({ title: "Couldn't Update", message: errMsg(e, "The server refused it.") }); }
   }
 
   return (
     <Panel title="Tasks" hint={budget ? `${hrs(planned)} of ${hrs(budget)} budget planned across tasks` : "Planned hours, dates and who works on each task"}
       action={canManage && live ? <Button onClick={() => setModal({ kind: "task" })}><Plus size={14} /> New Task</Button> : null}>
       {budget > 0 && <div className="mb-4 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-surface-2)]"><div className="h-full rounded-full" style={{ width: `${Math.min(100, (planned / budget) * 100)}%`, background: planned > budget ? "var(--color-red-hover)" : "#2563eb" }} /></div>}
+      {budget > 0 && <p className="mb-4 text-[11.5px] text-[var(--color-text-muted)]">Split: {Object.entries(TYPE_SHARE).map(([k, v]) => `${k} ${v}% (${hrs(budget * v / 100)})`).join(" · ")}</p>}
       <Async state={tasks}>
         {() => list.length === 0 ? <Empty icon={ListChecks} text={ended ? "This project had no tasks." : live ? "No tasks yet. Create the project's tasks with their planned hours." : "Tasks can be added once the project is Active."} /> : (
           <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
@@ -47,6 +69,7 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={`font-medium text-[var(--color-text)] ${t.status === "Cancelled" ? "line-through opacity-60" : ""}`}>{t.subject}</span>
+                        <span className="rounded border border-[var(--color-border)] px-1.5 py-px text-[10.5px] text-[var(--color-text-muted)]">{t.custom_task_type || "Development"}</span>
                         {Number(t.is_milestone) === 1 && <span className="inline-flex items-center gap-1 rounded bg-[color-mix(in_srgb,var(--color-amber)_15%,transparent)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--color-amber)]"><Flag size={10} /> Milestone</span>}
                         {Number(t.is_group) === 1 && <span className="rounded border border-[var(--color-border)] px-1.5 py-px text-[10.5px] text-[var(--color-text-muted)]">Group</span>}
                         {!nonBillable && "custom_billable" in t && !Number(t.custom_billable) && <span className="rounded border border-[var(--color-border)] px-1.5 py-px text-[10.5px] text-[var(--color-text-muted)]">Non-billable hours</span>}
@@ -57,6 +80,7 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
                     {canManage && live && t.status !== "Cancelled" && (
                       <div className="flex items-center gap-1.5">
                         {!Number(t.is_group) && t.status !== "Completed" && <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "assign", task: t })}><UserPlus size={13} /> Assign</Button>}
+                        {!Number(t.is_group) && t.status !== "Completed" && <Button variant="secondary" size="sm" onClick={() => completeTask(t)}><CheckCheck size={13} /> Complete</Button>}
                         <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "task", task: t })}>Edit</Button>
                       </div>
                     )}
@@ -97,7 +121,7 @@ function TaskModal({ project, task, tasks, planned, onClose, onSaved }) {
   const t = task || {};
   const nonBillable = project.custom_billing_type === "Non-Billable";
   const [f, setF] = useState({
-    subject: t.subject || "", parent_task: t.parent_task || "", is_group: Number(t.is_group) === 1, is_milestone: Number(t.is_milestone) === 1,
+    subject: t.subject || "", type: t.custom_task_type || "Development", parent_task: t.parent_task || "", is_group: Number(t.is_group) === 1, is_milestone: Number(t.is_milestone) === 1,
     start: t.exp_start_date || project.expected_start_date || "", end: t.exp_end_date || project.expected_end_date || "", hours: t.expected_time ?? "", priority: t.priority || "Medium",
     billable: nonBillable ? false : t.custom_billable === undefined ? true : Number(t.custom_billable) === 1, description: t.name ? String(t.description || "").replace(/<[^>]+>/g, "") : "",
   });
@@ -119,7 +143,7 @@ function TaskModal({ project, task, tasks, planned, onClose, onSaved }) {
     setErr("");
     try {
       await saveTask(t.name, {
-        subject: f.subject.trim(), project: project.name, parent_task: f.parent_task || null, is_group: f.is_group ? 1 : 0, is_milestone: f.is_milestone ? 1 : 0,
+        subject: f.subject.trim(), custom_task_type: f.type, project: project.name, parent_task: f.parent_task || null, is_group: f.is_group ? 1 : 0, is_milestone: f.is_milestone ? 1 : 0,
         exp_start_date: f.start || null, exp_end_date: f.end || null, expected_time: f.is_group ? 0 : hours, priority: f.priority, custom_billable: f.billable ? 1 : 0, description: f.description.trim() || null,
       });
       onSaved(t.name ? "Task updated." : `Task ${f.subject.trim()} created.`);
@@ -132,8 +156,9 @@ function TaskModal({ project, task, tasks, planned, onClose, onSaved }) {
   return (
     <Modal title={t.name ? `Edit ${t.subject}` : "New Task"} onClose={onClose} wide>
       <form onSubmit={submit} className="space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_160px]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_190px_150px]">
           <Field label="Task Name"><input required className={inputCls} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} placeholder="e.g. GL configuration" /></Field>
+          <Field label="Task Type"><select className={inputCls} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{TASK_TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
           <Field label="Priority"><select className={inputCls} value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select></Field>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

@@ -14,7 +14,7 @@ import { matchesSearch, TeamMemberSearch } from "../../components/TeamMemberSear
 import { alertDialog, confirmDialog } from "../../components/ui/dialogs";
 import { ProjectBoard } from "./ProjectBoard";
 import { RowMenu } from "../../components/ui/RowMenu";
-import { isMonday, MONDAY_START, mondayFrom, stageOf, STAGE_PATH } from "../../lib/projectLifecycle";
+import { isWorkday, stageOf, STAGE_PATH, WORKDAY_START, workdayFrom } from "../../lib/projectLifecycle";
 import { approvalOf, approveProject, BILLING_TYPES, canApproveProjects, deleteDraft, ensureCustomer, getProjectRules, isLive, missingForSubmit, returnToDraft, saveProject, submitForApproval } from "../../lib/projectFlow";
 import { notify } from "../../components/ui/dialogs";
 
@@ -148,10 +148,10 @@ export function PMProjects() {
 function ProjectModal({ project, employees, onClose, onSaved }) {
   const { user } = useAuth();
   const p = project || {};
-  // Projects start on a Monday: today if it is one, else the coming Monday.
+  // Projects start on a weekday: today if it is one, else the next weekday.
   const [f, setF] = useState({
     project_name: p.project_name || "", custom_project_code: p.custom_project_code || "", customer: p.customer || "", company: p.company || "",
-    custom_project_manager: p.custom_project_manager || user.email, expected_start_date: p.expected_start_date || mondayFrom(isoDate()), expected_end_date: p.expected_end_date || "",
+    custom_project_manager: p.custom_project_manager || user.email, expected_start_date: p.expected_start_date || workdayFrom(isoDate()), expected_end_date: p.expected_end_date || "",
     custom_budget_hours: p.custom_budget_hours || "", custom_billing_type: p.custom_billing_type || "", custom_rate: p.custom_rate || "", custom_rate_currency: p.custom_rate_currency || "INR",
   });
   // A project can have several managers; the first is the main one (shown first, gets approval notifications).
@@ -166,7 +166,7 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
   const returned = p.custom_approval === "Draft" && p.custom_approval_note;
 
   async function save(submit) {
-    if (f.expected_start_date && !isMonday(f.expected_start_date)) return setErr(`${MONDAY_START} The nearest is ${dmy(mondayFrom(f.expected_start_date))}.`);
+    if (f.expected_start_date && !isWorkday(f.expected_start_date)) return setErr(`${WORKDAY_START} The nearest is ${dmy(workdayFrom(f.expected_start_date))}.`);
     if (f.expected_end_date && f.expected_start_date && f.expected_end_date < f.expected_start_date) return setErr("The planned end date can't be before the start date.");
     if (!f.project_name.trim() || !f.company) return setErr("Give the project a name and company (enough for a draft).");
     if (submit) {
@@ -231,11 +231,12 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
             <LinkField label="Currency" linkDoctype="Currency" value={f.custom_rate_currency} onChange={(v) => setF({ ...f, custom_rate_currency: v })} frappe={frappe} />
           </div>
         )}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div><DateField label="Planned Start (Monday)" value={f.expected_start_date} onChange={(v) => setF({ ...f, expected_start_date: v })} />{f.expected_start_date && !isMonday(f.expected_start_date) && <p className="mt-1 text-[11px] font-medium text-[var(--color-red-hover)]">Not a Monday</p>}</div>
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-3">
+          <DateField label="Planned Start" value={f.expected_start_date} onChange={(v) => setF({ ...f, expected_start_date: v })} />
           <DateField label="Planned End" value={f.expected_end_date} onChange={(v) => setF({ ...f, expected_end_date: v })} />
           <Field label="Total Hours Allocated"><input type="number" min="0" step="0.5" className={inputCls} value={f.custom_budget_hours} onChange={set("custom_budget_hours")} /></Field>
         </div>
+        <p className={`text-[11px] ${f.expected_start_date && !isWorkday(f.expected_start_date) ? "font-medium text-[var(--color-red-hover)]" : "text-[var(--color-text-faint)]"}`}>{f.expected_start_date && !isWorkday(f.expected_start_date) ? "Saturday and Sunday can't be a start date - choose a weekday." : "Projects can start on any weekday, Monday to Friday."}</p>
         <p className="text-[11px] text-[var(--color-text-faint)]">{f.custom_billing_type === "Non-Billable" ? "Non-billable: tracked by tasks and deliverables, without timesheets or billing. Total hours allocated are for planning." : f.custom_billing_type === "Fixed Price" ? "Fixed Price: weekly timesheets; billing follows the agreed milestones." : tm ? "Time & Material: weekly timesheets; billing is approved hours × the hourly rate." : "Save as Draft keeps the project editable. Submit for Approval needs every detail; an Admin, HR Manager or Project Manager then activates it."}</p>
         {err && <Notice>{err}</Notice>}
         <div className="flex flex-wrap justify-end gap-2">

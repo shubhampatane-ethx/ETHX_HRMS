@@ -7,7 +7,7 @@ import { ASSIGNMENT_MARK } from "./assignments";
 import { TASK_ASSIGNMENT } from "./projectWorkSetup";
 
 export const PRIORITIES = ["Low", "Medium", "High", "Urgent"];
-const TASK_FIELDS = ["name", "subject", "status", "priority", "exp_start_date", "exp_end_date", "expected_time", "progress", "parent_task", "is_group", "is_milestone", "custom_billable", "description", "completed_on"];
+const TASK_FIELDS = ["name", "subject", "status", "priority", "exp_start_date", "exp_end_date", "expected_time", "progress", "parent_task", "is_group", "is_milestone", "custom_billable", "custom_task_type", "description", "completed_on"];
 const TASK_BASIC = ["name", "subject", "status", "priority", "exp_start_date", "exp_end_date", "expected_time", "progress", "parent_task", "is_group"];
 const TA_FIELDS = ["name", "project", "task", "allocation", "assignee", "employee_name", "max_hours", "status", "progress", "completed_on", "note"];
 

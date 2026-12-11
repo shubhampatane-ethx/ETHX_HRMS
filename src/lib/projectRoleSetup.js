@@ -40,9 +40,12 @@ export const PROJECT_ROLE_DOCTYPES = [
 ];
 
 /** A project's lifecycle stage (lib/projectLifecycle.js). Changes are kept in the project's version history. */
-export const PROJECT_STAGES = ["Planning", "In Progress", "On Hold", "Testing", "Delivered", "Closed", "Cancelled"];
+export const PROJECT_STAGES = ["Planning", "In Progress", "Testing", "Bug Fixing & Add-ons", "Delivered", "Closed", "On Hold", "Cancelled"];
+// Every task has a type; the project's progress is weighted 70 / 20 / 10 across them (see projectLifecycle.js).
+export const TASK_TYPES = ["Development", "Testing", "Bug Fixing & Add-ons"];
 export const PROJECT_ROLE_FIELDS = [
   { dt: "Project", fieldname: "custom_stage", label: "Stage", fieldtype: "Select", options: PROJECT_STAGES.join("\n"), default: "Planning", in_list_view: 1, in_standard_filter: 1, insert_after: "status" },
+  { dt: "Task", fieldname: "custom_task_type", label: "Task Type", fieldtype: "Select", options: TASK_TYPES.join("\n"), default: "Development", in_list_view: 1, insert_after: "subject" },
   { dt: "User", fieldname: "custom_pm_by_project", label: "Project Manager Through Projects", fieldtype: "Check", hidden: 1, read_only: 1, no_copy: 1, insert_after: "enabled" },
 ];
 
@@ -274,11 +277,11 @@ const PROJECT_DOCTYPE_PERMS = [
 ];
 export const PROJECT_HR_PERMS = ["HR Manager", "HR User"].flatMap((role) => PROJECT_DOCTYPE_PERMS.map(([doctype, perms]) => ({ doctype, role, permlevel: 0, perms, what: `${role} gets full access to ${doctype}` })));
 
-// Projects start on a Monday: a new or changed start date on any other day is refused.
+// Projects start on a weekday (Monday to Friday): a new or changed start date on a weekend is refused.
 const PROJECT_MONDAY_START = `
 if doc.expected_start_date and (doc.is_new() or doc.has_value_changed("expected_start_date")):
-    if frappe.utils.getdate(doc.expected_start_date).weekday() != 0:
-        frappe.throw("A project's start date must be a Monday.")
+    if frappe.utils.getdate(doc.expected_start_date).weekday() >= 5:
+        frappe.throw("A project can't start on a Saturday or Sunday.")
 `;
 
 export const PROJECT_ROLE_SCRIPTS = [

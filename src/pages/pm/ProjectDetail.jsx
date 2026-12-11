@@ -14,7 +14,7 @@ import { daysUntil, dmy, dmyHm, errMsg, isoDate, listTry, useAsync } from "../..
 import { listAssignments, parseAssignment, peopleIndex } from "../../lib/assignments";
 import { managerOf, managersOf, setProjectManager } from "../../lib/projectRoles";
 import { endProject, previewEndProject } from "../../lib/contractors";
-import { addProjectNote, ENDING_STAGES, isMonday, loadProjectTimeline, MONDAY_START, mondayFrom, PROJECT_STAGES, setProjectDates, setStage, STAGE_PATH, STAGE_TONE, stageOf } from "../../lib/projectLifecycle";
+import { addProjectNote, ENDING_STAGES, isWorkday, loadProjectTimeline, WORKDAY_START, workdayFrom, PROJECT_STAGES, setProjectDates, setStage, STAGE_PATH, STAGE_TONE, stageOf } from "../../lib/projectLifecycle";
 import { TeamMemberSearch } from "../../components/TeamMemberSearch";
 import { confirmDialog } from "../../components/ui/dialogs";
 import { ProjectTasks } from "./ProjectTasks";
@@ -318,7 +318,7 @@ function DatesModal({ p, onClose, onSaved }) {
   async function submit(e) {
     e.preventDefault();
     // A changed start date must be a Monday (older projects keep theirs while only the ETA changes).
-    if (f.start && f.start !== (p.expected_start_date || "") && !isMonday(f.start)) return setErr(`${MONDAY_START} The nearest is ${dmy(mondayFrom(f.start))}.`);
+    if (f.start && f.start !== (p.expected_start_date || "") && !isWorkday(f.start)) return setErr(`${WORKDAY_START} The nearest is ${dmy(workdayFrom(f.start))}.`);
     if (f.start && f.end && f.end < f.start) return setErr("The ETA can't be before the start date.");
     setBusy(true);
     try {
@@ -333,7 +333,7 @@ function DatesModal({ p, onClose, onSaved }) {
     <Modal title={`Change Dates · ${label(p)}`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
-          <div><DateField label="Start (Monday)" value={f.start} onChange={(v) => setF({ ...f, start: v })} />{f.start && f.start !== (p.expected_start_date || "") && !isMonday(f.start) && <p className="mt-1 text-[11px] font-medium text-[var(--color-red-hover)]">Not a Monday</p>}</div>
+          <div><DateField label="Start" value={f.start} onChange={(v) => setF({ ...f, start: v })} />{f.start && f.start !== (p.expected_start_date || "") && !isWorkday(f.start) && <p className="mt-1 text-[11px] font-medium text-[var(--color-red-hover)]">Saturday and Sunday can't start a project</p>}</div>
           <DateField label="ETA (End)" value={f.end} onChange={(v) => setF({ ...f, end: v })} />
         </div>
         <Field label="Reason" hint="Shown on the project timeline"><input required className={inputCls} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="e.g. Scope extended by the client" /></Field>
