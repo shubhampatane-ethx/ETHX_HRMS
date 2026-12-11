@@ -2,7 +2,7 @@
 // events) and a link from each one to the page where it's handled. Checked again every minute.
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, CheckCheck } from "lucide-react";
+import { Bell } from "lucide-react";
 import { frappe } from "../lib/api/frappeClient";
 import { getNotifications, isSentNotification } from "../lib/employeePortal";
 import { useAuth } from "../context/AuthContext";
@@ -147,12 +147,23 @@ export function NotificationBell() {
       </button>
       {open && (
         <div className="absolute right-0 top-full z-50 mt-2 w-[22rem] overflow-hidden rounded-lg border border-[var(--color-border-strong)] bg-[var(--color-surface)] shadow-xl">
-          <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-2.5">
-            <span className="text-[13px] font-semibold text-[var(--color-text)]">Notifications</span>
-            <span className="flex items-center gap-3">
-              {desktop !== "unsupported" && <button type="button" onClick={toggleDesktop} disabled={desktopBusy || desktop === "blocked"} className="text-[11.5px] text-[var(--color-text-muted)] hover:text-[var(--color-text)] disabled:opacity-50">{desktop === "on" ? "Desktop Alerts: On" : desktop === "blocked" ? "Desktop Alerts Blocked" : "Turn On Desktop Alerts"}</button>}
-            {unread > 0 && <button type="button" onClick={readAll} className="flex items-center gap-1 text-[11.5px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><CheckCheck size={13} /> Mark All Read</button>}
-            </span>
+          <div className="flex items-center gap-2 px-4 pt-3 pb-2">
+            <span className="text-[14px] font-semibold text-[var(--color-text)]">Notifications</span>
+            {unread > 0 && <span className="rounded-full bg-[var(--color-red)] px-1.5 text-[10.5px] font-semibold leading-[18px] text-white">{unread}</span>}
+          </div>
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 pb-3">
+            {desktop !== "unsupported" && (
+              <label className={`flex items-center gap-2.5 rounded-md px-2 py-1 ${desktop === "on" ? "bg-[color-mix(in_srgb,var(--color-green)_12%,transparent)]" : "bg-[var(--color-surface-2)]"}`}>
+                <button type="button" role="switch" aria-checked={desktop === "on"} aria-label="Desktop alerts" onClick={toggleDesktop}
+                  disabled={desktopBusy || desktop === "blocked"}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${desktop === "on" ? "bg-[var(--color-green)]" : "bg-[var(--color-border-strong)]"}`}>
+                  <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${desktop === "on" ? "translate-x-[18px]" : "translate-x-0.5"}`} />
+                </button>
+                <span className="text-[12px] font-semibold text-[var(--color-text)]">Desktop alerts</span>
+                <span className={`text-[11.5px] font-medium ${desktop === "on" ? "text-[var(--color-green)]" : desktop === "blocked" ? "text-[var(--color-red-hover)]" : "text-[var(--color-text-muted)]"}`}>{desktop === "on" ? "On" : desktop === "blocked" ? "Blocked in browser" : "Off"}</span>
+              </label>
+            )}
+            {unread > 0 && <button type="button" onClick={readAll} className="inline-flex h-7 items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-2.5 text-[12px] font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-2)]">Mark all read</button>}
           </div>
           <div className="flex gap-1 border-b border-[var(--color-border)] px-3 py-1.5" role="tablist">
             {tabs.map((t) => (

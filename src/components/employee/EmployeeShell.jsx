@@ -286,8 +286,11 @@ export function EmployeeProvider({ children }) {
   const fresh = useRef(false);
   const q = useAsync(() => { const f = fresh.current; fresh.current = false; return getMyEmployee(user.email, { fresh: f }); }, [user.email]);
   const reload = () => { fresh.current = true; q.reload(); };
+  const isAdmin = hasPermission(user, "dashboard.admin");
+  const noRecord = isAdmin && !q.loading && !q.error && !q.data;
+  const employee = q.data || (noRecord ? ADMIN_PLACEHOLDER : undefined);
   return (
-    <EmployeeContext.Provider value={{ employee: q.data, loading: q.loading, error: q.error, reload }}>
+    <EmployeeContext.Provider value={{ employee, loading: q.loading, error: q.error, reload }}>
       {children}
     </EmployeeContext.Provider>
   );
@@ -446,11 +449,24 @@ function titleFor(pathname) {
 
 // Pages that work for any signed-in account, with or without an employee record (the super admin has none).
 const NO_EMPLOYEE_NEEDED = ["/employee/notifications", "/employee/search"];
+// The Administrator has no employee record. Its employee pages open in view mode with this placeholder: personal
+// records are empty, company-wide screens (calendar, holidays, lists) still show, and HR/Admin edits still work.
+const ADMIN_PLACEHOLDER = { name: "", employee_name: "Administrator", placeholder: true };
 
 function Gate() {
   const { employee, loading, error } = useEmployee();
   const { user } = useAuth();
   const { pathname } = useLocation();
+  if (employee?.placeholder) {
+    return (
+      <PageBoundary>
+        <div className="mx-4 mt-4 rounded-lg border border-[var(--color-border)] border-l-4 border-l-[var(--color-red)] bg-[var(--color-surface)] px-4 py-2.5 text-[12.5px] text-[var(--color-text-muted)]">
+          <b className="text-[var(--color-text)]">Administrator view.</b> This sign-in has no employee record, so personal details (leave balance, attendance, payslips) are empty here. Company screens can be viewed and, for HR and Admin, edited.
+        </div>
+        <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
+      </PageBoundary>
+    );
+  }
   if (NO_EMPLOYEE_NEEDED.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return <PageBoundary><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageBoundary>;
   if (loading && !employee) return <Loading />;
   if (error && user?.email !== SUPER_ADMIN) return <ErrorState error={error} />;
