@@ -223,7 +223,7 @@ export const chipCls = (active) =>
 
 /** The app's standard table: framed, with a shaded header row. columns: [{ key, label, render?, className? }] */
 /** `onRowClick` makes each whole row open its record (by click, or Enter / Space when focused). */
-export function Grid({ columns, rows, empty = "Nothing here yet.", rowKey = (r, i) => r.name ?? i, onRowClick, rowTitle }) {
+export function Grid({ columns, rows, empty = "Nothing here yet.", rowKey = (r, i) => r.name ?? i, onRowClick, rowTitle, rowClass }) {
   if (!rows?.length) return <Empty text={empty} />;
   return (
     <div className="overflow-x-auto rounded-lg border border-[var(--color-border)]">
@@ -235,7 +235,7 @@ export function Grid({ columns, rows, empty = "Nothing here yet.", rowKey = (r, 
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={rowKey(r, i)} {...(onRowClick ? { onClick: () => onRowClick(r), onKeyDown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onRowClick(r); } }, tabIndex: 0, role: "button", title: rowTitle } : {})} className={`border-b border-[var(--color-border)] transition-colors last:border-0 hover:bg-[color-mix(in_srgb,var(--color-surface-2)_60%,transparent)] ${onRowClick ? "cursor-pointer outline-none focus-visible:bg-[var(--color-surface-2)]" : ""}`}>
+            <tr key={rowKey(r, i)} {...(onRowClick ? { onClick: () => onRowClick(r), onKeyDown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onRowClick(r); } }, tabIndex: 0, role: "button", title: rowTitle } : {})} className={`border-b border-[var(--color-border)] transition-colors last:border-0 hover:bg-[color-mix(in_srgb,var(--color-surface-2)_60%,transparent)] ${onRowClick ? "cursor-pointer outline-none focus-visible:bg-[var(--color-surface-2)]" : ""} ${rowClass?.(r) || ""}`}>
               {columns.map((c) => <td key={c.key} className={`px-3.5 py-2.5 align-middle text-[var(--color-text)] ${c.className || ""}`}>{c.render ? c.render(r) : r[c.key] ?? "—"}</td>)}
             </tr>
           ))}
