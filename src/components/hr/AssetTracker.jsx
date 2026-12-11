@@ -36,7 +36,7 @@ export function AssetTracker({ assets, track, movements, onFind, onMove }) {
         <Stat icon={AlertTriangle} label="Needs Attention" value={track.attention.length} sub={track.attention.length ? "See the list below" : "All clear"} accent="var(--color-red-hover)" />
       </div>
 
-      <div className="grid grid-cols-1 gap-4">
+      <div className="grid grid-cols-1 gap-3">
           <Panel title={`Needs Attention (${track.attention.length})`} hint="Fix these first: someone who left still holds it, drafts, missing or repeated codes" className="border-[color-mix(in_srgb,var(--color-red)_45%,transparent)]">
             {track.attention.length === 0 ? <Empty icon={PackageCheck} text="Nothing to follow up." /> : (
               <ul className="space-y-2">
@@ -55,7 +55,7 @@ export function AssetTracker({ assets, track, movements, onFind, onMove }) {
           </Panel>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
         <Panel title="Who Has What" hint="Every asset out with an employee, and where the rest are kept" className="xl:col-span-2">
           {track.holders.length === 0 && track.places.length === 0 ? <Empty text="No assets yet." /> : (
             <div className="space-y-2">
@@ -90,33 +90,31 @@ export function AssetTracker({ assets, track, movements, onFind, onMove }) {
           )}
         </Panel>
 
-        <div className="space-y-4">
+        <div className="space-y-3">
           <Panel title="Where They Are" hint="Assets by location"><BarList rows={track.byLocation} max={8} /></Panel>
           <Panel title="By Type" hint="Assets by category"><BarList rows={track.byType} max={8} /></Panel>
+
+          <Panel title="Recent Movements" hint="Issued, returned and moved - the asset's history in ERPNext">
+            {movements === null ? <p className="text-[13px] text-[var(--color-text-muted)]">Loading…</p> : movements.length === 0 ? <Empty text="No movements recorded yet." /> : (
+              <ol className="relative space-y-3 border-l border-[var(--color-border)] pl-4">
+                {movements.map((m, i) => {
+                  const from = m.from_employee ? name(m.from_employee) : m.source_location || "Office";
+                  const to = m.to_employee ? name(m.to_employee) : m.target_location || "Office";
+                  const tone = m.to_employee ? "var(--color-green)" : "var(--color-amber)";
+                  return (
+                    <li key={`${m.parent}-${m.asset}-${i}`} className="relative">
+                      <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-[var(--color-surface)]" style={{ background: tone }} />
+                      <p className="text-[12.5px] text-[var(--color-text)]"><b className="font-medium">{assets.find((a) => a.name === m.asset) ? assetLabel(assets.find((a) => a.name === m.asset)) : m.asset_name || m.asset}</b> <span className="text-[var(--color-text-muted)]">{m.purpose === "Issue" ? "issued" : m.purpose === "Receipt" ? "returned" : "moved"}</span></p>
+                      <p className="flex flex-wrap items-center gap-1 text-[11.5px] text-[var(--color-text-muted)]">{from} <ArrowRight size={11} /> <span className="text-[var(--color-text)]">{to}</span> · {dmy(m.transaction_date)}</p>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </Panel>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-
-        <Panel title="Recent Movements" hint="Issued, returned and moved - the asset's history in ERPNext">
-          {movements === null ? <p className="text-[13px] text-[var(--color-text-muted)]">Loading…</p> : movements.length === 0 ? <Empty text="No movements recorded yet." /> : (
-            <ol className="relative space-y-3 border-l border-[var(--color-border)] pl-4">
-              {movements.map((m, i) => {
-                const from = m.from_employee ? name(m.from_employee) : m.source_location || "Office";
-                const to = m.to_employee ? name(m.to_employee) : m.target_location || "Office";
-                const tone = m.to_employee ? "var(--color-green)" : "var(--color-amber)";
-                return (
-                  <li key={`${m.parent}-${m.asset}-${i}`} className="relative">
-                    <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-[var(--color-surface)]" style={{ background: tone }} />
-                    <p className="text-[12.5px] text-[var(--color-text)]"><b className="font-medium">{assets.find((a) => a.name === m.asset) ? assetLabel(assets.find((a) => a.name === m.asset)) : m.asset_name || m.asset}</b> <span className="text-[var(--color-text-muted)]">{m.purpose === "Issue" ? "issued" : m.purpose === "Receipt" ? "returned" : "moved"}</span></p>
-                    <p className="flex flex-wrap items-center gap-1 text-[11.5px] text-[var(--color-text-muted)]">{from} <ArrowRight size={11} /> <span className="text-[var(--color-text)]">{to}</span> · {dmy(m.transaction_date)}</p>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </Panel>
-      </div>
     </>
   );
 }
