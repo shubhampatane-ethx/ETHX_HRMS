@@ -25,6 +25,7 @@ export default function Resignation() {
   return (
     <div className="space-y-5">
       <PageHeader icon={LogOut} title="Resignation" subtitle="Resign from the company and follow HR's decision" />
+      <ExitDecision />
       <Async state={q}>
         {({ employee, rows }) => {
           if (!employee) return <Notice>No employee record is linked to your login, so there is nothing to resign from. Ask HR to link it.</Notice>;
@@ -91,6 +92,35 @@ function ResignForm({ onSent }) {
         {err && <Notice>{err}</Notice>}
         <div className="flex justify-end"><Button type="submit" disabled={busy}>{busy ? "Sending…" : "Submit Resignation"}</Button></div>
       </form>
+    </Panel>
+  );
+}
+
+/** HR is waiting for the employee's decision on an exit: withdraw the resignation, or continue with the exit. */
+function ExitDecision() {
+  const q = useAsync(() => frappe.callMethod("ethx_exit_case", { action: "mine" }).catch(() => null), []);
+  const pending = q.data;
+  async function decide(choice) {
+    const text = choice === "withdraw" ? "Withdraw your resignation? You stay with the company." : "Continue with your exit? HR will start clearance.";
+    if (!(await confirmDialog({ title: choice === "withdraw" ? "Withdraw Resignation" : "Continue With Exit", message: text, confirmLabel: choice === "withdraw" ? "Withdraw" : "Continue" }))) return;
+    try {
+      await frappe.callMethod("ethx_exit_case", { action: "decide", name: pending.name, choice });
+      notify({ tone: "success", title: choice === "withdraw" ? "Resignation Withdrawn" : "Exit Confirmed", message: "HR has been told your decision." });
+      q.reload();
+    } catch (e) {
+      notify({ title: "Couldn't Save Your Decision", message: errMsg(e, "The server refused it.") });
+    }
+  }
+  if (!pending) return null;
+  return (
+    <Panel title="Your Decision Is Needed" hint="HR has asked you to decide. Choose one and confirm.">
+      <div className="space-y-3">
+        <p className="text-[13px] text-[var(--color-text)]">Do you want to withdraw your resignation and stay with the company, or continue with your exit?</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => decide("withdraw")}>Withdraw my resignation</Button>
+          <Button onClick={() => decide("continue")}>Continue with my exit</Button>
+        </div>
+      </div>
     </Panel>
   );
 }

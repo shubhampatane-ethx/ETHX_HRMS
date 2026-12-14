@@ -84,6 +84,7 @@ const CandidateProfile = lazy(() => import("./pages/hr/recruitment/CandidateProf
 const Interviews = lazy(() => import("./pages/hr/recruitment/Interviews"));
 const Offers = lazy(() => import("./pages/hr/recruitment/Offers"));
 const ClientReview = lazy(() => import("./pages/hr/recruitment/ClientReview"));
+const ExitCase = lazy(() => import("./pages/hr/ExitCase"));
 const RecruitmentSetup = lazy(() => import("./pages/hr/recruitment/RecruitmentSetup"));
 const MyInterviews = lazy(() => import("./pages/hr/recruitment/MyInterviews"));
 const Onboarding = lazy(() => import("./pages/hr/Onboarding"));
@@ -190,6 +191,7 @@ export default function App() {
               <Route index element={<StaffHome><HRDashboard /></StaffHome>} />
               <Route path="employees" element={<Employees />} />
               <Route path="lifecycle" element={<Lifecycle />} />
+              <Route path="exits/:name" element={<ExitCase />} />
               <Route path="retention" element={<Retention />} />
               <Route path="hierarchy" element={<Hierarchy />} />
               <Route path="org-progression" element={<Navigate to="/hr/employees?view=grades" replace />} />

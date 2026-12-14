@@ -21,6 +21,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ContractsTab, DueSoonTab, ProbationTab } from "./Journey";
 import { dueSoon, loadJourney } from "../../lib/journey";
 import { listResignations, Resignations } from "./Resignations";
+import { EXIT_TONE, EXIT_TYPES, stageOfExit } from "../../lib/exitCase";
 
 // Employee fields a promotion or transfer can change, with the doctype they link to.
 const PROPS = [
@@ -636,7 +637,7 @@ function MoveModal({ kind, record, revise, onClose, onSaved }) {
 /* ---------------------------------- exits ---------------------------------- */
 
 function Exits({ onChanged }) {
-  const list = useAsync(() => listTry("Employee Separation", { filters: [["docstatus", "<", 2]], fields: ["name", "employee", "employee_name", "resignation_letter_date", "boarding_begins_on", "boarding_status", "docstatus", "department", "designation"], orderBy: "creation desc" }, ["name", "employee", "employee_name", "boarding_begins_on", "boarding_status", "docstatus"]), []);
+  const list = useAsync(() => listTry("Employee Separation", { filters: [["docstatus", "<", 2]], fields: ["name", "employee", "employee_name", "resignation_letter_date", "boarding_begins_on", "boarding_status", "docstatus", "department", "designation", "custom_exit_stage"], orderBy: "creation desc" }, ["name", "employee", "employee_name", "boarding_begins_on", "boarding_status", "docstatus"]), []);
   const emps = useAsync(async () => {
     const ids = [...new Set((list.data || []).map((r) => r.employee))];
     if (!ids.length) return {};
@@ -659,17 +660,20 @@ function Exits({ onChanged }) {
           { key: "employee_name", label: "Employee", render: (r) => <span>{r.employee_name}<span className="block text-[11px] text-[var(--color-text-faint)]">{[r.designation, r.department].filter(Boolean).join(" · ")}</span></span> },
           { key: "resignation_letter_date", label: "Resigned", render: (r) => dmy(r.resignation_letter_date) || "—" },
           { key: "boarding_begins_on", label: "Last Working Day", render: (r) => dmy(r.boarding_begins_on) },
-          { key: "boarding_status", label: "Checklist", render: (r) => <StatusPill status={r.docstatus === 0 ? "Draft" : r.boarding_status} /> },
+          { key: "custom_exit_stage", label: "Exit Stage", render: (r) => <span className="text-[12px] font-medium" style={{ color: EXIT_TONE[stageOfExit(r)] }}>{stageOfExit(r)}</span> },
           { key: "emp", label: "Employee Status", render: (r) => { const e = emps.data?.[r.employee]; return e ? <span><StatusPill status={e.status} />{e.relieving_date && <span className="block text-[10.5px] text-[var(--color-text-faint)]">relieved {dmy(e.relieving_date)}</span>}</span> : "…"; } },
           { key: "_assets", label: "Assets to Recover", render: (r) => { const a = emps.data?.[r.employee]?.assets; return !a ? "—" : a.length === 0 ? <span className="text-[var(--color-green)]">None</span> : <Link to="/hr/assets" title={a.map((x) => assetLabel(x)).join(", ")} className="font-medium text-[var(--color-red-hover)] hover:underline">{a.length} · {a.slice(0, 2).map((x) => assetLabel(x)).join(", ")}{a.length > 2 ? "…" : ""}</Link>; } },
           { key: "_a", label: "", render: (r) => {
             const e = emps.data?.[r.employee];
-            return <div className="flex justify-end gap-1">
-              {r.docstatus === 0 && <Button variant="secondary" size="sm" onClick={async () => { if (!(await confirmDialog(`Start the separation checklist for ${r.employee_name || r.employee}?`))) return; try { await frappe.submitDoc(await frappe.getDoc("Employee Separation", r.name)); refresh(); } catch (x) { const text = errMsg(x, "Couldn't start the checklist."); setMsg({ ok: false, text }); alertDialog({ tone: "error", message: `${text} Check that each task has a role or person, or pick a template under Checklist Templates.` }); } }}>Start Checklist</Button>}
-              <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "documents", row: r })}><Paperclip size={12} /> Documents</Button>
-              <Button variant="ghost" size="sm" title="Move their team, approvals and projects to someone else" onClick={() => setModal({ kind: "handover", row: r })}><Users size={12} /> Hand Over Work</Button>
-              {e && e.status !== "Left" && <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "left", row: r, emp: e })}><LogOut size={12} /> Mark as Left</Button>}
-              {e && <Button variant="ghost" size="sm" onClick={() => setModal({ kind: "cancel", row: r, emp: e })}><Undo2 size={12} /> Cancel Exit</Button>}
+            const items = [
+              { label: "Documents", icon: Paperclip, onClick: () => setModal({ kind: "documents", row: r }) },
+              { label: "Hand Over Work", icon: Users, onClick: () => setModal({ kind: "handover", row: r }) },
+              ...(e && e.status !== "Left" ? [{ label: "Mark as Left", icon: LogOut, onClick: () => setModal({ kind: "left", row: r, emp: e }) }] : []),
+              ...(e ? [{ label: "Cancel Exit", icon: Undo2, danger: true, onClick: () => setModal({ kind: "cancel", row: r, emp: e }) }] : []),
+            ];
+            return <div className="flex items-center justify-end gap-1.5">
+              <Link to={`/hr/exits/${encodeURIComponent(r.name)}`}><Button size="sm">Open Case</Button></Link>
+              <RowMenu items={items} />
             </div>;
           } },
         ]} />}
@@ -862,11 +866,14 @@ async function createExit(f) {
   }
   // Record the notice on the employee first: the separation copies the resignation date from the employee.
   try { await frappe.updateDoc("Employee", f.employee, { resignation_letter_date: f.resigned, relieving_date: f.last, reason_for_leaving: f.reason || undefined }); } catch { /* not allowed - HR can set it later */ }
-  return frappe.createDoc("Employee Separation", { employee: f.employee, company: emp.company, department: emp.department, designation: emp.designation, resignation_letter_date: f.resigned, boarding_begins_on: f.last, employee_separation_template: f.template || undefined, activities });
+  // The exit case starts at HR Review, with the request recorded on its timeline.
+  const by = await frappe.getLoggedUser().catch(() => "");
+  const exitCase = { type: f.type || "Resignation", reason: f.reason || "", events: [{ at: new Date().toISOString().slice(0, 16).replace("T", " "), by, text: `${f.type || "Resignation"} request submitted` }] };
+  return frappe.createDoc("Employee Separation", { employee: f.employee, company: emp.company, department: emp.department, designation: emp.designation, resignation_letter_date: f.resigned, boarding_begins_on: f.last, employee_separation_template: f.template || undefined, activities, custom_exit_stage: "HR Review", custom_exit_case: JSON.stringify(exitCase) });
 }
 
-function ExitModal({ onClose, onSaved }) {
-  const [f, setF] = useState({ employee: "", resigned: isoDate(), last: "", template: "", reason: "" });
+export function ExitModal({ onClose, onSaved, employee = "" }) {
+  const [f, setF] = useState({ employee, type: "Resignation", resigned: isoDate(), last: "", template: "", reason: "" });
   const [files, setFiles] = useState([]);
   const templateFiles = useAsync(() => (f.template ? listAttached("Employee Separation Template", f.template) : Promise.resolve([])), [f.template]);
   const [busy, setBusy] = useState(false);
@@ -890,6 +897,7 @@ function ExitModal({ onClose, onSaved }) {
     <Modal title="Start an Exit" onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <LinkField label="Employee" linkDoctype="Employee" value={f.employee} onChange={(v) => setF({ ...f, employee: v })} required frappe={frappe} />
+        <Field label="Exit Type"><select className={inputCls} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{EXIT_TYPES.map((t) => <option key={t}>{t}</option>)}</select></Field>
         <div className="grid grid-cols-2 gap-3"><DateField label="Resignation Date" value={f.resigned} onChange={(v) => setF({ ...f, resigned: v })} required /><DateField label="Last Working Day" value={f.last} onChange={(v) => setF({ ...f, last: v })} required /></div>
         <LinkField label="Exit Checklist Template (Optional)" linkDoctype="Employee Separation Template" value={f.template} onChange={(v) => setF({ ...f, template: v })} frappe={frappe} />
         {!f.template && <p className="-mt-1 text-[11.5px] text-[var(--color-text-muted)]">Without a template, the standard clearance is used: manager handover and final time, assets back to Admin, IT access revoked at the cut-off, and final dues reviewed by Payroll (or the vendor invoice by Finance, for contractors).</p>}

@@ -4,6 +4,7 @@
 // Leave, Compensation, Journey, Separation, Audit).
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ExitModal } from "./Lifecycle";
 import { ArrowLeft, Camera, Edit3, Eye, EyeOff, KeyRound, Pencil, Plus, Trash2, TrendingUp, Upload, UserCheck, UserX } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { dmy, dmyHm, errMsg, getLeaveApplications, getLeaveBalance, getMyDocuments, money, useAsync } from "../../lib/employeePortal";
@@ -964,6 +965,8 @@ function RecordModal({ doc, event, onClose, onDone }) {
 /* ------------------------------------ separation ------------------------------------ */
 
 function Separation({ doc, reload, onChanged }) {
+  const [starting, setStarting] = useState(false);
+  const [note, setNote] = useState("");
   const data = useAsync(async () => {
     const exits = await frappe.getList("Employee Separation", { filters: [["employee", "=", doc.name], ["docstatus", "<", 2]], fields: ["name", "boarding_status", "resignation_letter_date", "boarding_begins_on", "docstatus", "creation"], orderBy: "creation desc", limit: 5 }).catch(() => []);
     const tasks = exits[0] ? ((await frappe.getDoc("Employee Separation", exits[0].name).catch(() => null))?.activities || []) : [];
@@ -977,7 +980,7 @@ function Separation({ doc, reload, onChanged }) {
         return (
           <div className="space-y-4">
             <EditBox title="Exit Request" doc={doc} reload={reload} onChanged={onChanged}
-              extra={<Link to="/hr/lifecycle" className={EDIT_LINK}>Open Lifecycle</Link>}
+              extra={ex ? <Link to={`/hr/exits/${encodeURIComponent(ex.name)}`} className={EDIT_LINK}>Open Exit Case</Link> : <Button size="sm" onClick={() => setStarting(true)}>Start Exit</Button>}
               note="Setting a last working day doesn't mark the employee as Left. Change the status on the Overview when they've gone."
               fields={[
                 { name: "resignation_letter_date", label: "Resignation Date", type: "date" },
@@ -994,6 +997,8 @@ function Separation({ doc, reload, onChanged }) {
                 <Table head={["Task", "Owner", "Due", "Status"]} empty="" rows={tasks.map((t) => [t.activity_name, t.user || t.role || "—", date(t.begin_on), <Pill tone={t.task ? "amber" : "muted"}>{t.task ? "Task Created" : "Not Started"}</Pill>])} />
               </Box>
             )}
+            {note && <Notice tone="info">{note}</Notice>}
+            {starting && <ExitModal employee={doc.name} onClose={() => setStarting(false)} onSaved={(warning) => { setStarting(false); setNote(warning || "Exit started. Open the exit case to work through it."); data.reload(); reload?.(); onChanged?.(); }} />}
             <Box title={`Assets to Return (${assets.length})`}>
               <Table head={["Asset", "Where", "Since"]} empty={`No company assets are with ${doc.employee_name}.`} rows={assets.map((a) => [assetLabel(a), a.location || "—", date(a.custom_assigned_on)])} />
             </Box>
