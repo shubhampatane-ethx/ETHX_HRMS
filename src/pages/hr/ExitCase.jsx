@@ -20,7 +20,8 @@ const areaCls = "w-full rounded-md border border-[var(--color-border-strong)] bg
 
 export default function ExitCase() {
   const { name } = useParams();
-  const { user } = useAuth();
+  const { user: me } = useAuth();
+  const user = me?.email || "";
   const sep = useAsync(() => frappe.getDoc("Employee Separation", name), [name]);
   const emp = useAsync(() => (sep.data?.employee ? frappe.getDoc("Employee", sep.data.employee) : Promise.resolve(null)), [sep.data?.employee]);
   const live = useAsync(() => (sep.data?.employee ? frappe.getList("Asset", { filters: [["custodian", "=", sep.data.employee], ["docstatus", "<", 2]], fields: ["name", "asset_name", "custom_asset_code"], limit: 0 }).catch(() => []) : Promise.resolve([])), [sep.data?.employee]);
