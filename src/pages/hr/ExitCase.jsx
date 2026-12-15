@@ -33,6 +33,7 @@ export default function ExitCase() {
   // Each step saves the whole case in one write; a failure leaves the case as it was.
   async function run(step, fn) {
     const { label, done } = typeof step === "string" ? { label: step, done: "Saved." } : step;
+    if (step.move && !(await confirmDialog({ title: `Move to ${step.move.to}?`, message: step.move.preview, confirmLabel: "Confirm and Move" }))) return;
     setBusy(label);
     setErr("");
     try {
@@ -54,36 +55,6 @@ export default function ExitCase() {
   );
 }
 
-function CaseView({ doc, emp, live, files, user, busy, err, reload, run }) {
-  const caseObj = readCase(doc);
-  const stage = stageOfExit(doc);
-  const who = emp?.employee_name || doc.employee_name || doc.employee;
-  const closed = stage === "Closed";
-  const outcome = caseObj.closed?.outcome;
-  const rows = assetRows(caseObj, live);
-
-  return (
-    <div className="space-y-5">
-      <PageHeader icon={Paperclip} title={`Exit · ${who}`} subtitle={`${caseObj.type || "Exit"} · last working day ${dmy(doc.boarding_begins_on) || "—"}`}
-        actions={<Link to="/hr/lifecycle?tab=exits" className="inline-flex items-center gap-1.5 text-[13px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><ArrowLeft size={14} /> All Exits</Link>} />
-      <Stages current={stage} />
-      <Panel title={stage} hint={STAGE_HINT[stage]} action={<StatusPill status={closed ? outcome || "Closed" : stage} />}>
-        {err && <div className="mb-3"><Notice>{err}</Notice></div>}
-        {stage === "HR Review" && <HRReview doc={doc} caseObj={caseObj} run={run} />}
-        {stage === "Retention" && <Retention doc={doc} caseObj={caseObj} run={run} user={user} />}
-        {stage === "Employee Decision" && <EmployeeDecision doc={doc} caseObj={caseObj} run={run} />}
-        {stage === "Clearance" && <Clearance doc={doc} caseObj={caseObj} rows={rows} run={run} user={user} />}
-        {stage === "Withdrawn" && <Withdrawn doc={doc} caseObj={caseObj} run={run} />}
-        {stage === "Settlement" && <Settlement doc={doc} caseObj={caseObj} run={run} />}
-        {stage === "Documents" && <Documents doc={doc} emp={emp} caseObj={caseObj} files={files} run={run} reload={reload} />}
-        {closed && <p className="text-[13px] text-[var(--color-text)]">{outcome === "Retained" ? `${who} stays with the company. Withdrawal recorded on ${dmy(caseObj.closed?.at)}.` : `${who} has exited. Employee status set to Left from ${dmy(doc.boarding_begins_on)}.`}</p>}
-        {busy && <p className="mt-3 text-[12px] text-[var(--color-text-muted)]">{busy}…</p>}
-      </Panel>
-      <Timeline events={caseObj.events || []} />
-    </div>
-  );
-}
-
 const STAGE_HINT = {
   "HR Review": "Confirm the last working day, then proceed with the exit or open a retention discussion.",
   Retention: "Record the discussion, then ask the employee to decide, end the discussion with a reason, or proceed.",
@@ -96,13 +67,76 @@ const STAGE_HINT = {
 };
 
 const ORDER = ["HR Review", "Retention", "Employee Decision", "Clearance", "Settlement", "Documents", "Closed"];
-function Stages({ current }) {
+// Position in the process. Withdrawn sits between Clearance and Settlement.
+const rank = (s) => (s === "Withdrawn" ? 4 : ORDER.indexOf(s));
+
+function CaseView({ doc, emp, live, files, user, busy, err, reload, run }) {
+  const caseObj = readCase(doc);
+  const stage = stageOfExit(doc);
+  const [viewing, setViewing] = useState(null);
+  // An earlier stage can be opened to review or move the case back. Only the current stage has actions.
+  const shown = viewing && rank(viewing) < rank(stage) ? viewing : stage;
+  const earlier = shown !== stage;
+  const who = emp?.employee_name || doc.employee_name || doc.employee;
+  const closed = stage === "Closed";
+  const outcome = caseObj.closed?.outcome;
+  const rows = assetRows(caseObj, live);
+
+  return (
+    <div className="space-y-5">
+      <PageHeader icon={Paperclip} title={`Exit · ${who}`} subtitle={`${caseObj.type || "Exit"} · last working day ${dmy(doc.boarding_begins_on) || "—"}`}
+        actions={<Link to="/hr/lifecycle?tab=exits" className="inline-flex items-center gap-1.5 text-[13px] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><ArrowLeft size={14} /> All Exits</Link>} />
+      <Stages current={stage} shown={shown} onPick={(s) => setViewing(s === stage ? null : s)} />
+      <Panel title={shown} hint={STAGE_HINT[shown]} action={<StatusPill status={earlier ? "Earlier Stage" : closed ? outcome || "Closed" : stage} />}>
+        {err && <div className="mb-3"><Notice>{err}</Notice></div>}
+        {earlier && <MoveBack doc={doc} caseObj={caseObj} to={shown} current={stage} run={run} />}
+        {!earlier && stage === "HR Review" && <HRReview doc={doc} caseObj={caseObj} run={run} />}
+        {!earlier && stage === "Retention" && <Retention doc={doc} caseObj={caseObj} run={run} user={user} />}
+        {!earlier && stage === "Employee Decision" && <EmployeeDecision doc={doc} caseObj={caseObj} run={run} />}
+        {!earlier && stage === "Clearance" && <Clearance doc={doc} caseObj={caseObj} rows={rows} run={run} user={user} />}
+        {!earlier && stage === "Withdrawn" && <Withdrawn doc={doc} caseObj={caseObj} run={run} />}
+        {!earlier && stage === "Settlement" && <Settlement doc={doc} caseObj={caseObj} run={run} />}
+        {!earlier && stage === "Documents" && <Documents doc={doc} emp={emp} caseObj={caseObj} files={files} run={run} reload={reload} />}
+        {!earlier && closed && <p className="text-[13px] text-[var(--color-text)]">{outcome === "Retained" ? `${who} stays with the company. Withdrawal recorded on ${dmy(caseObj.closed?.at)}.` : `${who} has exited. Employee status set to Left from ${dmy(doc.boarding_begins_on)}.`}</p>}
+        {busy && <p className="mt-3 text-[12px] text-[var(--color-text-muted)]">{busy}…</p>}
+      </Panel>
+      <Timeline events={caseObj.events || []} />
+    </div>
+  );
+}
+
+/** Stage pills: the current stage and every earlier one can be opened; later stages are not reached yet. */
+function Stages({ current, shown, onPick }) {
   const path = current === "Withdrawn" ? [...ORDER.slice(0, 4), "Withdrawn", "Closed"] : ORDER;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {path.map((s) => (
-        <span key={s} className={`rounded-full border px-3 py-1 text-[12px] font-medium ${s === current ? "border-transparent text-white" : "border-[var(--color-border)] text-[var(--color-text-muted)]"}`} style={s === current ? { background: EXIT_TONE[s] || "var(--color-red)" } : undefined}>{s}</span>
-      ))}
+      {path.map((s) => {
+        const reachable = s === current || (s !== "Withdrawn" && rank(s) < rank(current));
+        const on = s === shown;
+        const cls = on
+          ? "border-transparent text-white"
+          : reachable
+            ? "border-[var(--color-border-strong)] text-[var(--color-text)] hover:border-[var(--color-red)]"
+            : "border-[var(--color-border)] text-[var(--color-text-faint)] opacity-60 cursor-not-allowed";
+        return (
+          <button key={s} type="button" disabled={!reachable} onClick={() => onPick(s)} title={reachable ? `Open ${s}` : "Not reached yet"}
+            className={`rounded-full border px-3 py-1 text-[12px] font-medium transition-colors ${cls}`}
+            style={on ? { background: EXIT_TONE[s] || "var(--color-red)" } : undefined}>{s}</button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Moves the case back to an earlier stage, with a reason and a preview before it happens. */
+function MoveBack({ doc, caseObj, to, current, run }) {
+  const [reason, setReason] = useState("");
+  if (current === "Closed") return <Notice tone="info">This case is closed, so it cannot be moved back. You are viewing the {to} stage for review.</Notice>;
+  return (
+    <div className="space-y-3">
+      <Notice tone="info">{to} is an earlier stage and the case is at {current}. To correct something here, move the case back to {to}. Saved details stay in place.</Notice>
+      <Field label="Reason for Moving Back"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What needs correcting" /></Field>
+      <Button variant="secondary" disabled={!reason.trim()} onClick={() => run({ label: `Moving back to ${to}`, done: `Case moved back to ${to}.`, move: { to, preview: `The case moves back from ${current} to ${to}. Reason: ${reason.trim()}. Stages after ${to} must be completed again.` } }, () => moveExit(doc, caseObj, to, `Moved back to ${to}: ${reason.trim()}`))}>Move Case Back to {to}</Button>
     </div>
   );
 }
@@ -137,11 +171,11 @@ function Info({ label, value }) {
 function HRReview({ doc, caseObj, run }) {
   const [last, setLast] = useState(doc.boarding_begins_on || "");
   const changed = last && last !== doc.boarding_begins_on;
-  const proceed = () => run({ label: "Proceeding with exit", done: "Exit confirmed. Clearance has started." }, async () => {
+  const proceed = () => run({ label: "Proceeding with exit", done: "Exit confirmed. Clearance has started.", move: { to: "Clearance", preview: "Clearance starts. The department checklist is created, and each asset return is tracked until clearance is confirmed." } }, async () => {
     await moveExit(doc, caseObj, "Clearance", `HR confirmed the last working day ${dmy(last)} and proceeded with exit`, { boarding_begins_on: last });
     await startChecklist(doc.name);
   });
-  const retention = () => run({ label: "Starting retention discussion", done: "Retention discussion started." }, () =>
+  const retention = () => run({ label: "Starting retention discussion", done: "Retention discussion started.", move: { to: "Retention", preview: "The case moves to Retention. Record the discussion, then ask the employee to decide, end the discussion, or proceed." } }, () =>
     moveExit(doc, { ...caseObj, retention: { ...(caseObj.retention || {}), open: true, history: caseObj.retention?.history || [] } }, "Retention", "HR opened a retention discussion"));
   return (
     <div className="space-y-4">
@@ -180,17 +214,17 @@ function Retention({ doc, caseObj, run, user }) {
       <Field label="HR Discussion Notes"><textarea rows={3} className={areaCls} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={!owner || !followUp} onClick={() => run({ label: "Saving discussion", done: "Discussion recorded." }, () => moveExit(doc, recorded(true, "Recorded"), "Retention", `Retention discussion recorded with ${owner}`))}>Save Discussion</Button>
-        <Button disabled={!owner || !followUp} onClick={() => run({ label: "Opening the employee decision", done: "The employee can now decide." }, () => moveExit(doc, recorded(true, "Asked to decide"), "Employee Decision", "HR asked the employee to decide: withdraw or continue"))}>Open Employee Decision</Button>
+        <Button disabled={!owner || !followUp} onClick={() => run({ label: "Opening the employee decision", done: "The employee can now decide.", move: { to: "Employee Decision", preview: "The employee is asked to withdraw or continue. They will see the choice on their Resignation page." } }, () => moveExit(doc, recorded(true, "Asked to decide"), "Employee Decision", "HR asked the employee to decide: withdraw or continue"))}>Open Employee Decision</Button>
       </div>
       <div className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">
         <p className="text-[12.5px] font-semibold text-[var(--color-text)]">End the discussion</p>
         <Field label="Reason"><input className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why the discussion is ending" /></Field>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" disabled={!reason.trim()} onClick={() => run({ label: "Ending the discussion", done: "Discussion ended. Clearance has started." }, async () => {
+          <Button variant="secondary" disabled={!reason.trim()} onClick={() => run({ label: "Ending the discussion", done: "Discussion ended. Clearance has started.", move: { to: "Clearance", preview: "Clearance starts. The department checklist is created, and each asset return is tracked until clearance is confirmed." } }, async () => {
             await moveExit(doc, { ...caseObj, retention: { ...r, open: false, history: [...(r.history || []), entry(`Ended: ${reason.trim()}`)] } }, "Clearance", `Retention discussion ended: ${reason.trim()}`);
             await startChecklist(doc.name);
           })}>End Discussion & Continue</Button>
-          <Button variant="ghost" onClick={() => run({ label: "Proceeding with exit", done: "Exit confirmed. Clearance has started." }, async () => {
+          <Button variant="ghost" onClick={() => run({ label: "Proceeding with exit", done: "Exit confirmed. Clearance has started.", move: { to: "Clearance", preview: "Clearance starts. The department checklist is created, and each asset return is tracked until clearance is confirmed." } }, async () => {
             await moveExit(doc, { ...caseObj, retention: { ...r, open: false } }, "Clearance", "HR proceeded with exit after the retention discussion");
             await startChecklist(doc.name);
           })}>Proceed with Exit</Button>
@@ -215,7 +249,7 @@ function History({ items }) {
 function EmployeeDecision({ doc, caseObj, run }) {
   const choice = caseObj.decision?.choice;
   const withdrew = choice === "withdraw";
-  const proceed = () => run({ label: "Proceeding with exit", done: "Exit confirmed. Clearance has started." }, async () => {
+  const proceed = () => run({ label: "Proceeding with exit", done: "Exit confirmed. Clearance has started.", move: { to: "Clearance", preview: "Clearance starts. The department checklist is created, and each asset return is tracked until clearance is confirmed." } }, async () => {
     await moveExit(doc, { ...caseObj, retention: { ...(caseObj.retention || {}), open: false } }, "Clearance", "HR proceeded with exit");
     await startChecklist(doc.name);
   });
@@ -223,9 +257,9 @@ function EmployeeDecision({ doc, caseObj, run }) {
     <div className="space-y-4">
       <Notice tone="info">{choice === "withdraw" ? "The employee chose to withdraw the resignation." : choice === "continue" ? "The employee chose to continue with the exit." : "Waiting for the employee to confirm in their portal (Resignation)."}</Notice>
       <div className="flex flex-wrap gap-2">
-        {withdrew && <Button onClick={() => run({ label: "Closing the withdrawal", done: "Withdrawal acknowledged. The case is closed." }, () => moveExit(doc, { ...caseObj, retention: { ...(caseObj.retention || {}), open: false }, closed: { at: isoDate(), outcome: "Retained" } }, "Closed", "HR acknowledged the withdrawal; the employee stays with the company"))}>Acknowledge Withdrawal & Close</Button>}
+        {withdrew && <Button onClick={() => run({ label: "Closing the withdrawal", done: "Withdrawal acknowledged. The case is closed.", move: { to: "Closed", preview: "The case closes as Retained. The employee stays with the company and their status does not change." } }, () => moveExit(doc, { ...caseObj, retention: { ...(caseObj.retention || {}), open: false }, closed: { at: isoDate(), outcome: "Retained" } }, "Closed", "HR acknowledged the withdrawal; the employee stays with the company"))}>Acknowledge Withdrawal & Close</Button>}
         {!withdrew && <Button onClick={proceed}>Proceed with Exit</Button>}
-        {!withdrew && <Button variant="secondary" onClick={() => run({ label: "Ending the discussion", done: "Discussion ended. Clearance has started." }, async () => {
+        {!withdrew && <Button variant="secondary" onClick={() => run({ label: "Ending the discussion", done: "Discussion ended. Clearance has started.", move: { to: "Clearance", preview: "Clearance starts. The department checklist is created, and each asset return is tracked until clearance is confirmed." } }, async () => {
           await moveExit(doc, { ...caseObj, retention: { ...(caseObj.retention || {}), open: false } }, "Clearance", "HR ended the retention discussion and proceeded with exit");
           await startChecklist(doc.name);
         })}>End Discussion & Proceed</Button>}
@@ -253,8 +287,7 @@ function Clearance({ doc, caseObj, rows, run, user }) {
   const save = () => run({ label: "Saving clearance", done: "Clearance saved." }, () => moveExit(doc, { ...caseObj, clearance: { ...saved, ...draft() } }, "Clearance", "Clearance progress saved"));
   const confirm = async () => {
     if (!state.ready) return;
-    if (!(await confirmDialog({ title: "Confirm Clearance", message: "Every check is ticked and every asset is settled. Move this exit to settlement?", confirmLabel: "Confirm Clearance" }))) return;
-    await run({ label: "Confirming clearance", done: "Clearance confirmed. Settlement is next." }, () => moveExit(doc, { ...caseObj, clearance: { ...saved, ...draft(), confirmedAt: isoDate(), confirmedBy: user } }, "Settlement", "Clearance confirmed by HR"));
+    await run({ label: "Confirming clearance", done: "Clearance confirmed. Settlement is next.", move: { to: "Settlement", preview: "Every department check is ticked and every asset is settled. Settlement is next." } }, () => moveExit(doc, { ...caseObj, clearance: { ...saved, ...draft(), confirmedAt: isoDate(), confirmedBy: user } }, "Settlement", "Clearance confirmed by HR"));
   };
   const recordRetention = () => run({ label: "Recording discussion", done: "Discussion recorded." }, () => moveExit(doc, { ...caseObj, retention: { ...(caseObj.retention || {}), history: [...(caseObj.retention?.history || []), { at: isoDate(), owner: user, followUp, notes: note, outcome: "Recorded during clearance" }] } }, "Clearance", "Retention discussion recorded during clearance"));
   const withdrew = async () => {
@@ -330,7 +363,7 @@ function Withdrawn({ doc, caseObj, run }) {
     <div className="space-y-4">
       <p className="text-[13px] text-[var(--color-text-muted)]">Check whether any access or asset actions were already completed, and reverse them. Then close the case as retained.</p>
       {REVERSAL_ITEMS.map((i) => <label key={i.key} className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={checks[i.key]} onChange={(e) => setChecks({ ...checks, [i.key]: e.target.checked })} /> {i.label}</label>)}
-      <Button disabled={!ready} onClick={() => run({ label: "Closing the case", done: "Withdrawal recorded. The case is closed." }, () => moveExit(doc, { ...caseObj, reversal: checks, closed: { at: isoDate(), outcome: "Retained" } }, "Closed", "Withdrawal checked and reversed; the employee stays with the company"))}>Close as Retained</Button>
+      <Button disabled={!ready} onClick={() => run({ label: "Closing the case", done: "Withdrawal recorded. The case is closed.", move: { to: "Closed", preview: "The withdrawal is checked and reversed. The case closes as Retained." } }, () => moveExit(doc, { ...caseObj, reversal: checks, closed: { at: isoDate(), outcome: "Retained" } }, "Closed", "Withdrawal checked and reversed; the employee stays with the company"))}>Close as Retained</Button>
     </div>
   );
 }
@@ -343,12 +376,12 @@ function Settlement({ doc, caseObj, run }) {
   const open = Boolean(caseObj.retention?.open);
   return (
     <div className="space-y-4">
-      {open && <Notice>A retention discussion is still open. Close it before the settlement can be marked complete.</Notice>}
+      {open && <Notice tone="info">A retention discussion is still open. Close it before the settlement can be marked complete.</Notice>}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Settlement Amount (₹)"><input type="number" min="0" step="0.01" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
         <Field label="Payment or Settlement Reference"><input className={inputCls} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
       </div>
-      <Button disabled={open || !reference.trim() || amount === ""} onClick={() => run({ label: "Completing settlement", done: "Settlement complete. Documents are next." }, () => moveExit(doc, { ...caseObj, settlement: { amount: Number(amount), reference: reference.trim(), complete: true, at: isoDate() } }, "Documents", `Final settlement recorded (ref ${reference.trim()})`))}>Mark Settlement Complete</Button>
+      <Button disabled={open || !reference.trim() || amount === ""} onClick={() => run({ label: "Completing settlement", done: "Settlement complete. Documents are next.", move: { to: "Documents", preview: 'Settlement of ₹${amount || 0} (ref ${reference.trim()}) is recorded. Documents are next.' } }, () => moveExit(doc, { ...caseObj, settlement: { amount: Number(amount), reference: reference.trim(), complete: true, at: isoDate() } }, "Documents", `Final settlement recorded (ref ${reference.trim()})`))}>Mark Settlement Complete</Button>
     </div>
   );
 }
@@ -411,7 +444,7 @@ function Documents({ doc, emp, caseObj, files, run, reload }) {
 
   return (
     <div className="space-y-6">
-      {!settled && <Notice>Settlement must be marked complete before the documents are sent.</Notice>}
+      {!settled && <Notice tone="info">Settlement must be marked complete before the documents are sent.</Notice>}
       <div className="grid gap-4 lg:grid-cols-2">
         <Letter title="Relieving Letter" value={rel} onChange={setRel} />
         <Letter title="Experience Certificate" value={exp} onChange={setExp} />
