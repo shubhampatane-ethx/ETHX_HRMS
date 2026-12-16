@@ -37,6 +37,7 @@ export const PROJECT_FLOW_DOCTYPES = [{
 }];
 
 export const PROJECT_FLOW_FIELDS = [
+  { dt: PROJECT_SETTINGS, fieldname: "default_task_list", label: "Default Task List", fieldtype: "Long Text" },
   { dt: "Project", fieldname: "custom_project_code", label: "Project Code", fieldtype: "Data", in_list_view: 1, insert_after: "project_name" },
   { dt: "Project", fieldname: "custom_approval", label: "Approval Status", fieldtype: "Select", options: ["", ...APPROVAL_STATES].join("\n"), in_list_view: 1, in_standard_filter: 1, insert_after: "custom_stage" },
   { dt: "Project", fieldname: "custom_billing_type", label: "Billing Type", fieldtype: "Select", options: ["", ...BILLING_TYPES].join("\n"), in_standard_filter: 1, insert_after: "custom_approval" },

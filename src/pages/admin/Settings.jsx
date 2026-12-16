@@ -5,6 +5,7 @@ import { HR_SETUP_SECTIONS, slugify } from "../../lib/hrSetupConfig";
 import { PageHeader } from "../../components/employee/EmployeeShell";
 import BrandStudio from "./BrandStudio";
 import ProjectRules from "./ProjectRules";
+import DefaultTaskList from "./DefaultTaskList";
 import { isPageBlocked } from "../../permissions/pageAccess";
 
 const PLATFORM = [
@@ -44,6 +45,8 @@ export default function Settings() {
       </section>
 
       <ProjectRules />
+
+      <DefaultTaskList />
 
       <BrandStudio />
 
