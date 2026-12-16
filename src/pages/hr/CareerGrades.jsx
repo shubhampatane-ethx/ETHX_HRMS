@@ -3,7 +3,7 @@
 // The progression chart only drives this; it isn't shown.
 import { useMemo, useState } from "react";
 import { ArrowUpRight, Eraser, Pencil, Search, Sparkles } from "lucide-react";
-import { Button } from "../../components/ui/primitives";
+import { Button, DateField } from "../../components/ui/primitives";
 import { Async, chipCls, Field, Grid, inputCls, Modal, Notice } from "../../components/employee/EmployeeShell";
 import { dmy, errMsg, isoDate, isWeekendDay, money, nextWorkday, useAsync, weekendMsg } from "../../lib/employeePortal";
 import { GRADE_SEQUENCE, normGrade, normRole, rowOf, TRACKS, titlesFor } from "../../lib/gradeChart";
@@ -190,7 +190,7 @@ export function CareerModal({ mode, emp, onClose, onSaved }) {
         </Field>
         {promoting && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Effective Date"><input type="date" required className={inputCls} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+            <DateField label="Effective Date" required value={f.date} onChange={(v) => setF({ ...f, date: v })} />
             <Field label="Revised CTC (₹/Yr, Optional)"><input type="number" min="0" className={inputCls} value={f.ctc} onChange={(e) => setF({ ...f, ctc: e.target.value })} placeholder="Leave empty if pay doesn't change" /></Field>
           </div>
         )}

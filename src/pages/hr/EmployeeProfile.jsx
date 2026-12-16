@@ -134,7 +134,7 @@ function FieldInput({ x, value, onChange }) {
  * fields: [{ name, label, type, options, link, titleField, filters, required, clean(v), check(v, doc) -> message }].
  * Fields the site doesn't have yet (not on the record) are left out.
  */
-function EditBox({ title, doc, fields, items, cols = 3, reload, onChanged, extra, note, children }) {
+function EditBox({ title, doc, fields, items, cols = 3, reload, onChanged, extra, note, editTo, children }) {
   const [form, setForm] = useState(null); // null = viewing
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -168,7 +168,7 @@ function EditBox({ title, doc, fields, items, cols = 3, reload, onChanged, extra
     setBusy(false);
   }
   return (
-    <Box title={title} action={form ? null : <div className="flex items-center gap-2">{extra}{live.length > 0 && <button type="button" onClick={start} className={EDIT_LINK}><Pencil size={13} /> Edit</button>}</div>}>
+    <Box title={title} action={form ? null : <div className="flex items-center gap-2">{extra}{editTo ? <Link to={editTo} className={EDIT_LINK}><Pencil size={13} /> Edit</Link> : live.length > 0 && <button type="button" onClick={start} className={EDIT_LINK}><Pencil size={13} /> Edit</button>}</div>}>
       {form ? (
         <form onSubmit={save} className="space-y-3">
           <div className={`grid gap-3 sm:grid-cols-2 ${cols === 3 ? "lg:grid-cols-3" : ""}`}>
@@ -980,7 +980,8 @@ function Separation({ doc, reload, onChanged }) {
         return (
           <div className="space-y-4">
             <EditBox title="Exit Request" doc={doc} reload={reload} onChanged={onChanged}
-              extra={ex ? <Link to={`/hr/exits/${encodeURIComponent(ex.name)}`} className={EDIT_LINK}>Open Exit Case</Link> : <Button size="sm" onClick={() => setStarting(true)}>Start Exit</Button>}
+              extra={ex ? null : <Button size="sm" onClick={() => setStarting(true)}>Start Exit</Button>}
+              editTo={ex ? `/hr/exits/${encodeURIComponent(ex.name)}` : undefined}
               note="Setting a last working day doesn't mark the employee as Left. Change the status on the Overview when they've gone."
               fields={[
                 { name: "resignation_letter_date", label: "Resignation Date", type: "date" },

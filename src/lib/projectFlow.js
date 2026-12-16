@@ -17,7 +17,6 @@ export const canApproveProjects = (user) => hasPermission(user, "dashboard.admin
 export function missingForSubmit(f) {
   const out = [];
   if (!String(f.project_name || "").trim()) out.push("Project name");
-  if (!String(f.custom_project_code || "").trim()) out.push("Project code");
   if (!f.custom_billing_type) out.push("Billing type");
   if (f.custom_billing_type && f.custom_billing_type !== "Non-Billable" && !f.customer) out.push("Client");
   if (!f.custom_project_manager) out.push("Project manager");

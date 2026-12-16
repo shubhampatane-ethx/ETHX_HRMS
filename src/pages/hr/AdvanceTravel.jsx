@@ -3,12 +3,12 @@
 // raise one on an employee's behalf. Decisions go through the ethx_hr_request_decision server rule
 // (advanceTravelSetup.js); stock ERPNext has no approve / reject on either doctype.
 import { useMemo, useState } from "react";
-import { Ban, Check, Eye, HandCoins, Plane, Plus } from "lucide-react";
+import { Ban, Check, Eye, HandCoins, Pencil, Plane, Plus, Undo2 } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { useAuth } from "../../context/AuthContext";
 import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { Async, chipCls, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, StatusPill } from "../../components/employee/EmployeeShell";
-import { alertDialog, promptDialog } from "../../components/ui/dialogs";
+import { alertDialog, confirmDialog, notify, promptDialog } from "../../components/ui/dialogs";
 import { dmy, errMsg, isoDate, listTry, money, stripHtml, useAsync } from "../../lib/employeePortal";
 
 const STATUSES = ["Pending", "Approved", "Rejected", "Cancelled"];
@@ -72,6 +72,22 @@ function RequestReview({ cfg }) {
   const [busy, setBusy] = useState("");
   const [viewing, setViewing] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState(null);
+
+  // The person who raised a request can correct it or withdraw it while it's still pending (only they can).
+  async function withdraw(r) {
+    if (!(await confirmDialog({ title: `Withdraw ${cfg.noun}?`, message: `${cfg.summary(r)}\nIt is removed from the approver's list. You can raise it again.`, confirmLabel: "Withdraw", danger: true }))) return;
+    setBusy(r.name);
+    try {
+      await frappe.deleteDoc(cfg.doctype, r.name);
+      notify({ tone: "success", title: `${cfg.noun[0].toUpperCase()}${cfg.noun.slice(1)} withdrawn.` });
+      q.reload();
+    } catch (e) {
+      notify({ title: "Couldn't Withdraw", message: errMsg(e, "The server refused it.") });
+    } finally {
+      setBusy("");
+    }
+  }
 
   const all = useMemo(() => q.data || [], [q.data]);
   const types = useMemo(() => (cfg.types ? [...new Set(all.map(cfg.types).filter(Boolean))].sort() : []), [all, cfg]);
@@ -132,6 +148,10 @@ function RequestReview({ cfg }) {
                     <button type="button" disabled={own || busy === r.name} title={hint} onClick={() => decide(r, true)} className="flex items-center gap-1 text-[var(--color-green)] hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"><Check size={13} /> Approve</button>
                     <button type="button" disabled={own || busy === r.name} title={hint} onClick={() => decide(r, false)} className="flex items-center gap-1 text-[var(--color-red-hover)] hover:underline disabled:cursor-not-allowed disabled:opacity-40 disabled:no-underline"><Ban size={13} /> Reject</button>
                   </>}
+                  {r.status === "Pending" && own && <>
+                    <button type="button" disabled={busy === r.name} onClick={() => setEditing(r)} className="flex items-center gap-1 text-[var(--color-text)] hover:underline disabled:opacity-40"><Pencil size={13} /> Edit</button>
+                    <button type="button" disabled={busy === r.name} onClick={() => withdraw(r)} className="flex items-center gap-1 text-[var(--color-red-hover)] hover:underline disabled:opacity-40"><Undo2 size={13} /> Withdraw</button>
+                  </>}
                 </div>
               );
             } },
@@ -139,10 +159,60 @@ function RequestReview({ cfg }) {
         </Async>
       </Panel>
       {viewing && <DetailsModal cfg={cfg} row={viewing} onClose={() => setViewing(null)} />}
+      {editing && <EditRequest cfg={cfg} row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); q.reload(); }} />}
       {creating && (cfg.doctype === "Employee Advance"
         ? <NewAdvance onClose={() => setCreating(false)} onSaved={() => { setCreating(false); q.reload(); }} />
         : <NewTravel onClose={() => setCreating(false)} onSaved={() => { setCreating(false); q.reload(); }} />)}
     </div>
+  );
+}
+
+/** Correct a pending request the person raised: the same fields as when it was made. */
+function EditRequest({ cfg, row, onClose, onSaved }) {
+  const isTravel = cfg.doctype === "Travel Request";
+  const [f, setF] = useState(isTravel
+    ? { purpose_of_travel: row.purpose_of_travel || "", travel_type: row.travel_type || "Domestic" }
+    : { posting_date: row.posting_date || isoDate(), advance_amount: row.advance_amount || "", purpose: stripHtml(row.purpose || "") });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+
+  async function submit(e) {
+    e.preventDefault();
+    setErr("");
+    if (!isTravel && !(Number(f.advance_amount) > 0)) return setErr("Enter an amount greater than zero.");
+    setBusy(true);
+    try {
+      if (isTravel) {
+        const purpose = await ensureTravelPurpose(f.purpose_of_travel);
+        await frappe.updateDoc(cfg.doctype, row.name, { purpose_of_travel: purpose, travel_type: f.travel_type });
+      } else {
+        await frappe.updateDoc(cfg.doctype, row.name, { posting_date: f.posting_date, advance_amount: Number(f.advance_amount), purpose: f.purpose });
+      }
+      onSaved();
+    } catch (x) {
+      setErr(errMsg(x, "Couldn't save the changes."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Edit ${cfg.noun}`} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        {isTravel ? <>
+          <Field label="Purpose of Travel"><input required maxLength={140} className={inputCls} value={f.purpose_of_travel} onChange={(e) => set("purpose_of_travel")(e.target.value)} /></Field>
+          <Field label="Travel Type"><select className={inputCls} value={f.travel_type} onChange={(e) => set("travel_type")(e.target.value)}><option>Domestic</option><option>International</option></select></Field>
+        </> : <>
+          <div className="grid grid-cols-2 gap-3">
+            <DateField label="Date" value={f.posting_date} onChange={set("posting_date")} required />
+            <Field label="Amount"><input type="number" min="0" step="0.01" required className={inputCls} value={f.advance_amount} onChange={(e) => set("advance_amount")(e.target.value)} /></Field>
+          </div>
+          <Field label="Purpose"><textarea required rows={3} className={inputCls} value={f.purpose} onChange={(e) => set("purpose")(e.target.value)} /></Field>
+        </>}
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save Changes"}</Button></div>
+      </form>
+    </Modal>
   );
 }
 

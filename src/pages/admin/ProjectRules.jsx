@@ -56,7 +56,7 @@ export default function ProjectRules() {
       {!f ? <p className="text-[13px] text-[var(--color-text-muted)]">Loading…</p> : (
         <form onSubmit={save} className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Field label="Daily Hour Limit" hint="Most hours one person can log in a day"><input type="number" min="1" max="24" step="0.5" className={inputCls} value={f.daily_hour_limit} onChange={(e) => set("daily_hour_limit", e.target.value)} /></Field>
+            <Field label="Daily Hour Limit" hint="Most billable hours one person can log in a day. Non-billable time fills the rest, up to 24 h in total"><input type="number" min="1" max="24" step="0.5" className={inputCls} value={f.daily_hour_limit} onChange={(e) => set("daily_hour_limit", e.target.value)} /></Field>
             <Field label="Budget Warning (%)" hint="Of a project's total hours allocated"><input type="number" min="1" max="200" className={inputCls} value={f.budget_warning_pct} onChange={(e) => set("budget_warning_pct", e.target.value)} /></Field>
             <Field label="Budget Critical (%)" hint="Of a project's total hours allocated"><input type="number" min="1" max="300" className={inputCls} value={f.budget_critical_pct} onChange={(e) => set("budget_critical_pct", e.target.value)} /></Field>
             <Field label="Timesheet Reminder Day"><select className={inputCls} value={f.reminder_day} onChange={(e) => set("reminder_day", e.target.value)}>{WEEKDAYS.map((d) => <option key={d}>{d}</option>)}</select></Field>

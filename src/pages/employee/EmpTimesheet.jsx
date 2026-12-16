@@ -38,6 +38,8 @@ const saveList = (key, list) => { try { localStorage.setItem(key, JSON.stringify
 
 /* ---- dates (local, ISO yyyy-mm-dd; weeks run Sunday to Saturday) ---- */
 const DAY_HOURS = 8;
+// Non-billable projects take hours on this one task (no assignment or cap needed).
+export const REVIEW_TASK = "Project Review";
 const toIso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const fromIso = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (iso, n) => { const d = fromIso(iso); d.setDate(d.getDate() + n); return toIso(d); };
@@ -410,8 +412,9 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     const map = {};
     byParent.forEach((logs, name) => logs.forEach((l) => {
       const day = String(l.from_time).slice(0, 10);
-      const d = (map[day] = map[day] || { hours: 0, end: 0, sheets: [] });
+      const d = (map[day] = map[day] || { hours: 0, billable: 0, end: 0, sheets: [] });
       d.hours += Number(l.hours || 0);
+      if (Number(l.is_billable)) d.billable += Number(l.hours || 0);
       const endDay = String(l.to_time || "").slice(0, 10);
       d.end = Math.max(d.end, endDay && endDay > day ? DAY_MINUTES : l.to_time ? minutesOf(l.to_time) : minutesOf(l.from_time) + Number(l.hours || 0) * 60);
       if (!d.sheets.includes(name)) d.sheets.push(name);
@@ -426,7 +429,10 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
   const assigned = useAsync(() => (editable ? getMyAssignments(employee.user_id, from, to, employee.name) : Promise.resolve([])), [emp, from, editable]);
   // Project & time rules (daily limit, future dates, work note), my project tasks and the hours used on each.
   const rules = useAsync(getProjectRules, []);
-  const limit = Number(rules.data?.daily_hour_limit) || 24;
+  // Billable projects take at most the daily limit (8 h by default) a day; non-billable time fills the rest of the day,
+  // and everything together stays under DAY_CAP (24 h).
+  const billableLimit = Number(rules.data?.daily_hour_limit) || 8;
+  const DAY_CAP = 24;
   const myTasks = useAsync(() => getMyTasks().catch(() => []), []);
   const myTime = useAsync(() => (editable ? getMyTime() : Promise.resolve(null)), [editable]);
   const [capIssue, setCapIssue] = useState(null);
@@ -463,17 +469,54 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     const label = weekend ? "Weekly off" : h ? h.description : lv ? (lv.half ? "Half-day leave" : "On leave") : "";
     return { date, wd, off, weekend, label, leave: lv, logged: existing.data?.[date] || null, future: date > today };
   });
-  const expected = days.reduce((s, d) => s + (d.off ? 0 : d.leave ? (d.leave.half ? DAY_HOURS / 2 : 0) : DAY_HOURS), 0);
   const cell = (r, date) => Number(r.hours[date]) || 0;
   const dayTotal = (date) => rows.reduce((s, r) => s + cell(r, date), 0);
   const rowTotal = (r) => days.reduce((s, d) => s + cell(r, d.date), 0);
   const weekTotal = rows.reduce((s, r) => s + rowTotal(r), 0);
+  // Billable and non-billable split: a line's billing type comes from its project.
+  const isNonBill = (r) => nonBillable(resolveProject(r.project));
+  const billOn = (date) => rows.reduce((s, r) => s + (isNonBill(r) ? 0 : cell(r, date)), 0) + (editable ? days.find((x) => x.date === date)?.logged?.billable || 0 : 0);
+  const nonBillOn = (date) => rows.reduce((s, r) => s + (isNonBill(r) ? cell(r, date) : 0), 0) + (editable ? (days.find((x) => x.date === date)?.logged ? days.find((x) => x.date === date).logged.hours - days.find((x) => x.date === date).logged.billable : 0) : 0);
+  const billWeek = rows.reduce((s, r) => s + (isNonBill(r) ? 0 : rowTotal(r)), 0) + (editable ? days.reduce((s, d) => s + (d.logged?.billable || 0), 0) : 0);
+  const nonBillWeek = rows.reduce((s, r) => s + (isNonBill(r) ? rowTotal(r) : 0), 0) + (editable ? days.reduce((s, d) => s + ((d.logged?.hours || 0) - (d.logged?.billable || 0)), 0) : 0);
   const elsewhere = days.reduce((s, d) => s + (d.logged?.hours || 0), 0);
   const submitOpen = canSubmitWeek(ws, today);
 
   const change = (fn) => { setRows(fn); setDirty(true); };
   const patchRow = (id, patch) => change((v) => v.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const setHours = (id, date, value) => change((v) => v.map((r) => (r.id === id ? { ...r, hours: { ...r.hours, [date]: value } } : r)));
+  // Keyboard: Enter or → goes to the next day (then the next line's first day), ← the previous day, ↑ ↓ the same day on
+  // the line above or below.
+  function moveFocus(e, ri, di) {
+    let row = ri;
+    let col = di;
+    if (e.key === "Enter" || e.key === "ArrowRight") { col = di + 1; if (col > 6) { col = 0; row = ri + 1; } }
+    else if (e.key === "ArrowLeft") { col = di - 1; if (col < 0) { col = 6; row = ri - 1; } }
+    else if (e.key === "ArrowDown") row = ri + 1;
+    else if (e.key === "ArrowUp") row = ri - 1;
+    else return;
+    e.preventDefault();
+    const next = e.currentTarget.closest("table")?.querySelector(`input[data-cell="${row}-${col}"]`);
+    if (next) { next.focus(); next.select(); }
+  }
+
+  // Autofill a line: its empty working days get the hours of its first filled working day (8 h when there is none).
+  // Weekly offs, holidays and full leave days are left alone; a half day of leave gets half.
+  function autofillRow(id) {
+    const workDays = days.filter((d) => !d.off && !(d.leave && !d.leave.half));
+    change((v) => v.map((r) => {
+      if (r.id !== id) return r;
+      const first = workDays.map((d) => r.hours[d.date]).find((x) => Number(x) > 0);
+      const base = first !== undefined ? Number(first) : DAY_HOURS;
+      const hours = { ...r.hours };
+      for (const d of workDays) {
+        if (Number(hours[d.date]) > 0) continue;
+        hours[d.date] = String(roundHours(d.leave?.half ? base / 2 : base));
+      }
+      return { ...r, hours };
+    }));
+  }
+
   const removeRow = (id) => change((v) => { const n = v.filter((r) => r.id !== id); return n.length ? n : [newRow()]; });
   const remember = (list) => {
     const stored = readList(storeKey);
@@ -570,7 +613,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     for (const r of rows) {
       const any = Object.values(r.hours).some((h) => Number(h) > 0);
       if (any && !String(r.project || "").trim()) return { error: "Choose a project on every line that has hours." };
-      if (any && nonBillable(resolveProject(r.project))) return { error: `${r.project} is a non-billable project - it doesn't take timesheet hours. Update your progress under My Tasks instead.` };
+      if (any && nonBillable(resolveProject(r.project)) && r.task !== REVIEW_TASK) return { error: `Choose "${REVIEW_TASK}" on the ${r.project} line - it's a non-billable project.` };
       if (any && Number(rules.data?.require_description) && !String(r.notes || "").trim()) return { error: `Add a work note on the ${r.project} line (what you worked on).` };
       if (Object.values(r.hours).some((h) => Number(h) < 0)) return { error: "Hours can't be negative." };
     }
@@ -578,7 +621,12 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
       const entries = rows.filter((r) => roundHours(r.hours[d.date]) > 0);
       if (!entries.length) continue;
       const total = entries.reduce((s, r) => s + roundHours(r.hours[d.date]), 0);
-      if (total + (d.logged?.hours || 0) > limit) return { error: `${dmy(d.date)} would have ${fmt(total + (d.logged?.hours || 0))} h, over the daily limit of ${fmt(limit)} h${d.logged ? ` (${fmt(d.logged.hours)} h already in ${d.logged.sheets.join(", ")})` : ""}.` };
+      const billable = entries.filter((r) => !nonBillable(resolveProject(r.project))).reduce((s, r) => s + roundHours(r.hours[d.date]), 0);
+      const elsewhere = d.logged?.hours || 0;
+      const elsewhereBillable = d.logged?.billable || 0;
+      const where = d.logged ? ` (${fmt(d.logged.hours)} h already in ${d.logged.sheets.join(", ")})` : "";
+      if (total + elsewhere > DAY_CAP) return { error: `${dmy(d.date)} would have ${fmt(total + elsewhere)} h, over the ${DAY_CAP} h a day limit${where}.` };
+      if (billable + elsewhereBillable > billableLimit) return { error: `${dmy(d.date)} would have ${fmt(billable + elsewhereBillable)} h on billable projects, over the ${fmt(billableLimit)} h a day billable limit${where}.` };
       if (rules.data && !Number(rules.data.allow_future_entries) && d.future) return { error: `${dmy(d.date)} hasn't happened yet - time can only be entered for past days and today.` };
       const slots = slotDay(d.date, entries.map((r) => r.hours[d.date]), d.logged?.end || 0);
       if (slots.error) return { error: `${dmy(d.date)}: ${slots.error}.` };
@@ -592,7 +640,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
           hours: roundHours(r.hours[d.date]),
           project: projectId || undefined,
           task: matchTask(allTasks, r.task, projectId) || undefined,
-          is_billable: r.billable ? 1 : 0,
+          is_billable: nonBillable(projectId) ? 0 : 1,
           description: composeDescription({ project, task: (r.task || "").trim(), notes: (r.notes || "").trim() }),
         });
       });
@@ -613,6 +661,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
       const onTask = {};
       for (const r of rows.filter((x) => rowTotal(x) > 0)) {
         const projectId = resolveProject(r.project);
+        if (r.task === REVIEW_TASK) continue;
         const mine = myTasks.data.filter((a) => a.project === projectId);
         if (!mine.length) continue;
         const taskId = matchTask(allTasks, r.task, projectId);
@@ -629,7 +678,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
         }
       }
     }
-    if (submit && !(await confirmDialog(`Submit the week ${periodLabel(ws, " to ")} (${fmt(weekTotal)} h of ${fmt(expected)} h expected) for approval? You won't be able to edit it unless it's returned to you.`))) return;
+    if (submit && !(await confirmDialog(`Submit the week ${periodLabel(ws, " to ")} (${fmt(weekTotal)} h) for approval? You won't be able to edit it unless it's returned to you.`))) return;
     if (!submit && !(await confirmDialog(`Save the week ${periodLabel(ws, " to ")} as a draft (${fmt(weekTotal)} h)? You can still edit it before submitting.`))) return;
     remember(rows.map((r) => r.project.trim()));
     setBusy(submit ? "submit" : "draft");
@@ -673,7 +722,6 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
   const waiting = editable && existing.loading && !existing.data;
   const returned = sheet?.review?.key === "returned";
   const remark = sheet?.review?.note || "";
-  const lineStatus = (r) => (!sheet || sheet.docstatus === 0 ? (returned ? "Returned" : sheet ? "Draft" : "New") : r.status === "Approved" ? "Approved" : "Pending Approval");
   const approverStatus = (r) => (!sheet || sheet.docstatus === 0 ? (returned ? "Returned" : "—") : r.status === "Approved" ? "Approved" : "Pending");
   // Projects and tasks can only be picked from what is assigned. A saved project is locked until its pencil is pressed.
   const [unlocked, setUnlocked] = useState({});
@@ -692,7 +740,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     const options = [...new Set([...(r.project && !assignedProjects.includes(r.project) ? [r.project] : []), ...assignedProjects])];
     return (
       <div>
-        <select value={r.project} onChange={(e) => { const np = projectRow(e.target.value); setUnlocked((u) => ({ ...u, [r.id]: false })); patchRow(r.id, { project: e.target.value, task: "", ...(np ? { billable: Boolean(np.customer) } : {}) }); }} className={inp}>
+        <select value={r.project} onChange={(e) => { const np = projectRow(e.target.value); setUnlocked((u) => ({ ...u, [r.id]: false })); patchRow(r.id, { project: e.target.value, task: nonBillable(resolveProject(e.target.value)) ? REVIEW_TASK : "", ...(np ? { billable: Boolean(np.customer) } : {}) }); }} className={inp}>
           <option value="">Choose a project</option>
           {options.map((id) => <option key={id} value={id}>{labelOf(id)}</option>)}
         </select>
@@ -701,6 +749,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     );
   };
   const taskCell = (r) => {
+    if (r.project && nonBillable(resolveProject(r.project))) return <span className="block px-1 py-1.5 text-[12.5px] text-[var(--color-text-muted)]">{REVIEW_TASK}</span>;
     const list = tasksFor(r.project);
     const options = [...new Set([...(r.task && !list.includes(r.task) ? [r.task] : []), ...list])];
     return (
@@ -735,7 +784,6 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
             ) : <span className="text-[12px] text-[var(--color-text-muted)]">{sheet?.name}</span>}
           </div>
           <div className="flex items-center gap-3 text-[12px] text-[var(--color-text-muted)]">
-            <span>Week <b className="text-[13px] text-[var(--color-text)]">{fmt(weekTotal + elsewhere)}</b> / {fmt(expected)} h{elsewhere ? ` (incl. ${fmt(elsewhere)} h elsewhere)` : ""}</span>
             {editable && <button type="button" onClick={async () => { if (!dirty || (await confirmDialog("Undo all your changes to this week?"))) { setRows(init.rows.length ? init.rows.map((r) => ({ ...r, hours: { ...r.hours } })) : [newRow()]); setDirty(false); setInfo(""); } }} className="flex items-center gap-1 hover:text-[var(--color-text)]"><RotateCcw size={13} /> Reset</button>}
           </div>
         </div>
@@ -748,7 +796,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
                 <tr className="border-b border-[var(--color-border)] bg-[var(--color-surface-2)]">
                   <th className={th} colSpan={3}>Date</th>
                   {days.map((d) => <th key={d.date} className={`${th} w-[68px] min-w-[68px] text-center normal-case ${d.date === today ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : ""}`}>{pad(fromIso(d.date).getDate())}</th>)}
-                  <th className={th} colSpan={editable ? 7 : 6} />
+                  <th className={th} colSpan={editable ? 6 : 5} />
                 </tr>
                 <tr className="border-b border-[var(--color-border-strong)] bg-[var(--color-surface-2)]">
                   <th className={`${th} min-w-[180px] text-left`}>Project Name</th>
@@ -757,7 +805,6 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
                   {days.map((d) => <th key={d.date} title={d.label || undefined} className={`${th} w-[68px] min-w-[68px] text-center normal-case ${d.date === today ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : ""}`}>{WEEKDAYS[d.wd]}</th>)}
                   <th className={`${th} w-[64px] text-right`}>Total</th>
                   <th className={`${th} min-w-[170px] text-left`}>Comments</th>
-                  <th className={`${th} min-w-[110px] text-left`}>Status</th>
                   <th className={`${th} min-w-[140px] text-left`}>TS Approver</th>
                   <th className={`${th} min-w-[90px] text-left`}>TS Approver Status</th>
                   <th className={`${th} min-w-[150px] text-left`}>TS Approver Revise Remark</th>
@@ -766,57 +813,68 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
               </thead>
               <tbody>
                 {rows.length === 0 && <tr><td colSpan={17} className="px-3 py-6 text-center text-[var(--color-text-muted)]">No hours on this timesheet.</td></tr>}
-                {rows.map((r) => {
+                {rows.map((r, ri) => {
                   const p = projectRow(r.project);
                   const ap = approverFor(r);
                   return (
                     <tr key={r.id} className="border-t border-[var(--color-border)] hover:bg-[color-mix(in_srgb,var(--color-surface-2)_60%,transparent)]">
                       <td className={td}>{editable ? projectCell(r, p) : <span className="block max-w-[220px] truncate" title={r.project}>{p ? projectLabel(p) : r.project || "—"}</span>}</td>
 
-                      <td className={td}>{editable ? <select value={r.billable ? "1" : "0"} onChange={(e) => patchRow(r.id, { billable: e.target.value === "1" })} className={inp}><option value="1">Billable</option><option value="0">Non-Billable</option></select> : r.billable ? "Billable" : "Non-Billable"}</td>
+                      <td className={td}>{!String(r.project || "").trim() ? "—" : nonBillable(resolveProject(r.project)) ? "Non-Billable" : "Billable"}</td>
                       <td className={td}>{editable ? taskCell(r) : <span className="block max-w-[200px] truncate" title={r.task}>{r.task || "—"}</span>}</td>
-                      {days.map((d) => {
+                      {days.map((d, di) => {
                         const grey = d.off || (d.leave && !d.leave.half);
                         return (
                           <td key={d.date} className={`${td} text-center ${grey ? "bg-[var(--color-surface-2)]" : ""}`} title={d.label || undefined}>
                             {editable
-                              ? <input type="number" min="0" max="24" step="0.25" inputMode="decimal" value={r.hours[d.date] ?? ""} onChange={(e) => setHours(r.id, d.date, e.target.value)} aria-label={`${r.project || "Line"} ${dmy(d.date)}`} className="w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 py-1.5 text-center text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" />
+                              ? <input type="number" min="0" max="24" step="0.25" inputMode="decimal" data-cell={`${ri}-${di}`} onKeyDown={(e) => moveFocus(e, ri, di)} value={r.hours[d.date] ?? ""} onChange={(e) => setHours(r.id, d.date, e.target.value)} aria-label={`${r.project || "Line"} ${dmy(d.date)}`} className="w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-surface)] px-1 py-1.5 text-center text-[13px] text-[var(--color-text)] outline-none focus:border-[var(--color-red)] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" />
                               : <span className="tabular-nums">{cell(r, d.date) ? fmt(cell(r, d.date)) : ""}</span>}
                           </td>
                         );
                       })}
                       <td className={`${td} text-right font-semibold tabular-nums`}>{fmt(rowTotal(r))}</td>
                       <td className={td}>{editable ? <input value={r.notes} onChange={(e) => patchRow(r.id, { notes: e.target.value })} placeholder="What you worked on" className={inp} /> : <span className="block max-w-[220px] truncate" title={r.notes}>{r.notes}</span>}</td>
-                      <td className={td}><StatusPill status={lineStatus(r)} /></td>
                       <td className={td}><span className="block">{ap.text}</span>{ap.sub && <span className="block text-[10.5px] text-[var(--color-text-faint)]">{ap.sub}</span>}</td>
                       <td className={td}>{approverStatus(r)}</td>
                       <td className={td}>
                         <span className="block max-w-[200px] text-[12px] text-[var(--color-text-muted)]">{returned ? remark : ""}</span>
                         {!editable && sheet?.docstatus === 1 && Object.values(r.lines || {}).flat().some((x) => x.status === "Approved") && <button type="button" onClick={() => setAdjusting(r)} className="text-[11.5px] font-medium text-[var(--color-red-hover)] hover:underline">Request Adjustment</button>}
                       </td>
-                      {editable && <td className="px-1 py-2 text-center"><button type="button" title="Remove Line" onClick={() => removeRow(r.id)} className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--color-border)] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><X size={14} /></button></td>}
+                      {editable && <td className="px-1 py-2 text-center whitespace-nowrap"><button type="button" title="Fill this line's empty working days with its hours" onClick={() => autofillRow(r.id)} className="mr-1 inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--color-border)] px-2 text-[11.5px] text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"><Wand2 size={12} /> Autofill</button><button type="button" title="Remove this line" onClick={() => removeRow(r.id)} className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--color-border)] px-2 text-[11.5px] text-[var(--color-text-muted)] hover:!text-[var(--color-red-hover)]"><X size={12} /> Remove</button></td>}
                     </tr>
                   );
                 })}
               </tbody>
               <tfoot>
-                <tr className="border-t-2 border-[var(--color-border-strong)] bg-[var(--color-surface-2)] font-semibold text-[var(--color-text)]">
-                  <td className="px-2 py-2.5 text-center" colSpan={3}>Total</td>
+                <tr className="border-t-2 border-[var(--color-border-strong)] bg-[var(--color-surface-2)] text-[var(--color-text)]">
+                  <td className="px-2 py-2 text-left" colSpan={3}><span className="font-semibold">Billable</span> <span className="text-[11.5px] text-[var(--color-text-muted)]">· up to {fmt(billableLimit)} h a day</span></td>
+                  {days.map((d) => <td key={d.date} className="px-2 py-2 text-center tabular-nums">{fmt(billOn(d.date))}</td>)}
+                  <td className="px-2 py-2 text-right font-semibold tabular-nums">{fmt(billWeek)}</td>
+                  <td colSpan={editable ? 6 : 5} />
+                </tr>
+                <tr className="bg-[var(--color-surface-2)] text-[var(--color-text)]">
+                  <td className="px-2 py-2 text-left" colSpan={3}><span className="font-semibold">Non-billable</span> <span className="text-[11.5px] text-[var(--color-text-muted)]">· fills the rest of the day</span></td>
+                  {days.map((d) => <td key={d.date} className="px-2 py-2 text-center tabular-nums">{fmt(nonBillOn(d.date))}</td>)}
+                  <td className="px-2 py-2 text-right font-semibold tabular-nums">{fmt(nonBillWeek)}</td>
+                  <td colSpan={editable ? 6 : 5} />
+                </tr>
+                <tr className="border-t border-[var(--color-border-strong)] bg-[var(--color-surface-2)] font-semibold text-[var(--color-text)]">
+                  <td className="px-2 py-2.5 text-left" colSpan={3}>Total <span className="text-[11.5px] font-normal text-[var(--color-text-muted)]">· up to 24 h a day in all</span></td>
                   {days.map((d) => {
                     const t = dayTotal(d.date) + (editable ? d.logged?.hours || 0 : 0);
                     const target = d.off ? 0 : d.leave ? (d.leave.half ? DAY_HOURS / 2 : 0) : DAY_HOURS;
                     return <td key={d.date} className={`px-2 py-2.5 text-center tabular-nums ${editable && !d.future && target > 0 && t < target ? "text-[var(--color-amber)]" : ""}`} title={target ? `Expected ${target} h` : d.label || undefined}>{fmt(t)}</td>;
                   })}
                   <td className="px-2 py-2.5 text-right tabular-nums">{fmt(weekTotal + (editable ? elsewhere : 0))}</td>
-                  <td colSpan={editable ? 7 : 6} />
+                  <td colSpan={editable ? 6 : 5} />
                 </tr>
               </tfoot>
             </table>
           )}
         </div>
         <div className="flex items-center justify-between border-t border-[var(--color-border)] px-3 py-2 text-[12px] text-[var(--color-text-muted)]">
-          <span>{rows.length} line{rows.length === 1 ? "" : "s"}{editable ? " · amber totals are past working days under 8 h · shaded days are weekly offs, holidays or leave" : ""}</span>
-          <span>Total {rows.length}</span>
+          <span>{rows.length} line{rows.length === 1 ? "" : "s"}</span>
+          {editable && <span>Amber: a past working day under {DAY_HOURS} h · Shaded: weekly off, holiday or leave</span>}
         </div>
       </div>
 

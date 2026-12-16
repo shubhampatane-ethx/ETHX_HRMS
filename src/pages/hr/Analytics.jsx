@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { BarChart3, Briefcase, CalendarCheck, CalendarClock, Download, Receipt, Save, Table2, Trash2, TrendingDown, UserMinus, UserPlus, Users } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { frappe } from "../../lib/api/frappeClient";
-import { Button } from "../../components/ui/primitives";
+import { Button, DateField } from "../../components/ui/primitives";
 import { Async, chipCls, Grid, inputCls, Notice, PageHeader, Panel, Stat, Tabs } from "../../components/employee/EmployeeShell";
 import { confirmDialog, promptDialog } from "../../components/ui/dialogs";
 import { errMsg, money, useAsync } from "../../lib/employeePortal";
@@ -177,8 +177,8 @@ function Builder() {
           </label>
           {cfg.period === "custom" ? (
             <div className="grid grid-cols-2 gap-2">
-              <label className="block"><span className="mb-1 block text-[11.5px] font-medium text-[var(--color-text-muted)]">From</span><input type="date" value={cfg.from} onChange={(e) => set({ from: e.target.value })} className={inputCls} /></label>
-              <label className="block"><span className="mb-1 block text-[11.5px] font-medium text-[var(--color-text-muted)]">To</span><input type="date" value={cfg.to} onChange={(e) => set({ to: e.target.value })} className={inputCls} /></label>
+              <DateField label="From" value={cfg.from} onChange={(v) => set({ from: v })} />
+              <DateField label="To" value={cfg.to} onChange={(v) => set({ to: v })} />
             </div>
           ) : <p className="self-end pb-2 text-[11.5px] text-[var(--color-text-faint)]">{ds.hint}</p>}
         </div>

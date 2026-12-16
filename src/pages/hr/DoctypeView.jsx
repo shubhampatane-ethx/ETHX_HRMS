@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, FileBarChart2, Plus, Trash2, X, Loader2 } from "lucide-react";
 import { frappe } from "../../lib/api/frappeClient";
 import { errMsg } from "../../lib/employeePortal";
-import { Card, Table, Button, Input, LinkField } from "../../components/ui/primitives";
+import { Card, Table, Button, Input, LinkField, DateField } from "../../components/ui/primitives";
 import { findSetupItem } from "../../lib/hrSetupConfig";
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
@@ -449,7 +449,7 @@ function ReportRunner({ item }) {
           {defs.filter((d) => d.type !== "hidden").map((d) => {
             const label = `${d.label}${d.reqd ? " *" : ""}`;
             if (d.type === "link") return <LinkField key={d.fieldname} label={label} linkDoctype={d.doctype} frappe={frappe} value={filters[d.fieldname]} onChange={(v) => set(d.fieldname, v)} />;
-            if (d.type === "date") return <Input key={d.fieldname} label={label} type="date" value={filters[d.fieldname]} onChange={(e) => set(d.fieldname, e.target.value)} />;
+            if (d.type === "date") return <DateField key={d.fieldname} label={label} value={filters[d.fieldname]} onChange={(v) => set(d.fieldname, v)} />;
             return (
               <label key={d.fieldname} className="block">
                 <span className="mb-1.5 block text-[12px] text-[var(--color-text-muted)]">{label}</span>

@@ -202,7 +202,7 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
         {returned && <Notice tone="warning">Returned to draft: {p.custom_approval_note}</Notice>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_180px]">
           <Field label="Project Name"><input required className={inputCls} value={f.project_name} onChange={set("project_name")} /></Field>
-          <Field label="Project Code"><input className={inputCls} value={f.custom_project_code} onChange={set("custom_project_code")} placeholder="e.g. ACC-FIN-01" /></Field>
+          <Field label="Project Code" hint={p.name ? undefined : "Generated on save: PRJ-0001, PRJ-0002, and so on"}><input readOnly className={`${inputCls} bg-[var(--color-surface-2)] text-[var(--color-text-muted)]`} value={f.custom_project_code || ""} placeholder="Auto-generated" /></Field>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <LinkField label={`Client${f.custom_billing_type === "Non-Billable" ? " (Optional)" : ""}`} linkDoctype="Customer" titleField="customer_name" value={f.customer} onChange={(v) => setF({ ...f, customer: v })} onCreate={ensureCustomer} frappe={frappe} />
@@ -403,7 +403,7 @@ export function QuickAssign({ email, onClose, onSaved }) {
   return <AssignModal init={{ project: "", email }} projects={projects.data} employees={employees.data} roles={roleList.data.roles || []} active={rows.filter(isActive)} history={rows} onClose={onClose} onSaved={onSaved} />;
 }
 
-function AssignModal({ init, projects, employees, roles, active, history, onClose, onSaved, onAdded }) {
+export function AssignModal({ init, projects, employees, roles, active, history, onClose, onSaved, onAdded }) {
   const edit = init.edit;
   // 100% = the Administrator's daily hour limit (8 h unless changed in Admin › Settings).
   const rules = useAsync(getProjectRules, []);

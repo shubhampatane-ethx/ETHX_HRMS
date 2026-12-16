@@ -3,7 +3,7 @@ import { AssetTracker } from "../../components/hr/AssetTracker";
 import { recentMovements, trackAssets } from "../../lib/assetTracking";
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, Download, FileSpreadsheet, Laptop, Loader2, MapPin, Plus, Search, Upload, XCircle } from "lucide-react";
 import { Async, chipCls, Empty, Field, Grid, inputCls, Modal, Notice, PageHeader, Panel, StatusPill, Tabs } from "../../components/employee/EmployeeShell";
-import { Button } from "../../components/ui/primitives";
+import { Button, DateField } from "../../components/ui/primitives";
 import { ASSET_FOLDER, dmy, ensureAssetFolder, errMsg, getAssetLists, isoDate, useAsync } from "../../lib/employeePortal";
 import { frappe } from "../../lib/api/frappeClient";
 import { fieldsReady } from "../../lib/siteSetup";
@@ -235,7 +235,7 @@ function ImportModal({ file, reg, employees, assets, onClose, onDone }) {
             <Field label="Company (Unassigned Assets)"><select className={inputCls} value={opts.company} onChange={(e) => setOpts({ ...opts, company: e.target.value })}>{companies.map((c) => <option key={c}>{c}</option>)}</select></Field>
             <Field label="Default Location"><input className={inputCls} value={opts.location} onChange={(e) => setOpts({ ...opts, location: e.target.value })} /></Field>
             <Field label="Value per New Asset (₹, Optional)" hint="Blank records ₹1 as a placeholder - ERPNext needs some value"><input className={inputCls} type="number" min="1" placeholder="1" value={opts.value} onChange={(e) => setOpts({ ...opts, value: e.target.value })} /></Field>
-            <Field label="Purchase Date if None" hint="Rows with an assigned date use that"><input className={inputCls} type="date" value={opts.purchaseDate} onChange={(e) => setOpts({ ...opts, purchaseDate: e.target.value })} /></Field>
+            <DateField label="Purchase Date if None" value={opts.purchaseDate} onChange={(v) => setOpts({ ...opts, purchaseDate: v })} />
           </div>
         )}
 
@@ -351,12 +351,12 @@ function AddAssetModal({ employees, assets, onClose, onDone }) {
             </select>
           </Field>
           {f.custodian
-            ? <Field label="Assigned On"><input required type="date" className={inputCls} value={f.assignedOn} onChange={set("assignedOn")} /></Field>
+            ? <DateField label="Assigned On" required value={f.assignedOn} onChange={(v) => setF({ ...f, assignedOn: v })} />
             : <Field label="Company"><select required className={inputCls} value={f.company} onChange={set("company")}>{companies.map((c) => <option key={c}>{c}</option>)}</select></Field>}
           {f.custodian && <Field label="Assigned By (Optional)"><input className={inputCls} value={f.assignedBy} onChange={set("assignedBy")} /></Field>}
           <Field label="Location"><input required className={inputCls} value={f.location} onChange={set("location")} /></Field>
           <Field label="Condition"><select className={inputCls} value={f.condition} onChange={set("condition")}>{ASSET_CONDITIONS.map((c) => <option key={c}>{c}</option>)}</select></Field>
-          <Field label="Purchase Date" hint="Uses the assigned date when the asset is assigned"><input required type="date" className={inputCls} value={f.purchaseDate} onChange={set("purchaseDate")} /></Field>
+          <DateField label="Purchase Date" required value={f.purchaseDate} onChange={(v) => setF({ ...f, purchaseDate: v })} />
           <Field label="Value (₹, Optional)" hint="Blank records ₹1 as a placeholder - ERPNext needs some value"><input type="number" min="1" className={inputCls} value={f.value} onChange={set("value")} /></Field>
           <Field label="Other Assets With It (Optional)"><input className={inputCls} value={f.other} onChange={set("other")} placeholder="e.g. Charger, Mouse" /></Field>
         </div>

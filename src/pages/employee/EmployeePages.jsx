@@ -319,7 +319,7 @@ export function EmpBenefits() {
 // HR and the Administrator can also edit it: click any day to add / rename / remove a holiday, make it a weekly off or
 // a working day, or add / remove company events - and the "Holiday Lists" tab sets up whole lists (weekly offs, festival
 // holidays pasted from a sheet, company default, who uses each list).
-import { CalendarPlus, CalendarRange, ClipboardPaste, PartyPopper, Star } from "lucide-react";
+import { CalendarPlus, CalendarRange, Clock, ClipboardPaste, PartyPopper, Star } from "lucide-react";
 
 const HOL_EVENT = "#4f8cff";
 const HOL_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -674,8 +674,8 @@ function HolNewList({ lists, onClose, onDone }) {
       <form onSubmit={submit} className="space-y-3">
         <Field label="List Name"><input required className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="From"><input required type="date" className={inputCls} value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>
-          <Field label="To"><input required type="date" className={inputCls} value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
+          <DateField label="From" required value={f.from} onChange={(v) => setF({ ...f, from: v })} />
+          <DateField label="To" required value={f.to} onChange={(v) => setF({ ...f, to: v })} />
         </div>
         <Field label="Weekly Offs" hint="Every one of these days in the period becomes a weekly off"><HolWeekdays value={f.weeklyOffs} onChange={(v) => setF({ ...f, weeklyOffs: v })} /></Field>
         <Field label="Copy Holidays From (Optional)" hint="Copies the festival holidays that fall inside the new period">
@@ -768,7 +768,7 @@ function HolListEditor({ doc, lists, onClose, onDone }) {
                   const bad = r.holiday_date && (r.holiday_date < doc.from_date || r.holiday_date > doc.to_date);
                   return (
                     <tr key={r.id} className="border-t border-[var(--color-border)]">
-                      <td className="px-3 py-1.5"><input type="date" aria-label="Date" className={`${inputCls} !py-1 ${bad ? "!border-[var(--color-red)]" : ""}`} value={r.holiday_date} min={doc.from_date} max={doc.to_date} onChange={(e) => set(r.id, "holiday_date", e.target.value)} /></td>
+                      <td className="px-3 py-1.5"><DateField value={r.holiday_date} min={doc.from_date} max={doc.to_date} onChange={(v) => set(r.id, "holiday_date", v)} />{bad && <span className="mt-1 block text-[11px] text-[var(--color-red-hover)]">Outside the period</span>}</td>
                       <td className="px-3 py-1.5"><input aria-label="Holiday Name" className={`${inputCls} !py-1`} value={r.description} placeholder="e.g. Diwali" onChange={(e) => set(r.id, "description", e.target.value)} /></td>
                       <td className="px-3 py-1.5 text-right"><button type="button" title="Remove" onClick={() => setRows((l) => l.filter((x) => x.id !== r.id))} className="rounded p-1 text-[var(--color-text-muted)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-red-hover)]"><Trash2 size={14} /></button></td>
                     </tr>
@@ -1064,6 +1064,18 @@ export function EmpExpenses() {
   const bills = useAsync(() => billCounts(names), [names.join(",")]);
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(null);
+  const [editingClaim, setEditingClaim] = useState(null);
+
+  // A draft (not yet submitted for approval) can be corrected or withdrawn by the person who raised it.
+  async function withdrawClaim(r) {
+    if (!(await confirmDialog({ title: "Withdraw Claim?", message: `${r.name} is removed. You can raise it again.`, confirmLabel: "Withdraw", danger: true }))) return;
+    try {
+      await frappe.deleteDoc("Expense Claim", r.name);
+      q.reload();
+    } catch (e) {
+      alertDialog({ tone: "error", message: errMsg(e, "Couldn't withdraw this claim.") });
+    }
+  }
 
   return (
     <>
@@ -1096,6 +1108,12 @@ export function EmpExpenses() {
                   } },
                   { key: "approval_status", label: "Approval", render: (r) => <div><StatusPill status={r.approval_status} />{r.approval_status === "Rejected" && <p className="mt-1 max-w-xs text-[11px] text-[var(--color-red-hover)]">Reason: {stripHtml(r.remark || "") || reasons.data?.[r.name] || "not stated"}</p>}</div> },
                   { key: "status", label: "Reimbursement", render: (r) => <StatusPill status={r.approval_status === "Approved" ? r.status : r.docstatus === 0 ? "Pending" : r.status} /> },
+                  { key: "actions", label: "", render: (r) => (r.docstatus === 0 ? (
+                    <span className="flex gap-3 whitespace-nowrap text-[12px]">
+                      <button type="button" onClick={() => setEditingClaim(r)} className="flex items-center gap-1 text-[var(--color-text)] hover:underline"><Pencil size={12} /> Edit</button>
+                      <button type="button" onClick={() => withdrawClaim(r)} className="flex items-center gap-1 text-[var(--color-red-hover)] hover:underline"><Undo2 size={12} /> Withdraw</button>
+                    </span>
+                  ) : null) },
                 ]} />
               </Panel>
             </>
@@ -1104,6 +1122,7 @@ export function EmpExpenses() {
       </Async>
       {open && <ClaimModal employee={employee} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); q.reload(); }} />}
       {adding && <AddBillModal claim={adding} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); bills.reload(); }} />}
+      {editingClaim && <EditClaimModal claim={editingClaim} onClose={() => setEditingClaim(null)} onSaved={() => { setEditingClaim(null); q.reload(); }} />}
     </>
   );
 }
@@ -1137,6 +1156,54 @@ function AddBillModal({ claim, onClose, onSaved }) {
         {err && <Notice>{err}</Notice>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !files.length}>{busy ? "Uploading…" : "Upload"}</Button></div>
       </form>
+    </Modal>
+  );
+}
+
+/** Correct a draft claim's line: its date, expense type, amount and description. Bills stay attached. */
+function EditClaimModal({ claim, onClose, onSaved }) {
+  const types = useAsync(() => frappe.getList("Expense Claim Type", { fields: ["name"], limit: 0, orderBy: "name asc" }), []);
+  const detail = useAsync(() => frappe.getDoc("Expense Claim", claim.name), [claim.name]);
+  const [f, setF] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (!detail.data || f) return;
+    const l = detail.data.expenses?.[0] || {};
+    setF({ date: l.expense_date || claim.posting_date || isoDate(), type: l.expense_type || "", amount: l.amount ?? "", description: l.description || "" });
+  }, [detail.data, f, claim.posting_date]);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!f.type) return setErr("Choose an expense type.");
+    if (!(Number(f.amount) > 0)) return setErr("Enter an amount greater than zero.");
+    if (f.date > isoDate()) return setErr("The expense date can't be in the future.");
+    setBusy(true);
+    setErr("");
+    try {
+      const line = { expense_date: f.date, expense_type: f.type, description: f.description, amount: Number(f.amount), sanctioned_amount: Number(f.amount) };
+      const existing = detail.data?.expenses || [];
+      const expenses = existing.length ? existing.map((x, i) => (i === 0 ? { name: x.name, ...line } : { name: x.name })) : [line];
+      await frappe.updateDoc("Expense Claim", claim.name, { expenses });
+      onSaved();
+    } catch (x) {
+      setErr(errMsg(x, "Couldn't save the changes."));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={`Edit Claim ${claim.name}`} onClose={onClose}>
+      {!f ? <p className="py-4 text-[13px] text-[var(--color-text-muted)]">Loading the claim…</p> : (
+        <form onSubmit={submit} className="space-y-3">
+          <DateField label="Expense Date" value={f.date} onChange={(v) => setF({ ...f, date: v })} required />
+          <Field label="Expense Type"><select required className={inputCls} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}><option value="">Select…</option>{(types.data || []).map((t) => <option key={t.name}>{t.name}</option>)}</select></Field>
+          <Field label="Amount"><input type="number" min="0.01" step="0.01" required className={inputCls} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
+          <Field label="Description"><textarea rows={2} className={inputCls} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
+          {err && <Notice>{err}</Notice>}
+          <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save Changes"}</Button></div>
+        </form>
+      )}
     </Modal>
   );
 }
@@ -1347,6 +1414,7 @@ export function EmpLeave() {
   const balance = useAsync(() => getLeaveBalance(emp), [emp]);
   const apps = useAsync(() => getLeaveApplications(emp), [emp]);
   const [open, setOpen] = useState(false);
+  const [halfOpen, setHalfOpen] = useState(false);
   const [editing, setEditing] = useState(null);
 
   async function withdraw(row) {
@@ -1362,7 +1430,7 @@ export function EmpLeave() {
 
   return (
     <>
-      <PageHeader icon={CalendarClock} title="Leave" subtitle="Your balance, applications and approval status" actions={<Button onClick={() => setOpen(true)}><Plus size={14} /> Apply for Leave</Button>} />
+      <PageHeader icon={CalendarClock} title="Leave" subtitle="Your balance, applications and approval status" actions={<div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setHalfOpen(true)}><Clock size={14} /> Half Day Request</Button><Button onClick={() => setOpen(true)}><Plus size={14} /> Apply for Leave</Button></div>} />
 
       <Async state={balance}>
         {(rows) => rows.length === 0 ? <Notice tone="info">No leave has been allocated to you yet.</Notice> : (
@@ -1399,9 +1467,54 @@ export function EmpLeave() {
         </Async>
       </Panel>
 
+      {halfOpen && <HalfDayModal employee={employee} onClose={() => setHalfOpen(false)} onSaved={() => { setHalfOpen(false); apps.reload(); }} />}
       {open && <ApplyModal employee={employee} balance={balance.data || []} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); apps.reload(); balance.reload(); }} />}
       {editing && <ApplyModal employee={employee} balance={balance.data || []} leave={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); apps.reload(); balance.reload(); }} />}
     </>
+  );
+}
+
+/**
+ * Half day request: a half-day of work (not leave), so no leave type and no leave balance. It goes to the same approver
+ * as leave as an Attendance Request with the half-day flag, and is recorded as a Half Day once approved.
+ */
+function HalfDayModal({ employee, onClose, onSaved }) {
+  const [f, setF] = useState({ date: isoDate(), explanation: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const approvers = useAsync(() => getApprovers(employee, "Leave Application"), [employee.name]);
+  const [chosen, setChosen] = useState("");
+  const list = approvers.data || [];
+  const approver = list.find((a) => a.email === chosen && !a.on_leave)?.email || pickApprover(list)?.email || "";
+  async function submit(e) {
+    e.preventDefault();
+    if (isWeekendDay(f.date)) return setErr(weekendMsg("A half day request"));
+    setBusy(true);
+    setErr("");
+    try {
+      await frappe.createDoc("Attendance Request", { employee: employee.name, company: employee.company, from_date: f.date, to_date: f.date, half_day: 1, half_day_date: f.date, reason: "Work From Home", explanation: f.explanation, custom_approver: approver || undefined });
+      onSaved();
+    } catch (x) {
+      setErr(errMsg(x, "Couldn't send your half day request."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Half Day Request" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <Notice tone="info">A half day of work, not leave. It doesn't use your leave balance.</Notice>
+        <DateField label="Date" value={f.date} onChange={(v) => setF({ ...f, date: v })} required />
+        <Field label="Reason / Explanation"><textarea rows={3} required className={inputCls} value={f.explanation} onChange={(e) => setF({ ...f, explanation: e.target.value })} placeholder="e.g. Worked from home for the morning, with a doctor's appointment in the afternoon" /></Field>
+        <Field label="Approver">
+          {approvers.loading && !approvers.data ? <p className="py-2 text-[13px] text-[var(--color-text-muted)]">Finding your approver…</p> : list.length === 0 ? <p className="py-2 text-[13px] text-[var(--color-amber)]">No approver is set for you yet - it goes to your manager, or HR assigns one.</p> : (
+            <select className={inputCls} value={approver} onChange={(e) => setChosen(e.target.value)}>{list.map((a) => <option key={a.email} value={a.email} disabled={a.on_leave}>{a.name}{a.on_leave ? " (on leave)" : ""}</option>)}</select>
+          )}
+        </Field>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !f.explanation.trim()}>{busy ? "Sending…" : "Send Request"}</Button></div>
+      </form>
+    </Modal>
   );
 }
 
@@ -1412,14 +1525,14 @@ function ApplyModal({ employee, balance, leave, onClose, onSaved }) {
     const all = await getLeaveTypes().catch(() => []);
     if (!balance.length) return all.map((x) => x.name);
     const mine = balance.map((b) => b.leave_type);
-    return [...mine, ...all.filter((x) => Number(x.is_lwp) && !mine.includes(x.name)).map((x) => x.name)];
+    return [...mine, ...all.filter((x) => (Number(x.is_lwp) || x.name === "Other") && !mine.includes(x.name)).map((x) => x.name)];
   }, []);
   const [f, setF] = useState(() => leave
-    ? { leave_type: leave.leave_type || "", from_date: leave.from_date, to_date: leave.to_date, half_day: Boolean(Number(leave.half_day)), ...(() => { const r = splitLeaveReason(stripHtml(leave.description || "")); return { reason: r.reason, description: r.details }; })() }
-    : { leave_type: "", from_date: isoDate(), to_date: isoDate(), half_day: false, reason: "", description: "" });
+    ? { leave_type: leave.leave_type || "", from_date: leave.from_date, to_date: leave.to_date, ...(() => { const r = splitLeaveReason(stripHtml(leave.description || "")); return { reason: r.reason, description: r.details }; })() }
+    : { leave_type: "", from_date: isoDate(), to_date: isoDate(), reason: "", description: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const days = daysBetween(f.from_date, f.to_date) - (f.half_day ? 0.5 : 0);
+  const days = daysBetween(f.from_date, f.to_date);
   const left = balance.find((b) => b.leave_type === f.leave_type)?.remaining;
 
   // Approver = the employee's business unit (Department) approvers, then the Employee record's; anyone on leave today is skipped
@@ -1439,11 +1552,11 @@ function ApplyModal({ employee, balance, leave, onClose, onSaved }) {
     setErr("");
     try {
       if (leave) {
-        await frappe.updateDoc("Leave Application", leave.name, { leave_type: f.leave_type, from_date: f.from_date, to_date: f.to_date, half_day: f.half_day ? 1 : 0, half_day_date: f.half_day ? f.from_date : null, description, ...(approver ? { leave_approver: approver } : {}) });
+        await frappe.updateDoc("Leave Application", leave.name, { leave_type: f.leave_type, from_date: f.from_date, to_date: f.to_date, description, ...(approver ? { leave_approver: approver } : {}) });
         onSaved();
         return;
       }
-      await frappe.createDoc("Leave Application", { employee: employee.name, leave_type: f.leave_type, from_date: f.from_date, to_date: f.to_date, half_day: f.half_day ? 1 : 0, ...(f.half_day ? { half_day_date: f.from_date } : {}), description, posting_date: isoDate(), status: "Open", leave_approver: approver || undefined });
+      await frappe.createDoc("Leave Application", { employee: employee.name, leave_type: f.leave_type, from_date: f.from_date, to_date: f.to_date, description, posting_date: isoDate(), status: "Open", leave_approver: approver || undefined });
       onSaved();
     } catch (x) {
       setErr(errMsg(x, leave ? "Couldn't save the changes." : "Couldn't submit your leave application."));
@@ -1456,10 +1569,9 @@ function ApplyModal({ employee, balance, leave, onClose, onSaved }) {
     <Modal title={leave ? "Edit Leave Request" : "Apply for Leave"} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <Field label="Leave Type" hint={left != null ? `${left} day(s) available` : undefined}>
-          <select required className={inputCls} value={f.leave_type} onChange={(e) => setF({ ...f, leave_type: e.target.value })}><option value="">Select…</option>{(types.data || []).map((t) => <option key={t}>{t}</option>)}</select>
+          <select required className={inputCls} value={f.leave_type} onChange={(e) => setF({ ...f, leave_type: e.target.value })}><option value="" disabled hidden>Select…</option>{(types.data || []).map((t) => <option key={t}>{t}</option>)}</select>
         </Field>
         <div className="grid grid-cols-2 gap-3"><DateField label="From" value={f.from_date} onChange={(v) => setF({ ...f, from_date: v, to_date: f.to_date < v ? v : f.to_date })} required /><DateField label="To" value={f.to_date} onChange={(v) => setF({ ...f, to_date: v })} required /></div>
-        <label className="flex items-center gap-2 text-[13px] text-[var(--color-text-muted)]"><input type="checkbox" checked={f.half_day} onChange={(e) => setF({ ...f, half_day: e.target.checked })} /> Half day (on the first date)</label>
         <Field label="Leave Approver" hint={list.length ? "From your business unit (department). If an approver is on leave, the next one is used." : undefined}>
           {approvers.loading && !approvers.data ? <p className="py-2 text-[13px] text-[var(--color-text-muted)]">Finding your approver…</p> : list.length === 0 ? <p className="py-2 text-[13px] text-[var(--color-amber)]">No approver is set for your business unit yet - HR will assign one.</p> : (
             <select className={inputCls} value={approver} onChange={(e) => setChosen(e.target.value)}>{list.map((a) => <option key={a.email} value={a.email} disabled={a.on_leave}>{a.name}{a.on_leave ? " (on leave)" : ""}</option>)}</select>

@@ -109,7 +109,7 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
           </div>
         )}
       </Async>
-      {modal?.kind === "task" && <TaskModal project={project} task={modal.task} tasks={list} planned={planned} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
+      {modal?.kind === "task" && <TaskModal project={project} task={modal.task} planned={planned} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
       {modal?.kind === "assign" && <AssignTaskModal task={modal.task} team={team} rows={rows} nameOf={nameOf} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
       {modal?.kind === "cap" && <CapModal a={modal.a} task={modal.task} rows={rows} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
     </Panel>
@@ -117,11 +117,11 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
 }
 
 /** Create or edit a task: name, parent / milestone, dates inside the project, planned hours inside the budget, priority. */
-function TaskModal({ project, task, tasks, planned, onClose, onSaved }) {
+function TaskModal({ project, task, planned, onClose, onSaved }) {
   const t = task || {};
   const nonBillable = project.custom_billing_type === "Non-Billable";
   const [f, setF] = useState({
-    subject: t.subject || "", type: t.custom_task_type || "Development", parent_task: t.parent_task || "", is_group: Number(t.is_group) === 1, is_milestone: Number(t.is_milestone) === 1,
+    subject: t.subject || "", type: t.custom_task_type || "Development", is_group: Number(t.is_group) === 1, is_milestone: Number(t.is_milestone) === 1,
     start: t.exp_start_date || project.expected_start_date || "", end: t.exp_end_date || project.expected_end_date || "", hours: t.expected_time ?? "", priority: t.priority || "Medium",
     billable: nonBillable ? false : t.custom_billable === undefined ? true : Number(t.custom_billable) === 1, description: t.name ? String(t.description || "").replace(/<[^>]+>/g, "") : "",
   });
@@ -129,7 +129,6 @@ function TaskModal({ project, task, tasks, planned, onClose, onSaved }) {
   const [err, setErr] = useState("");
   const budget = Number(project.custom_budget_hours) || 0;
   const others = planned - (t.name && !Number(t.is_group) ? Number(t.expected_time) || 0 : 0);
-  const parents = tasks.filter((x) => Number(x.is_group) === 1 && x.name !== t.name);
 
   async function submit(e) {
     e.preventDefault();
@@ -143,7 +142,7 @@ function TaskModal({ project, task, tasks, planned, onClose, onSaved }) {
     setErr("");
     try {
       await saveTask(t.name, {
-        subject: f.subject.trim(), custom_task_type: f.type, project: project.name, parent_task: f.parent_task || null, is_group: f.is_group ? 1 : 0, is_milestone: f.is_milestone ? 1 : 0,
+        subject: f.subject.trim(), custom_task_type: f.type, project: project.name, is_group: f.is_group ? 1 : 0, is_milestone: f.is_milestone ? 1 : 0,
         exp_start_date: f.start || null, exp_end_date: f.end || null, expected_time: f.is_group ? 0 : hours, priority: f.priority, custom_billable: f.billable ? 1 : 0, description: f.description.trim() || null,
       });
       onSaved(t.name ? "Task updated." : `Task ${f.subject.trim()} created.`);
@@ -166,7 +165,6 @@ function TaskModal({ project, task, tasks, planned, onClose, onSaved }) {
           <DateField label="End" value={f.end} onChange={(v) => setF({ ...f, end: v })} />
           <Field label="Planned Hours" hint={budget ? `${hrs(Math.max(0, budget - others))} of the total hours left` : undefined}><input type="number" min="0" step="0.5" disabled={f.is_group} className={inputCls} value={f.is_group ? "" : f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} placeholder={f.is_group ? "Sum of sub-tasks" : ""} /></Field>
         </div>
-        <Field label="Part of (Optional)"><select className={inputCls} value={f.parent_task} onChange={(e) => setF({ ...f, parent_task: e.target.value })}><option value="">No parent task</option>{parents.map((p) => <option key={p.name} value={p.name}>{p.subject}</option>)}</select></Field>
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-[12.5px] text-[var(--color-text)]">
           <label className="flex items-center gap-2"><input type="checkbox" checked={f.is_milestone} onChange={(e) => setF({ ...f, is_milestone: e.target.checked })} /> Milestone</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={f.is_group} onChange={(e) => setF({ ...f, is_group: e.target.checked })} /> Group task (has sub-tasks)</label>

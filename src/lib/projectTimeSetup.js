@@ -85,15 +85,19 @@ def used_on_task(task, employee, skip_sheet):
         total = total + frappe.utils.flt(r.hours)
     return total
 
-def day_total(employee, day, skip_sheet):
+def day_totals(employee, day, skip_sheet):
+    # (all hours on the day, billable hours on the day) across the employee's other timesheets
     sheets = frappe.get_all("Timesheet", filters={"employee": employee, "docstatus": ["<", 2], "name": ["!=", skip_sheet or ""], "start_date": ["<=", day], "end_date": [">=", day]}, pluck="name")
     if not sheets:
-        return 0
+        return 0, 0
     total = 0
-    for r in frappe.get_all("Timesheet Detail", filters={"parent": ["in", sheets], "parenttype": "Timesheet"}, fields=["hours", "from_time"]):
+    billable = 0
+    for r in frappe.get_all("Timesheet Detail", filters={"parent": ["in", sheets], "parenttype": "Timesheet"}, fields=["hours", "from_time", "is_billable"]):
         if str(r.from_time)[:10] == day:
             total = total + frappe.utils.flt(r.hours)
-    return total
+            if r.is_billable:
+                billable = billable + frappe.utils.flt(r.hours)
+    return total, billable
 `;
 
 const SEE_ALL = `
@@ -112,21 +116,28 @@ keys = [doc.employee]
 if user_id:
     keys.append(user_id)
 days = {}
+bill_days = {}
 on_task = {}
 checked = {}
 for log in doc.time_logs:
     day = str(log.from_time)[:10]
     days[day] = days.get(day, 0) + frappe.utils.flt(log.hours)
+    if log.is_billable:
+        bill_days[day] = bill_days.get(day, 0) + frappe.utils.flt(log.hours)
     if not allow_future and day > today:
         frappe.throw("Row " + str(log.idx) + ": " + frappe.utils.formatdate(day) + " is in the future. Time can only be entered for days that have happened.")
     if not log.project:
         continue
-    key = log.project + "|" + day
+    # "Project Review" lines (non-billable projects only) take hours without a task assignment or cap.
+    is_review = "Task: Project Review" in str(log.description or "")
+    key = log.project + "|" + day + ("|review" if is_review else "")
     if key not in checked:
         proj = frappe.db.get_value("Project", log.project, ["project_name", "custom_billing_type", "custom_approval"], as_dict=True) or {}
         label = proj.get("project_name") or log.project
-        if proj.get("custom_billing_type") == "Non-Billable":
-            frappe.throw(label + " is a non-billable project - it doesn't take timesheet hours. Update your progress under My Tasks instead.")
+        if is_review and proj.get("custom_billing_type") != "Non-Billable":
+            frappe.throw("Row " + str(log.idx) + ": Project Review is only for non-billable projects. Log " + label + " hours against your assigned tasks.")
+        if proj.get("custom_billing_type") == "Non-Billable" and not is_review:
+            frappe.throw("Row " + str(log.idx) + ": " + label + " is a non-billable project. Use the Project Review line for its hours.")
         if proj.get("custom_approval") in ("Draft", "Pending Approval"):
             frappe.throw(label + " isn't active yet, so it can't take hours.")
         allocated = False
@@ -136,7 +147,7 @@ for log in doc.time_logs:
         if not allocated:
             frappe.throw("Row " + str(log.idx) + ": you aren't allocated to " + label + " on " + frappe.utils.formatdate(day) + ".")
         checked[key] = True
-    mine = frappe.get_all("${TASK_ASSIGNMENT}", filters={"project": log.project, "assignee": ["in", keys]}, fields=["name", "task", "status", "max_hours"])
+    mine = [] if is_review else frappe.get_all("${TASK_ASSIGNMENT}", filters={"project": log.project, "assignee": ["in", keys]}, fields=["name", "task", "status", "max_hours"])
     if mine:
         hit = None
         for m in mine:
@@ -148,9 +159,13 @@ for log in doc.time_logs:
             frappe.throw("Row " + str(log.idx) + ": you've been released from " + (frappe.db.get_value("Task", hit.task, "subject") or hit.task) + ".")
         on_task[hit.name] = on_task.get(hit.name, 0) + frappe.utils.flt(log.hours)
 for day in days:
-    total = days[day] + day_total(doc.employee, day, doc.name)
-    if total > limit + 0.001:
-        frappe.throw(frappe.utils.formatdate(day) + " would have " + str(round(total, 2)) + " h logged, over the daily limit of " + str(limit) + " h.")
+    other_total, other_billable = day_totals(doc.employee, day, doc.name)
+    total = days[day] + other_total
+    billable = bill_days.get(day, 0) + other_billable
+    if total > 24 + 0.001:
+        frappe.throw(frappe.utils.formatdate(day) + " would have " + str(round(total, 2)) + " h logged, over the 24 h a day limit.")
+    if billable > limit + 0.001:
+        frappe.throw(frappe.utils.formatdate(day) + " would have " + str(round(billable, 2)) + " h on billable projects, over the " + str(limit) + " h a day billable limit.")
 for name in on_task:
     m = frappe.db.get_value("${TASK_ASSIGNMENT}", name, ["task", "max_hours"], as_dict=True)
     used = used_on_task(m.task, doc.employee, doc.name)
@@ -265,14 +280,19 @@ if doc.status != prev:
     if doc.status == "Rejected" and not (doc.decision_note or "").strip():
         frappe.throw("Give the reason for rejecting the adjustment.")
     if doc.status == "Approved":
-        line = frappe.db.get_value("Timesheet Detail", doc.detail, ["name", "parent", "hours", "from_time", "task"], as_dict=True)
+        line = frappe.db.get_value("Timesheet Detail", doc.detail, ["name", "parent", "hours", "from_time", "task", "is_billable"], as_dict=True)
         if not line:
             frappe.throw("The timesheet line no longer exists.")
         limit = frappe.utils.flt(frappe.db.get_single_value("ETHX Project Settings", "daily_hour_limit")) or 8
         day = str(line.from_time)[:10]
-        total = day_total(doc.employee, day, "") - frappe.utils.flt(line.hours) + frappe.utils.flt(doc.new_hours)
-        if total > limit + 0.001:
-            frappe.throw("With this change " + frappe.utils.formatdate(day) + " would have " + str(round(total, 2)) + " h, over the daily limit of " + str(limit) + " h.")
+        other_total, other_billable = day_totals(doc.employee, day, "")
+        change = frappe.utils.flt(doc.new_hours) - frappe.utils.flt(line.hours)
+        total = other_total + change
+        billable = other_billable + (change if line.is_billable else 0)
+        if total > 24 + 0.001:
+            frappe.throw("With this change " + frappe.utils.formatdate(day) + " would have " + str(round(total, 2)) + " h, over the 24 h a day limit.")
+        if billable > limit + 0.001:
+            frappe.throw("With this change " + frappe.utils.formatdate(day) + " would have " + str(round(billable, 2)) + " h on billable projects, over the " + str(limit) + " h a day billable limit.")
         if line.task:
             user_id = frappe.db.get_value("Employee", doc.employee, "user_id") or ""
             ta = frappe.db.get_value("${TASK_ASSIGNMENT}", {"task": line.task, "assignee": ["in", [doc.employee, user_id]]}, ["max_hours"], as_dict=True)

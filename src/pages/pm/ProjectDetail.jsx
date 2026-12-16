@@ -12,7 +12,8 @@ import { Button, DateField } from "../../components/ui/primitives";
 import { Async, Empty, Field, inputCls, Modal, Notice, Panel, StatusPill } from "../../components/employee/EmployeeShell";
 import { daysUntil, dmy, dmyHm, errMsg, isoDate, listTry, useAsync } from "../../lib/employeePortal";
 import { listAssignments, parseAssignment, peopleIndex } from "../../lib/assignments";
-import { managerOf, managersOf, setProjectManager } from "../../lib/projectRoles";
+import { loadProjectRoles, managerOf, managersOf, setProjectManager } from "../../lib/projectRoles";
+import { AssignModal } from "./PMPages";
 import { endProject, previewEndProject } from "../../lib/contractors";
 import { addProjectNote, ENDING_STAGES, isWorkday, loadProjectTimeline, WORKDAY_START, workdayFrom, PROJECT_STAGES, setProjectDates, setStage, STAGE_PATH, STAGE_TONE, stageOf } from "../../lib/projectLifecycle";
 import { TeamMemberSearch } from "../../components/TeamMemberSearch";
@@ -45,6 +46,10 @@ export default function ProjectDetail() {
   const [params, setParams] = useSearchParams();
   const [modal, setModal] = useState(() => (params.get("review") ? { kind: "review" } : null));
   const [msg, setMsg] = useState(null);
+  // Assigning a person happens here, on the project: the same form as Allocations, opened in place.
+  const [assigning, setAssigning] = useState(() => params.get("assign") === "1");
+  const roleList = useAsync(loadProjectRoles, []);
+  const allRows = useMemo(() => (tasks.data || []).map(parseAssignment).map((a) => ({ ...a, employee: byUser[a.assignees[0]] })), [tasks.data, byUser]);
   const reload = (text) => { if (text) setMsg({ ok: true, text }); project.reload(); timeline.reload(); };
 
   return (
@@ -108,13 +113,26 @@ export default function ProjectDetail() {
                 <div className="space-y-5">
                   <BudgetPanel project={p} />
                   {ended && <ReleasedTeam team={past} nameOf={nameOf} />}
-                  <Panel title="Current Team" action={canManage && !ended ? <Link to={`/pm/assignments?assign=${encodeURIComponent(p.name)}`} className="flex items-center gap-1 text-[12px] text-[var(--color-red-hover)] hover:underline"><Plus size={12} /> Assign</Link> : null}>
+                  <Panel title="Current Team" action={canManage && !ended ? <button type="button" onClick={() => setAssigning(true)} className="flex items-center gap-1 text-[12px] text-[var(--color-red-hover)] hover:underline"><Plus size={12} /> Assign</button> : null}>
                     <Async state={tasks}>{() => (current.length === 0 ? <Empty icon={Users} text="No one is assigned right now." /> : <TeamList rows={current} today={today} nameOf={nameOf} />)}</Async>
                   </Panel>
                   {past.length > 0 && <Panel title="Past Team"><TeamList rows={past} today={today} nameOf={nameOf} /></Panel>}
                 </div>
               </div>
 
+              {assigning && canManage && (
+                <AssignModal
+                  init={{ project: p.name, email: "" }}
+                  projects={[p]}
+                  employees={employees.data || []}
+                  roles={roleList.data?.roles || []}
+                  active={allRows.filter((a) => ACTIVE.includes(a.status))}
+                  history={allRows}
+                  onClose={() => { setAssigning(false); if (params.get("assign")) setParams({}); }}
+                  onAdded={() => tasks.reload()}
+                  onSaved={(text) => { setAssigning(false); if (params.get("assign")) setParams({}); tasks.reload(); reload(text); }}
+                />
+              )}
               {modal?.kind === "review" && canManage && <ReviewCloseModal project={p} isAdmin={isAdmin} team={team} onClose={() => { setModal(null); if (params.get("review")) setParams({}); }} onClosed={(t) => { setModal(null); setParams({}); tasks.reload(); reload(t); }} onExtended={(t) => { setModal(null); setParams({}); reload(t); }} />}
               {modal?.kind === "stage" && <StageModal p={p} stage={stage} isAdmin={isAdmin} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); reload(t); }} />}
               {modal?.kind === "note" && <NoteModal p={p} onClose={() => setModal(null)} onSaved={(t) => { setModal(null); reload(t); }} />}
@@ -138,23 +156,28 @@ function Fact({ label: l, value, sub, warn }) {
   );
 }
 
-/** Planning → In Progress → Testing → Delivered → Closed, with On Hold / Cancelled shown on the step they left. */
+/** The project cycle: plan and approve, allocate the team, track tasks, review weekly time, check utilization, then review and close. */
+export const PROJECT_CYCLE = ["Plan Tasks & Approve", "Allocate the Team", "Track & Review Tasks", "Review Weekly Time", "Check Utilization", "Review, Close & Reassign"];
+// The step a project is on, by its stage (6 = all steps done).
+const CYCLE_AT = { Planning: 1, "In Progress": 2, Testing: 3, "Bug Fixing & Add-ons": 3, Delivered: 5, Closed: 6 };
+
+/** The six-step cycle, with On Hold / Cancelled shown on the step the project was on when it stopped. */
 function StageStepper({ stage }) {
   const side = !STAGE_PATH.includes(stage);
-  const at = side ? -1 : STAGE_PATH.indexOf(stage);
+  const at = CYCLE_AT[side ? (stage === "On Hold" ? "In Progress" : "Planning") : stage] ?? 1;
   return (
     <div className="mt-5">
-      <ol className="flex items-center">
-        {STAGE_PATH.map((s, i) => {
+      <ol className="flex items-start">
+        {PROJECT_CYCLE.map((s, i) => {
           const done = i < at;
           const now = i === at;
           return (
-            <li key={s} className="flex flex-1 items-center last:flex-none">
-              <div className="flex flex-col items-center gap-1.5">
+            <li key={s} className="flex flex-1 items-start last:flex-none">
+              <div className="flex w-[104px] flex-col items-center gap-1.5 text-center">
                 <span className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-[11px] font-semibold ${done ? "border-[var(--color-green)] bg-[var(--color-green)] text-white" : now ? "border-[var(--color-red)] bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : "border-[var(--color-border-strong)] text-[var(--color-text-faint)]"}`}>{done ? <Check size={13} strokeWidth={3} /> : i + 1}</span>
-                <span className={`whitespace-nowrap text-[11.5px] ${now ? "font-semibold text-[var(--color-text)]" : "text-[var(--color-text-muted)]"}`}>{s}</span>
+                <span className={`text-[11.5px] leading-tight ${now ? "font-semibold text-[var(--color-text)]" : "text-[var(--color-text-muted)]"}`}>{s}</span>
               </div>
-              {i < STAGE_PATH.length - 1 && <span className={`mx-2 mb-5 h-0.5 flex-1 rounded ${done ? "bg-[var(--color-green)]" : "bg-[var(--color-border)]"}`} />}
+              {i < PROJECT_CYCLE.length - 1 && <span className={`mx-1 mt-3.5 h-0.5 min-w-4 flex-1 rounded ${done ? "bg-[var(--color-green)]" : "bg-[var(--color-border)]"}`} />}
             </li>
           );
         })}

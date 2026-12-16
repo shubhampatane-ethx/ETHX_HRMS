@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { CalendarDays, CalendarPlus, MapPin, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { Async, Empty, Field, inputCls, Modal, Notice, PageHeader, StatusPill } from "../../components/employee/EmployeeShell";
-import { Button, LinkField } from "../../components/ui/primitives";
+import { Button, DateField, LinkField } from "../../components/ui/primitives";
 import { dmy, errMsg, useAsync } from "../../lib/employeePortal";
 import { frappe } from "../../lib/api/frappeClient";
 import { fieldsReady } from "../../lib/siteSetup";
@@ -266,7 +266,7 @@ function HolidaysModal({ office, listName, lists, onClose, onSwitch, onDone }) {
             </div>
             {/* Adding only changes the list on screen; "Save holidays" asks before anything is saved. */}
             <form data-no-preview onSubmit={addHoliday} className="flex flex-wrap items-end gap-2">
-              <div className="w-40"><Field label="Date"><input className={inputCls} type="date" min={d.from_date} max={d.to_date} value={add.date} onChange={(e) => setAdd({ ...add, date: e.target.value })} required /></Field></div>
+              <div className="w-40"><DateField label="Date" required min={d.from_date} max={d.to_date} value={add.date} onChange={(v) => setAdd({ ...add, date: v })} /></div>
               <div className="min-w-48 flex-1"><Field label="Holiday"><input className={inputCls} value={add.description} onChange={(e) => setAdd({ ...add, description: e.target.value })} placeholder="e.g. Diwali" required /></Field></div>
               <Button type="submit" variant="secondary"><Plus size={14} /> Add</Button>
             </form>

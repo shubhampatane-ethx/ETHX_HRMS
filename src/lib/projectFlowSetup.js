@@ -56,6 +56,14 @@ new = doc.custom_approval or ""
 if not old and not new:
     doc.custom_approval = "Draft"
     new = "Draft"
+# A new project gets the next code in the PRJ series (PRJ-0001, PRJ-0002, ...), one after the other.
+if not doc.custom_project_code:
+    top = 0
+    for c in frappe.get_all("Project", filters={"custom_project_code": ["like", "PRJ-%"]}, pluck="custom_project_code"):
+        tail = str(c)[4:]
+        if tail.isdigit() and int(tail) > top:
+            top = int(tail)
+    doc.custom_project_code = "PRJ-" + str(top + 1).zfill(4)
 if doc.custom_project_code:
     doc.custom_project_code = doc.custom_project_code.strip().upper()
     same = frappe.db.get_value("Project", {"custom_project_code": doc.custom_project_code, "name": ["!=", doc.name or ""]}, "name")

@@ -1,14 +1,16 @@
-// Projects page body: one card per project with everything at a glance - stage and status, manager and leads, dates
-// and time left, time used vs progress, hours allocated vs worked, tasks, every delay, and the team with each
-// member's role, dates and hours. Figures come from lib/projectInsights.js.
-import { useMemo, useState } from "react";
+// Projects page body: one row per project - name and code, billing, manager, schedule, budget hours, the planned
+// tasks with each owner, billable type and hour cap, stage and status, and the actions for its approval and stage.
+// Figures come from lib/projectInsights.js; the planned tasks come from the task assignments (TASK_ASSIGNMENT).
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Briefcase, CalendarClock, CheckCircle2, ChevronDown, Clock, Flag, ListChecks, Pencil, Plus, Send, Timer, Trash2, TriangleAlert, Undo2, Users } from "lucide-react";
-import { Empty, Skeleton, Stat, StatusPill } from "../../components/employee/EmployeeShell";
+import { AlertTriangle, ArrowRight, Briefcase, CheckCircle2, Flag, Pencil, Plus, Send, Timer, Trash2, Undo2, Users } from "lucide-react";
+import { Empty, Stat, StatusPill } from "../../components/employee/EmployeeShell";
 import { dmy, useAsync } from "../../lib/employeePortal";
+import { frappe } from "../../lib/api/frappeClient";
 import { loadProjectInsights } from "../../lib/projectInsights";
-import { managerOf, managersOf } from "../../lib/projectRoles";
+import { managersOf } from "../../lib/projectRoles";
 import { stageOf } from "../../lib/projectLifecycle";
+import { TASK_ASSIGNMENT } from "../../lib/projectWorkSetup";
 import { StagePill } from "./ProjectDetail";
 import { approvalOf, isLive } from "../../lib/projectFlow";
 
@@ -28,36 +30,38 @@ const HEALTH = {
   Cancelled: "var(--color-text-muted)",
 };
 const hrs = (n) => `${Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 1 })} h`;
-const initials = (n) => String(n || "?").trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
 function Health({ value }) {
   const tone = HEALTH[value] || "var(--color-text-muted)";
   return <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: `color-mix(in srgb, ${tone} 14%, transparent)`, color: tone }}>{value}</span>;
 }
 
-function Bar({ pct, tone = "var(--color-green)", marker }) {
-  return (
-    <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-surface-2)]">
-      <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, pct || 0))}%`, background: tone }} />
-      {marker != null && <span className="absolute top-[-2px] h-[10px] w-0.5 rounded bg-[var(--color-text-muted)]" style={{ left: `${Math.min(100, marker)}%` }} />}
-    </div>
-  );
+/**
+ * Planned tasks per project: { [project]: [{ subject, assignee, employee_name, cap, billable, status }] }.
+ * Each row is one task assignment - who owns the task on that project, and the hours they may book on it.
+ */
+async function loadPlannedTasks(projects) {
+  const out = {};
+  const names = projects.map((p) => p.name);
+  if (!names.length) return out;
+  const rows = await frappe.getList(TASK_ASSIGNMENT, { filters: [["project", "in", names], ["status", "!=", "Released"]], fields: ["name", "project", "task", "assignee", "employee_name", "max_hours", "status"], orderBy: "creation asc", limit: 0 }).catch(() => []);
+  const taskIds = [...new Set(rows.map((r) => r.task).filter(Boolean))];
+  const tasks = {};
+  if (taskIds.length) {
+    (await frappe.getList("Task", { filters: [["name", "in", taskIds]], fields: ["name", "subject", "custom_billable"], limit: 0 }).catch(() => [])).forEach((t) => { tasks[t.name] = t; });
+  }
+  for (const r of rows) {
+    const t = tasks[r.task] || {};
+    if (!out[r.project]) out[r.project] = [];
+    out[r.project].push({ subject: t.subject || r.task, assignee: r.assignee, employee_name: r.employee_name, cap: Number(r.max_hours) || 0, billable: t.custom_billable !== 0, status: r.status });
+  }
+  return out;
 }
 
-function Metric({ icon: Icon, label: l, value, sub, children }) {
-  return (
-    <div className="min-w-0 rounded-lg border border-[var(--color-border)] px-3.5 py-3">
-      <div className="flex items-center gap-1.5 text-[10.5px] font-medium uppercase tracking-wide text-[var(--color-text-faint)]"><Icon size={12} />{l}</div>
-      <div className="mt-1 truncate text-[15px] font-semibold text-[var(--color-text)]">{value}</div>
-      {children && <div className="mt-2">{children}</div>}
-      {sub && <div className="mt-1.5 truncate text-[11px] text-[var(--color-text-muted)]">{sub}</div>}
-    </div>
-  );
-}
-
-/** Summary tiles + project cards. `list` is already filtered; `all` is every project (for the tiles). */
+/** Summary tiles + one table row per project. `list` is already filtered; `all` is every project (for the tiles). */
 export function ProjectBoard({ all, list, assignments, employees, nameOf, isAdmin, approver, me, onFlow }) {
   const insights = useAsync(() => loadProjectInsights(all, assignments, employees), [all, assignments, employees]);
+  const planned = useAsync(() => loadPlannedTasks(all), [all]);
   const data = insights.data;
   const live = all.filter((p) => isLive(p) && !["Completed", "Cancelled"].includes(p.status));
   const totals = useMemo(() => {
@@ -71,6 +75,8 @@ export function ProjectBoard({ all, list, assignments, employees, nameOf, isAdmi
     };
   }, [data, live]);
 
+  const th = "px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--color-text-faint)] whitespace-nowrap";
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -79,123 +85,92 @@ export function ProjectBoard({ all, list, assignments, employees, nameOf, isAdmi
         <Stat icon={Timer} label="Hours Worked" value={totals ? hrs(totals.worked) : undefined} sub={totals ? `of ${hrs(totals.allocated)} allocated` : ""} accent="var(--color-green)" />
         <Stat icon={AlertTriangle} label="Delayed or Overdue" value={totals?.delayed} sub="Live projects needing attention" accent="var(--color-red-hover)" />
       </div>
-      {list.length === 0 ? <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]"><Empty icon={Briefcase} text="No projects here." /></div> : list.map((p) => (
-        <ProjectCard key={p.name} p={p} info={data?.[p.name]} loading={insights.loading} nameOf={nameOf} isAdmin={isAdmin} approver={approver} me={me} onFlow={onFlow} />
-      ))}
+      <div className="overflow-x-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <table className="w-full min-w-[1040px] text-left text-[12.5px]">
+          <thead className="bg-[var(--color-surface-2)]">
+            <tr>{["Project", "Billing", "Manager", "Schedule", "Budget", "Planned Tasks", "Status", "Actions"].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {list.length === 0 ? (
+              <tr><td colSpan={8}><Empty icon={Briefcase} text="No projects here." /></td></tr>
+            ) : list.map((p) => (
+              <ProjectRow key={p.name} p={p} info={data?.[p.name]} tasks={planned.data?.[p.name]} nameOf={nameOf} isAdmin={isAdmin} approver={approver} me={me} onFlow={onFlow} />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
-function ProjectCard({ p, info, loading, nameOf, isAdmin, approver, me, onFlow }) {
-  const [open, setOpen] = useState(false);
+function ProjectRow({ p, info, tasks, nameOf, isAdmin, approver, me, onFlow }) {
   const ended = ["Completed", "Cancelled"].includes(p.status);
-  const manager = managerOf(p);
   const managers = managersOf(p);
   const approval = approvalOf(p);
-  const live = approval === "Active";
+  const isLiveProject = approval === "Active";
   // The project's own manager / creator (or Admin / HR) edits and submits a draft.
   const mine = isAdmin || managers.includes(me) || p.owner === me;
-  const btn = "flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-[12px] text-[var(--color-text)] hover:bg-[var(--color-surface-2)]";
+  const btn = "flex items-center justify-center gap-1 whitespace-nowrap rounded-md border border-[var(--color-border)] px-2 py-1 text-[11.5px] text-[var(--color-text)] hover:bg-[var(--color-surface-2)]";
+  const primary = "flex items-center justify-center gap-1 whitespace-nowrap rounded-md bg-[var(--color-red)] px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-[var(--color-red-hover)]";
   const s = info?.schedule;
   const to = `/pm/projects/${encodeURIComponent(p.name)}`;
-  const behind = s?.timePct != null && info && s.timePct - info.progress >= 10;
+  const td = "border-t border-[var(--color-border)] px-3 py-3 align-top";
+  const budget = Number(p.custom_budget_hours) || info?.allocated || 0;
 
   return (
-    <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-      {/* header */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-5 py-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Link to={to} className="text-[15px] font-semibold text-[var(--color-text)] hover:text-[var(--color-red-hover)] hover:underline">{label(p)}</Link>
-            <span className="text-[11.5px] text-[var(--color-text-faint)]">{p.name}</span>
-            {live ? <><StagePill stage={stageOf(p)} /><StatusPill status={p.status} />{info && <Health value={info.health} />}</> : <ApprovalPill value={approval} />}
-            {p.custom_billing_type && <span className="rounded-full border border-[var(--color-border)] px-2 py-0.5 text-[11px] text-[var(--color-text-muted)]">{p.custom_billing_type}</span>}
-            {p.custom_project_code && <span className="text-[11.5px] font-medium text-[var(--color-text-muted)]">{p.custom_project_code}</span>}
+    <tr className={ended ? "text-[var(--color-text-muted)]" : ""}>
+      <td className={td}>
+        <Link to={to} className="font-semibold text-[var(--color-text)] hover:text-[var(--color-red-hover)] hover:underline">{label(p)}</Link>
+        <div className="mt-0.5 text-[11.5px] text-[var(--color-text-faint)]">{[p.custom_project_code || p.name, p.company].filter(Boolean).join(" · ")}</div>
+      </td>
+      <td className={`${td} whitespace-nowrap`}>{p.custom_billing_type || "—"}</td>
+      <td className={td}>{managers.length ? managers.map(nameOf).join(", ") : <span className="text-[var(--color-text-muted)]">Not set</span>}</td>
+      <td className={`${td} whitespace-nowrap`}>
+        <div>{`${dmy(s?.start || p.expected_start_date) || "—"} → ${dmy(s?.end || p.expected_end_date) || "—"}`}</div>
+        {s && <div className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">{ended ? "Ended" : s.daysLeft == null ? "No ETA set" : s.daysLeft < 0 ? `${-s.daysLeft} day(s) overdue` : s.daysLeft === 0 ? "Due today" : `${s.daysLeft} day(s) left`}</div>}
+      </td>
+      <td className={`${td} whitespace-nowrap`}>
+        <div>{budget ? hrs(budget) : "—"}</div>
+        {info && <div className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">{hrs(info.worked)} worked</div>}
+      </td>
+      <td className={td}>
+        {!tasks ? <span className="text-[var(--color-text-muted)]">…</span> : tasks.length === 0 ? <span className="text-[var(--color-text-muted)]">No tasks planned</span> : (
+          <ul className="space-y-1.5">
+            {tasks.map((t, i) => (
+              <li key={`${t.subject}-${i}`}>
+                <div className="font-medium text-[var(--color-text)]">{t.subject}</div>
+                <div className="text-[11px] text-[var(--color-text-muted)]">{t.employee_name || nameOf(t.assignee)} · {t.billable ? "Billable" : "Non-Billable"} · {hrs(t.cap)} cap</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </td>
+      <td className={td}>
+        {isLiveProject ? (
+          <div className="flex flex-col items-start gap-1.5">
+            <StagePill stage={stageOf(p)} />
+            <StatusPill status={p.status} />
+            {info && <Health value={info.health} />}
           </div>
-          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] text-[var(--color-text-muted)]">
-            <span>{managers.length > 1 ? "Managers" : "Manager"} <b className="font-medium text-[var(--color-text)]">{managers.length ? managers.map(nameOf).join(", ") : "Not set"}</b></span>
-            <span>Lead{info?.leads.length > 1 ? "s" : ""} <b className="font-medium text-[var(--color-text)]">{info ? (info.leads.length ? info.leads.map((m) => `${m.name} (${m.role})`).join(", ") : "None assigned") : "…"}</b></span>
-            {p.company && <span>{p.company}</span>}
-            {p.priority && <span>Priority <b className="font-medium text-[var(--color-text)]">{p.priority}</b></span>}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+        ) : <ApprovalPill value={approval} />}
+      </td>
+      <td className={`${td} min-w-[168px]`}>
+        <div className="flex flex-col items-stretch gap-1.5">
           {approval === "Draft" && mine && <>
-            <button type="button" className={btn} onClick={() => onFlow?.(p, "edit")}><Pencil size={13} /> Edit</button>
-            <button type="button" className={btn} onClick={() => onFlow?.(p, "delete")}><Trash2 size={13} /> Delete</button>
-            <button type="button" onClick={() => onFlow?.(p, "submit")} className="flex items-center gap-1 rounded-md bg-[var(--color-red)] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[var(--color-red-hover)]"><Send size={13} /> Submit for Approval</button>
+            <button type="button" className={btn} onClick={() => onFlow?.(p, "edit")}><Pencil size={12} /> Edit</button>
+            <button type="button" className={btn} onClick={() => onFlow?.(p, "delete")}><Trash2 size={12} /> Delete</button>
+            <button type="button" onClick={() => onFlow?.(p, "submit")} className={primary}><Send size={12} /> Submit for Approval</button>
           </>}
           {approval === "Pending Approval" && (approver ? <>
-            <button type="button" className={btn} onClick={() => onFlow?.(p, "return")}><Undo2 size={13} /> Return to Draft</button>
-            <button type="button" onClick={() => onFlow?.(p, "approve")} className="flex items-center gap-1 rounded-md bg-[var(--color-red)] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[var(--color-red-hover)]"><CheckCircle2 size={13} /> Approve & Activate</button>
-          </> : <span className="text-[12px] text-[var(--color-text-muted)]">Waiting for approval</span>)}
-          {live && !ended && <Link to={`/pm/assignments?assign=${encodeURIComponent(p.name)}`} className="flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-[12px] text-[var(--color-text)] hover:bg-[var(--color-surface-2)]"><Plus size={13} /> Assign</Link>}
-          {live && !ended && mine && <Link to={`${to}?review=1`} className="flex items-center gap-1 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-[12px] text-[var(--color-text-muted)] hover:text-[var(--color-red-hover)]"><Flag size={13} /> Review & Close</Link>}
-          {live && <Link to={to} className="flex items-center gap-1 rounded-md bg-[var(--color-red)] px-3 py-1.5 text-[12px] font-medium text-white hover:bg-[var(--color-red-hover)]">Open <ArrowRight size={13} /></Link>}
+            <button type="button" className={btn} onClick={() => onFlow?.(p, "return")}><Undo2 size={12} /> Return to Draft</button>
+            <button type="button" onClick={() => onFlow?.(p, "approve")} className={primary}><CheckCircle2 size={12} /> Approve & Activate</button>
+          </> : <span className="text-[11.5px] text-[var(--color-text-muted)]">Waiting for approval</span>)}
+          {isLiveProject && !ended && <Link to={`${to}?assign=1`} className={btn}><Plus size={12} /> Assign</Link>}
+          {isLiveProject && !ended && mine && <Link to={`${to}?review=1`} className={btn}><Flag size={12} /> Review & Close</Link>}
+          {isLiveProject && <Link to={to} className={primary}>Details <ArrowRight size={12} /></Link>}
+          {!isLiveProject && approval !== "Draft" && approval !== "Pending Approval" && <Link to={to} className={btn}>Details</Link>}
         </div>
-      </div>
-
-      {/* figures */}
-      <div className="grid grid-cols-1 gap-3 px-5 py-4 sm:grid-cols-2 xl:grid-cols-5">
-        <Metric icon={CalendarClock} label="Schedule" value={`${dmy(s?.start || p.expected_start_date) || "—"} → ${dmy(s?.end || p.expected_end_date) || "—"}`}
-          sub={!s ? "" : ended ? "Ended" : s.daysLeft == null ? "No ETA set" : s.daysLeft < 0 ? `${-s.daysLeft} day(s) overdue` : s.daysLeft === 0 ? "Due today" : `${s.daysLeft} day(s) left${s.total ? ` of ${s.total}` : ""}`} />
-        <Metric icon={Clock} label="Time Used vs Progress" value={info ? `${s?.timePct ?? "—"}${s?.timePct != null ? "%" : ""} · ${info.progress}% done` : loading ? <Skeleton className="h-5 w-24" /> : "—"} sub={info ? (behind ? `${s.timePct - info.progress} pts behind schedule` : "In line with the schedule") : ""}>
-          {info && <Bar pct={info.progress} tone={behind ? "var(--color-amber)" : "var(--color-green)"} marker={s?.timePct} />}
-        </Metric>
-        <Metric icon={Timer} label="Hours" value={info ? `${hrs(info.worked)} / ${hrs(info.allocated)}` : loading ? <Skeleton className="h-5 w-24" /> : "—"} sub={info ? (info.allocated ? (info.worked > info.allocated ? `${hrs(info.worked - info.allocated)} over allocation` : `${hrs(info.remainingHours)} remaining`) : "No hours allocated") : ""}>
-          {info && info.allocated > 0 && <Bar pct={(info.worked / info.allocated) * 100} tone={info.worked > info.allocated ? "var(--color-red-hover)" : "#2563eb"} />}
-        </Metric>
-        <Metric icon={ListChecks} label="Tasks" value={info ? (info.tasks.total ? `${info.tasks.done} / ${info.tasks.total} done` : "No tasks") : loading ? <Skeleton className="h-5 w-24" /> : "—"} sub={info && info.tasks.total ? `${info.tasks.open} open${info.tasks.overdue ? ` · ${info.tasks.overdue} overdue` : ""}` : ""}>
-          {info && info.tasks.total > 0 && <Bar pct={(info.tasks.done / info.tasks.total) * 100} />}
-        </Metric>
-        <Metric icon={Users} label="Team" value={info ? `${info.current.length} active` : loading ? <Skeleton className="h-5 w-16" /> : "—"} sub={info ? `${info.past.length} past assignment(s)` : ""} />
-      </div>
-
-      {/* delays */}
-      {info?.delays.length > 0 && (
-        <div className="mx-5 mb-4 rounded-lg border border-[color-mix(in_srgb,var(--color-red-hover)_30%,transparent)] bg-[color-mix(in_srgb,var(--color-red-hover)_6%,transparent)] px-3.5 py-2.5">
-          <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--color-red-hover)]"><TriangleAlert size={12} /> Delays</div>
-          <ul className="grid grid-cols-1 gap-x-6 gap-y-0.5 text-[12.5px] text-[var(--color-text)] md:grid-cols-2">{info.delays.map((d) => <li key={d}>• {d}</li>)}</ul>
-        </div>
-      )}
-
-      {/* team */}
-      {info && info.members.length > 0 && (
-        <div className="border-t border-[var(--color-border)] px-5 py-3">
-          <button type="button" onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 text-left">
-            <div className="flex -space-x-2">
-              {info.current.slice(0, 6).map((m) => <span key={m.key} title={`${m.name} · ${m.role}`} className={`flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--color-surface)] text-[10px] font-semibold ${m.lead ? "bg-[var(--color-red)] text-white" : "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]"}`}>{initials(m.name)}</span>)}
-              {info.current.length > 6 && <span className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--color-surface)] bg-[var(--color-surface-2)] text-[10px] text-[var(--color-text-muted)]">+{info.current.length - 6}</span>}
-            </div>
-            <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--color-text-muted)]">{info.current.map((m) => `${m.name} (${m.role})`).join(", ") || "No one assigned now"}</span>
-            <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-[var(--color-text)]">{open ? "Hide" : "Team Details"} <ChevronDown size={14} className={`transition-transform ${open ? "rotate-180" : ""}`} /></span>
-          </button>
-          {open && (
-            <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--color-border)]">
-              <table className="w-full min-w-[820px] text-left text-[12.5px]">
-                <thead className="bg-[var(--color-surface-2)] text-[10.5px] uppercase tracking-wide text-[var(--color-text-faint)]">
-                  <tr>{["Member", "Role", "Start", "ETA", "Hours / Day", "Allocated", "Worked", "Remaining", "Status"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {info.members.map((m) => (
-                    <tr key={m.key} className={`border-t border-[var(--color-border)] ${m.live ? "" : "text-[var(--color-text-muted)]"}`}>
-                      <td className="px-3 py-2"><div className="font-medium text-[var(--color-text)]">{m.name}{m.lead && <span className="ml-1.5 rounded bg-[var(--color-red-wash)] px-1.5 py-px text-[10px] font-semibold text-[var(--color-red-hover)]">Lead</span>}</div>{m.designation && <div className="text-[11px] text-[var(--color-text-faint)]">{m.designation}</div>}</td>
-                      <td className="px-3 py-2">{m.role}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{dmy(m.start) || "—"}</td>
-                      <td className={`px-3 py-2 whitespace-nowrap ${m.pastEta ? "font-medium text-[var(--color-red-hover)]" : ""}`}>{dmy(m.eta) || "—"}{m.pastEta && <div className="text-[10.5px]">Past ETA</div>}</td>
-                      <td className="px-3 py-2">{m.hoursPerDay}</td>
-                      <td className="px-3 py-2">{hrs(m.allocated)}</td>
-                      <td className="px-3 py-2">{hrs(m.worked)}</td>
-                      <td className={`px-3 py-2 ${m.worked > m.allocated ? "text-[var(--color-red-hover)]" : ""}`}>{m.worked > m.allocated ? `+${hrs(m.worked - m.allocated)} over` : hrs(m.remaining)}</td>
-                      <td className="px-3 py-2"><StatusPill status={m.status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-    </section>
+      </td>
+    </tr>
   );
 }

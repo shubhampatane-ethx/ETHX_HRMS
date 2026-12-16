@@ -26,6 +26,7 @@ export const LEAVE_TYPE_RECORDS = [
   type("Privilege Leave", "Earned / Privilege Leave (EL/PL), carried forward", { is_carry_forward: 1 }),
   type("Compensatory Off", "earned by working on a holiday (Comp Off)", { is_compensatory: 1 }),
   type("Leave Without Pay", "LWP, no balance needed", { is_lwp: 1 }),
+  type("Other", "any leave not listed above, no balance needed - HR decides how it is paid", { is_lwp: 1 }),
   type("Maternity Leave", "up to 26 weeks in a row, holidays counted", { max_continuous_days_allowed: 182, include_holiday: 1 }),
   type("Paternity Leave", "for the birth or adoption of a child"),
   type("Bereavement Leave", "on the death of a family member"),
