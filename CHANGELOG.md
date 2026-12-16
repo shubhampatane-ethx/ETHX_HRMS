@@ -5,6 +5,14 @@ Branch: `feat/recruitment` · 3 commits · 54 files changed.
 
 ---
 
+## 16 Dec 2026 — Git issue sync: project import and repo list
+
+- `server/git_sync/git_sync/import_projects.py`: server script that creates draft projects from `server/git_sync/project_import.csv`, each linked to its GitHub repository with issue sync on. Skips rows with missing company, billing type or customer, and repos that already have a project.
+- `server/git_sync/project_import.csv`: the 14 repositories of `rachatur`, to fill in with company, customer, billing type, manager and dates.
+- Run on the server after `git_sync` is installed (see `server/git_sync/README.md`).
+
+---
+
 ## 11 Dec 2026 — Desktop alerts through a push service
 
 - New `server/push-service`: a small container that receives ERPNext's webhook for every bell notification (Notification Log)
