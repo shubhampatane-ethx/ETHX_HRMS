@@ -96,6 +96,38 @@ ${workdayPy({ company: "e.company", employee: "e.name", defaultShift: "e.default
         frappe.get_doc({"doctype": "Notification Log", "for_user": e.user_id, "type": "Alert", "subject": subject, "document_type": "Employee", "document_name": e.name}).insert(ignore_permissions=True)
 `;
 
+// Every 5 minutes: 30 minutes before the office day ends, anyone still punched in gets a reminder to punch out; and
+// once the office day has ended, anyone still punched in is punched out automatically at the end time (one punch
+// out, marked with the device "Auto punch-out", and they're told). Same people, holidays and leave as the reminders.
+const PUNCH_OUT_AUTOMATION = `
+hours_by_company = {}
+today = frappe.utils.nowdate()
+weekday = frappe.utils.getdate(today).weekday()
+now_parts = str(frappe.utils.nowtime()).split(":")
+current = int(now_parts[0]) * 60 + int(now_parts[1])
+hhmm = lambda m: str(m // 60).zfill(2) + ":" + str(m % 60).zfill(2)
+if weekday < 5:
+    for e in frappe.get_all("Employee", filters={"status": "Active", "user_id": ["is", "set"]}, fields=["name", "user_id", "holiday_list", "default_shift", "company", "employee_name"]):
+        holidays = e.holiday_list or frappe.db.get_value("Company", e.company, "default_holiday_list")
+        if holidays and frappe.db.exists("Holiday", {"parent": holidays, "holiday_date": today}):
+            continue
+        if frappe.db.count("Leave Application", {"employee": e.name, "status": "Approved", "docstatus": 1, "from_date": ["<=", today], "to_date": [">=", today]}):
+            continue
+${workdayPy({ company: "e.company", employee: "e.name", defaultShift: "e.default_shift", day: "today", cache: "hours_by_company", indent: "        " })}
+        logs = frappe.get_all("Employee Checkin", filters={"employee": e.name, "time": [">=", today + " 00:00:00"]}, fields=["log_type"], order_by="time asc")
+        if not logs or logs[len(logs) - 1].log_type != "IN":
+            continue
+        end = wd["end"]
+        if current >= end - 30 and current < end:
+            subject = "Punch Out Reminder: your day ends at " + hhmm(end) + ". Punch out in the next 30 minutes."
+            if not frappe.db.exists("Notification Log", {"for_user": e.user_id, "subject": subject, "creation": [">=", today + " 00:00:00"]}):
+                frappe.get_doc({"doctype": "Notification Log", "for_user": e.user_id, "type": "Alert", "subject": subject, "document_type": "Employee", "document_name": e.name}).insert(ignore_permissions=True)
+        if current >= end:
+            frappe.get_doc({"doctype": "Employee Checkin", "employee": e.name, "log_type": "OUT", "time": today + " " + hhmm(end) + ":00", "device_id": "Auto punch-out"}).insert(ignore_permissions=True)
+            subject = "You were punched out automatically at " + hhmm(end) + " because your office day ended without a punch out."
+            frappe.get_doc({"doctype": "Notification Log", "for_user": e.user_id, "type": "Alert", "subject": subject, "document_type": "Employee", "document_name": e.name}).insert(ignore_permissions=True)
+`;
+
 // Attendance correction requests go to an approver (the employee's leave approver, else their manager), who approves
 // them (the request is submitted and HRMS marks the days) or rejects them with a reason. HR can decide any request
 // from HR › Attendance Requests (never their own).
@@ -325,6 +357,7 @@ export const ATTENDANCE_SCRIPTS = [
   { name: "ETHX - Attendance requests for me", script_type: "API", api_method: "ethx_attendance_requests", script: ATTENDANCE_REQUESTS_API, what: "Approvers see the attendance requests waiting for them" },
   { name: "ETHX - Attendance request decision", script_type: "API", api_method: "ethx_attendance_decision", script: ATTENDANCE_DECISION_API, what: "The assigned approver, HR or an admin approves or rejects an attendance request" },
   { name: "ETHX - Punch reminders", script_type: "Scheduler Event", event_frequency: "Hourly", script: PUNCH_REMINDERS, what: "Employees are notified when they haven't punched in or out on time (their shift, else their company's office hours)" },
+  { name: "ETHX - Punch out automation", script_type: "Scheduler Event", event_frequency: "Cron", cron_format: "*/5 * * * *", script: PUNCH_OUT_AUTOMATION, what: "Every 5 minutes: a reminder 30 minutes before the office day ends, and automatic punch out at the end for anyone still punched in" },
   { name: "ETHX - Attendance by manager", script_type: "DocType Event", reference_doctype: "Attendance", doctype_event: "Before Validate", script: ATTENDANCE_GUARD, what: "Nobody marks their own attendance; HR staff's attendance is decided by their manager" },
   { name: "ETHX - Attendance by manager (cancel)", script_type: "DocType Event", reference_doctype: "Attendance", doctype_event: "Before Cancel", script: ATTENDANCE_GUARD, what: "Nobody cancels their own attendance; HR staff's is cancelled by their manager" },
   { name: "ETHX - Team attendance to decide", script_type: "API", api_method: "ethx_team_attendance", script: TEAM_ATTENDANCE_API, what: "Managers see their team's days under the company's full-day hours or without a punch out" },

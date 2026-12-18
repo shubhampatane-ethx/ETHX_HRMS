@@ -1,7 +1,7 @@
 // My Team: the team of each project you manage or work on, then a line manager's direct reports - who's in today,
 // who's away soon, leave waiting for their decision, and short or unfinished days to mark Present or Absent.
 // Runs through server methods (ERPNext Setup) because employee logins can only read their own records.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, UserPlus, Users, X } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
@@ -99,6 +99,20 @@ export default function MyTeam() {
   const q = useAsync(loadTeam, []);
   const [decide, setDecide] = useState(null);
   const d = q.data;
+
+  // Punches land on their own screens, so the team's "Today" column is refreshed on its own: every 30 seconds
+  // while the page is open, and as soon as the tab comes back into view.
+  const reloadRef = useRef(q.reload);
+  reloadRef.current = q.reload;
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") reloadRef.current(); };
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
   return (
     <>
       <PageHeader icon={Users} title="My Team" subtitle="Your project teams, direct reports, today's attendance, upcoming leave, and leave and attendance waiting for your decision" />

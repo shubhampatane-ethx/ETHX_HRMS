@@ -13,6 +13,7 @@ import { isPageBlocked } from "../../permissions/pageAccess";
 import { loadMyHours, toMinutes } from "../../lib/officeHours";
 
 const CHECK_EVERY_MS = 60000;
+const OUT_BEFORE_MINUTES = 30; // punch-out reminder, 30 minutes before the day ends
 const OUT_AFTER_MINUTES = 15; // punch-out reminder, after the day ends (as the server's reminder job)
 const SOUND_EVERY_MINUTES = 30;
 const dismissKey = (email, day, type) => `punch-reminder:${email}:${day}:${type}`;
@@ -89,16 +90,18 @@ export function PunchReminder() {
         const now = new Date();
         const minutes = now.getHours() * 60 + now.getMinutes();
         const inDue = minutes >= toMinutes(plan.start) + plan.grace && minutes < toMinutes(plan.end);
+        // 30 minutes before the office day ends, and again after it ends (they're punched out automatically at the end).
+        const outSoon = minutes >= toMinutes(plan.end) - OUT_BEFORE_MINUTES && minutes < toMinutes(plan.end);
         const outDue = minutes >= toMinutes(plan.end) + OUT_AFTER_MINUTES;
-        if (!inDue && !outDue) return setNotice(null);
+        if (!inDue && !outSoon && !outDue) return setNotice(null);
         const { logs, logsError } = await getTodayAttendance(plan.employee);
         if (stopped) return;
         if (logsError) return setNotice(null);
         const last = logs[logs.length - 1];
-        const type = inDue && !logs.length ? "IN" : outDue && last?.log_type === "IN" ? "OUT" : null;
+        const type = inDue && !logs.length ? "IN" : (outSoon || outDue) && last?.log_type === "IN" ? "OUT" : null;
         const key = type && dismissKey(email, plan.day, type);
         if (!type || isDismissed(key)) return setNotice(null);
-        setNotice({ type, key, time: type === "IN" ? plan.start : plan.end });
+        setNotice({ type, key, time: type === "IN" ? plan.start : plan.end, soon: type === "OUT" && outSoon });
         if (lastSound.current.type !== type || minutes - lastSound.current.at >= SOUND_EVERY_MINUTES) {
           lastSound.current = { type, at: minutes };
           playChime(audio.current);
@@ -119,7 +122,7 @@ export function PunchReminder() {
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-red-wash)] text-[var(--color-red-hover)]"><BellRing size={15} /></span>
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-semibold text-[var(--color-text)]">{action} Reminder</p>
-          <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{notice.type === "IN" ? `Your day started at ${notice.time} and you haven't punched in yet.` : `Your day ended at ${notice.time} and you haven't punched out yet.`}</p>
+          <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{notice.type === "IN" ? `Your day started at ${notice.time} and you haven't punched in yet.` : notice.soon ? `Your day ends at ${notice.time}. Punch out in the next 30 minutes, or you'll be punched out automatically at the end of the day.` : `Your day ended at ${notice.time} and you haven't punched out yet.`}</p>
         </div>
         <button type="button" aria-label="Dismiss Reminder" onClick={dismiss} className="text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><X size={14} /></button>
       </div>

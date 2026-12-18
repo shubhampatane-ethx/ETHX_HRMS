@@ -245,7 +245,7 @@ export async function runSetup(onStep = () => {}) {
         const body = s.script_type === "API"
           ? { script_type: "API", api_method: s.api_method, allow_guest: s.allow_guest ? 1 : 0, script: s.script.trim(), disabled: 0 }
           : s.script_type === "Scheduler Event"
-            ? { script_type: "Scheduler Event", event_frequency: s.event_frequency || "Daily", script: s.script.trim(), disabled: 0 }
+            ? { script_type: "Scheduler Event", event_frequency: s.event_frequency || "Daily", ...(s.cron_format ? { cron_format: s.cron_format } : {}), script: s.script.trim(), disabled: 0 }
             : s.script_type === "Permission Query"
               ? { script_type: "Permission Query", reference_doctype: s.reference_doctype, script: s.script.trim(), disabled: 0 }
               : { script_type: "DocType Event", reference_doctype: s.reference_doctype, doctype_event: s.doctype_event, script: s.script.trim(), disabled: 0 };
