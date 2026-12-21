@@ -44,6 +44,12 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
   const budget = Number(project.custom_budget_hours) || 0;
   const planned = list.filter((t) => !Number(t.is_group) && t.status !== "Cancelled").reduce((n, t) => n + (Number(t.expected_time) || 0), 0);
   const nonBillable = project.custom_billing_type === "Non-Billable";
+  // Open tasks first; finished ones are listed below them. Cancelled tasks are not shown.
+  const visible = list.filter((t) => t.status !== "Cancelled");
+  const taskGroups = [
+    ["Pending", visible.filter((t) => t.status !== "Completed")],
+    ["Completed", visible.filter((t) => t.status === "Completed")],
+  ].filter(([, items]) => items.length);
 
   async function act(a, status, text, done) {
     if (!(await confirmDialog({ title: status === "Released" ? "Release From Task" : "Complete", message: text, confirmLabel: status === "Released" ? "Release" : "Complete" }))) return;
@@ -56,13 +62,17 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
       {budget > 0 && <div className="mb-4 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-surface-2)]"><div className="h-full rounded-full" style={{ width: `${Math.min(100, (planned / budget) * 100)}%`, background: planned > budget ? "var(--color-red-hover)" : "#2563eb" }} /></div>}
       {budget > 0 && <p className="mb-4 text-[11.5px] text-[var(--color-text-muted)]">Split: {Object.entries(TYPE_SHARE).map(([k, v]) => `${k} ${v}% (${hrs(budget * v / 100)})`).join(" · ")}</p>}
       <Async state={tasks}>
-        {() => list.length === 0 ? (
+        {() => visible.length === 0 ? (
           <div>
             <Empty icon={ListChecks} text={ended ? "This project had no tasks." : live ? "No tasks yet. Tasks synced from GitHub will appear here." : "Tasks can be added once the project is Active."} />
           </div>
         ) : (
-          <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
-            {list.map((t) => {
+          <div className="space-y-5">
+            {taskGroups.map(([label, items]) => (
+              <div key={label}>
+                <h4 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{label} <span className="ml-1 font-normal text-[var(--color-text-faint)]">{items.length}</span></h4>
+                <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
+            {items.map((t) => {
               const people = rows.filter((a) => a.task === t.name);
               const capped = cappedHours(rows, t.name);
               const plan = Number(t.expected_time) || 0;
@@ -110,6 +120,9 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
                 </div>
               );
             })}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </Async>

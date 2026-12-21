@@ -104,8 +104,6 @@ export default function ProjectDetail() {
               </section>
 
               {!isLive(p) && <Notice tone="info">This project is {approvalOf(p)}. Tasks and team allocations open once it is approved and Active.</Notice>}
-              <ProjectTasks project={p} team={team} nameOf={nameOf} canManage={canManage} live={isLive(p) && !ended} ended={ended} />
-
               <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
                 <Panel title="Project Timeline" hint="Every stage move, date change, manager handover, note and team change, newest first" className="xl:col-span-2">
                   <Async state={timeline}>{(events) => (events ? <Timeline events={events} /> : null)}</Async>
@@ -119,6 +117,8 @@ export default function ProjectDetail() {
                   {past.length > 0 && <Panel title="Past Team"><TeamList rows={past} today={today} nameOf={nameOf} /></Panel>}
                 </div>
               </div>
+
+              <ProjectTasks project={p} team={team} nameOf={nameOf} canManage={canManage} live={isLive(p) && !ended} ended={ended} />
 
               {assigning && canManage && (
                 <AssignModal
