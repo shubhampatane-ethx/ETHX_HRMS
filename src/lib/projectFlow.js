@@ -3,8 +3,6 @@
 import { frappe } from "./api/frappeClient";
 import { hasPermission } from "../permissions/roles";
 import { PROJECT_SETTINGS } from "./projectFlowSetup";
-import { addDefaultTasks, getDefaultTaskList } from "./projectTaskTemplate";
-import { notify } from "../components/ui/dialogs";
 
 export { BILLING_TYPES, APPROVAL_STATES, WEEKDAYS } from "./projectFlowSetup";
 
@@ -59,11 +57,6 @@ export async function saveProject(name, doc, { submit = false } = {}) {
   if (doc.customer) doc = { ...doc, customer: await ensureCustomer(doc.customer) };
   const body = { ...doc, custom_approval: submit ? "Pending Approval" : "Draft", ...(submit ? { custom_approval_note: "" } : {}) };
   const saved = name ? await frappe.updateDoc("Project", name, body) : await frappe.createDoc("Project", { ...body, status: "Open", is_active: "Yes" });
-  // A new project starts with the default task list; its managers can change the tasks afterwards.
-  if (!name && saved?.name) {
-    const { failed } = await addDefaultTasks(saved.name, await getDefaultTaskList());
-    if (failed) notify({ tone: "info", title: "Some default tasks were not added", message: `${failed} task${failed === 1 ? "" : "s"} could not be created. Add them from the project's Tasks page.` });
-  }
   return saved?.name || name;
 }
 

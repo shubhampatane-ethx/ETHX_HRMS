@@ -9,7 +9,6 @@ import { dmy, errMsg, useAsync } from "../../lib/employeePortal";
 import { assignTask, cappedHours, listProjectTasks, listTaskAssignments, PRIORITIES, saveTask, updateTaskAssignment } from "../../lib/projectTasks";
 import { syncProjectFromTasks, TYPE_SHARE } from "../../lib/projectLifecycle";
 import { TASK_TYPES } from "../../lib/projectRoleSetup";
-import { addDefaultTasks, getDefaultTaskList } from "../../lib/projectTaskTemplate";
 import { RowMenu } from "../../components/ui/RowMenu";
 import { confirmDialog, notify } from "../../components/ui/dialogs";
 
@@ -20,7 +19,6 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
   const tasks = useAsync(() => listProjectTasks(project.name), [project.name]);
   const assigned = useAsync(() => listTaskAssignments(project.name), [project.name]);
   const [modal, setModal] = useState(null);
-  const [seeding, setSeeding] = useState(false);
   const reload = () => { tasks.reload(); assigned.reload(); };
   // The project's progress and stage follow its tasks: recalculated when the page opens and after any task changes.
   const syncNow = async () => {
@@ -47,19 +45,6 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
   const planned = list.filter((t) => !Number(t.is_group) && t.status !== "Cancelled").reduce((n, t) => n + (Number(t.expected_time) || 0), 0);
   const nonBillable = project.custom_billing_type === "Non-Billable";
 
-  // Adds the Administrator's default task list to a project that has no tasks yet.
-  async function seedDefaults() {
-    setSeeding(true);
-    try {
-      const { added, failed } = await addDefaultTasks(project.name, await getDefaultTaskList());
-      notify(failed ? { tone: "info", title: "Some tasks were not added", message: `${added} added, ${failed} could not be created.` } : { tone: "success", title: "Default tasks added", message: `${added} tasks added. Change them to suit this project.` });
-      reload();
-    } catch (e) {
-      notify({ title: "Couldn't add the tasks", message: errMsg(e, "Try again.") });
-    }
-    setSeeding(false);
-  }
-
   async function act(a, status, text, done) {
     if (!(await confirmDialog({ title: status === "Released" ? "Release From Task" : "Complete", message: text, confirmLabel: status === "Released" ? "Release" : "Complete" }))) return;
     try { await updateTaskAssignment(a.name, { status, ...(status === "Completed" ? { progress: 100 } : {}) }); if (status === "Completed") await settleTask(a.task); notify({ tone: "success", title: done }); reload(); } catch (e) { notify({ title: "Couldn't Update", message: errMsg(e, "The server refused it.") }); }
@@ -73,12 +58,7 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
       <Async state={tasks}>
         {() => list.length === 0 ? (
           <div>
-            <Empty icon={ListChecks} text={ended ? "This project had no tasks." : live ? "No tasks yet. Add the default task list, then change it to suit this project." : "Tasks can be added once the project is Active."} />
-            {canManage && live && !ended && (
-              <div className="flex justify-center pb-4">
-                <Button variant="secondary" disabled={seeding} onClick={seedDefaults}><ListChecks size={14} /> {seeding ? "Adding…" : "Add Default Task List"}</Button>
-              </div>
-            )}
+            <Empty icon={ListChecks} text={ended ? "This project had no tasks." : live ? "No tasks yet. Tasks synced from GitHub will appear here." : "Tasks can be added once the project is Active."} />
           </div>
         ) : (
           <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
