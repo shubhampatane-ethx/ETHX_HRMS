@@ -1,19 +1,23 @@
 """Turns GitHub issues into ERPNext tasks.
 
-One issue = one leaf Task under its project phase (from a "phase N" label or milestone), else its milestone, else
-"Backlog". Keyed by "owner/repo#number" so repeated events never
+One issue = one leaf Task under its milestone (or "Backlog"), keyed by "owner/repo#number" so repeated events never
 duplicate it. Assignees on GitHub get an ETHX Task Assignment capped at the task's planned hours, but only when they
 are allocated to the project (the same rule the timesheet uses). Billable follows the project's billing type.
 """
 import re
+from datetime import timedelta
 
 import frappe
-from frappe.utils import flt
+from frappe.utils import flt, get_datetime, now_datetime
 
 TASK_ASSIGNMENT = "ETHX Task Assignment"
+GIT_NOTE = "Assigned on GitHub"  # marks the assignments the sync made; the ones made in the app are never touched
 BACKLOG = "Backlog"
 PRIORITY = {"type:bug": "High", "type:feature": "Medium", "type:docs": "Low"}
+API = "https://api.github.com"
+AUTO_NOTE = "Created automatically from GitHub {repo}. Set the client, billing type, manager and budget hours."
 ESTIMATE = re.compile(r"estimate\s*\(hours\)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?)", re.I)
+
 
 # The project's phases (same list as src/lib/projectPhases.js). An issue joins a phase when one of its labels or its
 # milestone says "phase 0" to "phase 5" (e.g. "phase-2", "Phase 2: Development"). Each phase is a group task.
@@ -82,10 +86,13 @@ def upsert_issue(repo, issue):
         return
     project = frappe.db.get_value(
         "Project", {"custom_git_repo": repo, "custom_git_sync_enabled": 1},
-        ["name", "custom_billing_type"], as_dict=True,
+        ["name", "custom_billing_type", "custom_approval"], as_dict=True,
     )
     if not project:
         return  # repo isn't linked to an active sync project
+    if project.custom_approval in ("Draft", "Pending Approval"):
+        # Tasks can only be added to Active projects; the nightly run picks the issues up once it is approved.
+        return
 
     number = issue.get("number")
     key = f"{repo}#{number}"
@@ -105,8 +112,8 @@ def upsert_issue(repo, issue):
         "project": project.name,
         "parent_task": parent_for(project.name, phase_of(labels, milestone, issue.get("title", ""), body)),
         "is_group": 0,
-        "status": _status(closed, reason, logins),
-        "priority": next((PRIORITY[l] for l in labels if l in PRIORITY), "Medium"),
+        "status": _status(closed, reason, logins, task.status if name else None),
+        "priority": next((PRIORITY[l] for l in labels if l in PRIORITY), task.priority if name else "Medium") or "Medium",
         "description": f"{body}\n\n{issue.get('html_url', '')}".strip(),
         "expected_time": expected,
         "custom_billable": 0 if project.custom_billing_type == "Non-Billable" else 1,
@@ -135,10 +142,15 @@ def parent_for(project, milestone):
     return name
 
 
-def _status(closed, reason, logins):
+def _status(closed, reason, logins, current=None):
+    """Closing on GitHub closes the task. While the issue is open the app owns the status."""
     if closed:
         return "Cancelled" if reason == "not_planned" else "Completed"
-    return "Working" if logins else "Open"
+    if not current or current in ("Completed", "Cancelled"):
+        return "Working" if logins else "Open"
+    if logins and current == "Open":
+        return "Working"
+    return current
 
 
 def _employees(logins):
@@ -177,7 +189,7 @@ def sync_assignments(task, project, logins, expected):
     wanted = {(e.user_id or e.name) for e in people}
 
     # People no longer assigned on GitHub are released, which frees their hours on the task.
-    for a in frappe.get_all(TASK_ASSIGNMENT, filters={"task": task.name, "status": "Active"}, fields=["name", "assignee"]):
+    for a in frappe.get_all(TASK_ASSIGNMENT, filters={"task": task.name, "status": "Active", "note": GIT_NOTE}, fields=["name", "assignee"]):
         if a.assignee not in wanted:
             frappe.db.set_value(TASK_ASSIGNMENT, a.name, "status", "Released")
 
@@ -198,38 +210,175 @@ def sync_assignments(task, project, logins, expected):
             continue
         frappe.get_doc({
             "doctype": TASK_ASSIGNMENT, "project": project, "task": task.name, "allocation": alloc,
-            "assignee": assignee, "employee_name": emp.employee_name, "max_hours": share, "status": "Active",
+            "assignee": assignee, "employee_name": emp.employee_name, "max_hours": share, "status": "Active", "note": GIT_NOTE,
         }).insert(ignore_permissions=True)
 
 
-def backfill(project):
-    """Imports every existing issue (open and closed) of a project's repository. Run once per repository."""
-    import requests
-
-    repo = frappe.db.get_value("Project", project, "custom_git_repo")
-    if not repo:
-        frappe.throw(f"{project} has no GitHub repository set.")
-    ensure_phases(project)
+def _headers():
     token = _settings().get_password("github_token", raise_exception=False)
-    headers = {"Accept": "application/vnd.github+json"}
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    url = f"https://api.github.com/repos/{repo}/issues?state=all&per_page=100"
+    return headers
+
+
+def _get_all(url):
+    """Every item of a paginated GitHub list."""
+    import requests
+
+    headers = _headers()
     while url:
         r = requests.get(url, headers=headers, timeout=30)
         r.raise_for_status()
-        for issue in r.json():
-            if "pull_request" not in issue:
-                upsert_issue(repo, issue)
-                frappe.db.commit()
+        yield from r.json()
         url = r.links.get("next", {}).get("url")
 
 
-def nightly():
-    """Repairs anything a webhook missed, for every project with sync turned on."""
-    frappe.set_user(_settings().sync_user or "Administrator")
-    for p in frappe.get_all("Project", filters={"custom_git_sync_enabled": 1, "custom_git_repo": ["!=", ""]}, pluck="name"):
+def list_repos(account):
+    """The live repositories of an organisation or user (archived ones and forks left out)."""
+    import requests
+
+    headers = _headers()
+    is_org = requests.get(f"{API}/orgs/{account}", headers=headers, timeout=30).status_code == 200
+    if is_org:
+        url = f"{API}/orgs/{account}/repos?type=all&per_page=100"
+    else:
+        # The token's own account: list its private repositories too (the public listing leaves them out).
+        me = requests.get(f"{API}/user", headers=headers, timeout=30) if "Authorization" in headers else None
+        if me is not None and me.ok and me.json().get("login", "").lower() == account.lower():
+            url = f"{API}/user/repos?affiliation=owner,collaborator&visibility=all&per_page=100"
+        else:
+            url = f"{API}/users/{account}/repos?type=owner&per_page=100"
+    return [r for r in _get_all(url) if not r.get("archived") and not r.get("fork")]
+
+
+def _company():
+    return (
+        _settings().default_company
+        or frappe.db.get_value("Company", {"abbr": "ESPL"}, "name")
+        or frappe.db.get_single_value("Global Defaults", "default_company")
+    )
+
+
+def _weekday(stamp):
+    """The repository's creation date, moved to the next Monday if it fell on a weekend (projects can't start then)."""
+    if not stamp:
+        return None
+    day = get_datetime(stamp[:10]).date()
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return str(day)
+
+
+def create_project(repo):
+    """An Active project for a repository, so its issues can become tasks straight away. Starts Non-Billable with no
+    manager or budget; the approval note asks a manager to fill those in."""
+    full = repo["full_name"]
+    title = re.sub(r"[-_]+", " ", repo["name"]).strip()
+    if title == title.lower():
+        title = title[:1].upper() + title[1:]
+    if frappe.db.exists("Project", {"project_name": title}) or frappe.db.exists("Project", title):
+        title = f"{title} ({full.split('/')[0]})"
+    doc = frappe.get_doc({
+        "doctype": "Project",
+        "project_name": title,
+        "company": _company(),
+        "custom_billing_type": "Non-Billable",
+        "expected_start_date": _weekday(repo.get("created_at")),
+        "custom_git_repo": full,
+        "custom_git_sync_enabled": 1,
+        "custom_approval": "Draft",
+    })
+    doc.flags.ignore_permissions = True
+    doc.insert()
+    # Straight to Active (the approval rule would otherwise hold the issues back until a manager approves it).
+    frappe.db.set_value("Project", doc.name, {
+        "custom_approval": "Active",
+        "custom_approval_note": AUTO_NOTE.format(repo=full),
+    }, update_modified=False)
+    return doc.name
+
+
+def discover():
+    """Creates a project for every repository of the listed accounts that doesn't have one yet."""
+    accounts = [a.strip() for a in (_settings().github_accounts or "").splitlines() if a.strip()]
+    created = []
+    for account in accounts:
         try:
-            backfill(p)
+            repos = list_repos(account)
         except Exception:
-            frappe.log_error(title="Git sync: nightly backfill failed", message=frappe.get_traceback())
+            frappe.log_error(title=f"Git sync: can't list the repositories of {account}", message=frappe.get_traceback())
+            continue
+        for repo in repos:
+            if frappe.db.exists("Project", {"custom_git_repo": repo["full_name"]}):
+                continue
+            try:
+                created.append(create_project(repo))
+                frappe.db.commit()
+            except Exception:
+                frappe.db.rollback()
+                frappe.log_error(title=f"Git sync: no project created for {repo['full_name']}", message=frappe.get_traceback())
+    frappe.db.set_single_value("Git Integration Settings", "last_discovery", now_datetime())
+    frappe.db.commit()
+    return created
+
+
+def backfill(project, since=None):
+    """Imports the issues (open and closed) of a project's repository; with since, only those changed after it."""
+    repo, approval = frappe.db.get_value("Project", project, ["custom_git_repo", "custom_approval"]) or (None, None)
+    if not repo:
+        frappe.throw(f"{project} has no GitHub repository set.")
+    if approval in ("Draft", "Pending Approval"):
+        frappe.throw(f"{project} is {approval}. Approve it (Active) first; tasks can only be added to Active projects.")
+    ensure_phases(project)
+    started = now_datetime()
+    url = f"{API}/repos/{repo}/issues?state=all&per_page=100" + (f"&since={since}" if since else "")
+    count = 0
+    for issue in _get_all(url):
+        if "pull_request" in issue:
+            continue
+        try:
+            upsert_issue(repo, issue)
+            frappe.db.commit()
+            count += 1
+        except Exception:
+            # One bad issue (say its estimate is over the budget) mustn't stop the rest.
+            frappe.db.rollback()
+            frappe.log_error(title=f"Git sync: {repo}#{issue.get('number')} not synced", message=frappe.get_traceback())
+    frappe.db.set_value("Project", project, "custom_git_last_sync", started, update_modified=False)
+    frappe.db.commit()
+    return count
+
+
+def _synced_projects():
+    return frappe.get_all(
+        "Project",
+        filters={"custom_git_sync_enabled": 1, "custom_git_repo": ["!=", ""],
+                 "custom_approval": ["not in", ["Draft", "Pending Approval"]]},
+        fields=["name", "custom_git_last_sync"],
+    )
+
+
+def _run(full):
+    frappe.set_user(_settings().sync_user or "Administrator")
+    created = discover()
+    for p in _synced_projects():
+        since = None
+        if not full and p.custom_git_last_sync:
+            # A day's overlap covers the server's timezone and anything a run missed; re-syncing is harmless.
+            since = (get_datetime(p.custom_git_last_sync) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            backfill(p.name, since=since)
+        except Exception:
+            frappe.log_error(title=f"Git sync: {p.name} sync failed", message=frappe.get_traceback())
+    return created
+
+
+def hourly():
+    """New repositories become projects; issues changed since the last run are synced (a new project gets all)."""
+    return _run(full=False)
+
+
+def nightly():
+    """Full re-read of every synced repository, to repair anything a webhook or hourly run missed."""
+    return _run(full=True)

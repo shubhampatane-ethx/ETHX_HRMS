@@ -30,3 +30,11 @@ def webhook():
             enqueue_after_commit=True,
         )
     return {"ok": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def sync_now():
+    """Runs the hourly job now: new repositories become projects, recent issue changes are synced."""
+    frappe.only_for(("System Manager", "Projects Manager", "HR Manager"))
+    frappe.enqueue("git_sync.sync.hourly", queue="long", timeout=3600, job_id="git_sync_hourly", deduplicate=True)
+    return {"queued": True}

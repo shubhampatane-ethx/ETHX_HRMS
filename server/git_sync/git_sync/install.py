@@ -5,6 +5,7 @@ CUSTOM_FIELDS = {
     "Project": [
         {"fieldname": "custom_git_repo", "label": "GitHub Repository", "fieldtype": "Data", "unique": 1, "description": "owner/repo, e.g. acme/billing-api"},
         {"fieldname": "custom_git_sync_enabled", "label": "Sync GitHub Issues", "fieldtype": "Check", "default": "0"},
+        {"fieldname": "custom_git_last_sync", "label": "Last GitHub Sync", "fieldtype": "Datetime", "read_only": 1},
     ],
     "Task": [
         {"fieldname": "custom_git_repo", "label": "Git Repository", "fieldtype": "Data", "read_only": 1},

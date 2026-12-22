@@ -1,0 +1,76 @@
+{
+ "actions": [],
+ "creation": "2026-12-16 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "github_accounts",
+  "default_company",
+  "webhook_secret",
+  "github_token",
+  "sync_user",
+  "last_discovery"
+ ],
+ "fields": [
+  {
+   "fieldname": "github_accounts",
+   "fieldtype": "Small Text",
+   "label": "GitHub Accounts",
+   "description": "One organisation or user per line, e.g. ETHX-Softcon. Every repository there (not archived, not a fork) gets a project, and its issues become tasks. Checked every hour."
+  },
+  {
+   "fieldname": "default_company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "label": "Company for New Projects",
+   "description": "Blank = the company with abbreviation ESPL, else the default company"
+  },
+  {
+   "fieldname": "webhook_secret",
+   "fieldtype": "Password",
+   "label": "Webhook Secret",
+   "reqd": 1
+  },
+  {
+   "fieldname": "github_token",
+   "fieldtype": "Password",
+   "label": "GitHub Token",
+   "description": "Fine-grained, read-only: Issues and Metadata. Needed for private repositories and for the hourly check (60 requests an hour without one)."
+  },
+  {
+   "fieldname": "sync_user",
+   "fieldtype": "Link",
+   "label": "Sync User",
+   "options": "User",
+   "description": "Blank = Administrator. Must be an Administrator, System Manager or HR user to assign tasks."
+  },
+  {
+   "fieldname": "last_discovery",
+   "fieldtype": "Datetime",
+   "label": "Last Checked for New Repositories",
+   "read_only": 1
+  }
+ ],
+ "issingle": 1,
+ "modified": "2026-12-16 19:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Git Sync",
+ "name": "Git Integration Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 0,
+   "print": 0,
+   "read": 1,
+   "report": 0,
+   "role": "System Manager",
+   "share": 0,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "track_changes": 1
+}
