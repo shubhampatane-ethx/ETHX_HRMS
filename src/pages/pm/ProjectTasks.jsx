@@ -47,7 +47,10 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
   const nonBillable = project.custom_billing_type === "Non-Billable";
   // The project's phases are the sections, in order. Within a section open tasks come first, finished ones below.
   // Cancelled tasks are not shown. Tasks with no phase (manual ones, older GitHub milestones) go under "Other tasks".
-  const visible = list.filter((t) => t.status !== "Cancelled");
+  // GitHub issues that are closed are not shown either (their history stays in ERPNext).
+  const closedIssue = (t) => Boolean(t.custom_git_key) && t.status === "Completed";
+  const hiddenClosed = list.filter((t) => !Number(t.is_group) && closedIssue(t)).length;
+  const visible = list.filter((t) => t.status !== "Cancelled" && !closedIssue(t));
   const byOpen = (items) => [...items.filter((t) => t.status !== "Completed"), ...items.filter((t) => t.status === "Completed")];
   const phaseGroups = PROJECT_PHASES.map((subject) => {
     const group = list.find((t) => Number(t.is_group) === 1 && t.subject === subject);
@@ -81,6 +84,7 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
           </div>
         ) : (
           <div className="space-y-5">
+            {hiddenClosed > 0 && <p className="text-[11.5px] text-[var(--color-text-muted)]">{hiddenClosed} closed GitHub issue{hiddenClosed === 1 ? "" : "s"} not shown.</p>}
             {taskGroups.map(([label, items]) => (
               <div key={label}>
                 <h4 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{label} <span className="ml-1 font-normal text-[var(--color-text-faint)]">{items.length}</span></h4>
