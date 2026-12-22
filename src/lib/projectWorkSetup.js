@@ -89,10 +89,9 @@ if proj and is_alloc:
     alloc_changed = dates_changed or doc.has_value_changed("description")
     if who and alloc_changed and doc.status not in ("Completed", "Cancelled"):
         limit = frappe.utils.flt(frappe.db.get_single_value("ETHX Project Settings", "daily_hour_limit")) or 8
-        allow_over = frappe.utils.cint(frappe.db.get_single_value("ETHX Project Settings", "allow_over_allocation"))
         mine = pct_of(text, limit)
-        if mine <= 0 or mine > 100:
-            frappe.throw("An allocation must be more than 0% and at most 100% of a day.")
+        if mine <= 0:
+            frappe.throw("An allocation must be more than 0 hours a day.")
         found = frappe.get_all("Task", filters={"description": ["like", "%Assignee: " + who + "%"], "status": ["not in", ["Completed", "Cancelled"]], "name": ["!=", doc.name or ""], "exp_start_date": ["<=", doc.exp_end_date], "exp_end_date": [">=", doc.exp_start_date]}, fields=["name", "project", "description", "exp_start_date", "exp_end_date"])
         others = []
         for o in found:
@@ -101,23 +100,6 @@ if proj and is_alloc:
         for o in others:
             if o.project == doc.project:
                 frappe.throw("This person is already allocated to this project from " + frappe.utils.formatdate(o.exp_start_date) + " to " + frappe.utils.formatdate(o.exp_end_date) + " (" + o.name + "). Edit that allocation instead.")
-        points = [str(doc.exp_start_date)]
-        for o in others:
-            if str(o.exp_start_date) > str(doc.exp_start_date):
-                points.append(str(o.exp_start_date))
-        worst = 0
-        worst_at = str(doc.exp_start_date)
-        for p in points:
-            total = mine
-            for o in others:
-                if str(o.exp_start_date) <= p and str(o.exp_end_date) >= p:
-                    total = total + pct_of(o.description, limit)
-            if total > worst:
-                worst = total
-                worst_at = p
-        if worst > 100.01:
-            if not (allow_over and line_of(text, "Override")):
-                frappe.throw("This would allocate the person " + str(round(worst)) + "% of their day on " + frappe.utils.formatdate(worst_at) + " (more than 100% across their projects). Lower the %, change the dates" + (", or record a reason to over-allocate." if allow_over else "."))
     # Releasing an allocation releases the task assignments under it.
     if doc.has_value_changed("status") and doc.status in ("Completed", "Cancelled") and not doc.is_new():
         for r in frappe.get_all("ETHX Task Assignment", filters={"allocation": doc.name, "status": "Active"}, pluck="name"):
@@ -162,18 +144,9 @@ if doc.status == "Active":
         frappe.throw("The allocation ends before the task starts.")
     if task.exp_end_date and alloc.exp_start_date and str(alloc.exp_start_date) > str(task.exp_end_date):
         frappe.throw("The allocation starts after the task ends.")
-    if frappe.utils.flt(doc.max_hours) <= 0:
-        frappe.throw("Set the maximum hours for this person on the task.")
-    planned = frappe.utils.flt(task.expected_time)
-    if planned <= 0:
-        frappe.throw("Set the task's planned hours first - the caps on a task must fit inside them.")
-    used = 0
-    for r in frappe.get_all("ETHX Task Assignment", filters={"task": doc.task, "status": ["!=", "Released"], "name": ["!=", doc.name or ""]}, fields=["allocation", "status", "max_hours"]):
+    for r in frappe.get_all("ETHX Task Assignment", filters={"task": doc.task, "status": ["!=", "Released"], "name": ["!=", doc.name or ""]}, fields=["allocation", "status"]):
         if r.allocation == doc.allocation and r.status == "Active":
-            frappe.throw("This person is already assigned to this task. Change their cap there instead.")
-        used = used + frappe.utils.flt(r.max_hours)
-    if used + frappe.utils.flt(doc.max_hours) > planned + 0.001:
-        frappe.throw("The caps on " + task.subject + " would add up to " + str(round(used + frappe.utils.flt(doc.max_hours), 1)) + " h, over its " + str(planned) + " planned hours (" + str(round(used, 1)) + " h already given). Lower the cap or raise the task's planned hours.")
+            frappe.throw("This person is already assigned to this task. Change their hours there instead.")
 if doc.status == "Completed" and not doc.completed_on:
     doc.completed_on = frappe.utils.nowdate()
 `;

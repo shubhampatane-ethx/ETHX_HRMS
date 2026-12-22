@@ -18,8 +18,7 @@ import { composeDescription, csvCell, csvToEntries, DAY_MINUTES, getEntriesBetwe
 import { confirmDialog, notify } from "../../components/ui/dialogs";
 import { getProjectRules } from "../../lib/projectFlow";
 import { getMyTasks } from "../../lib/projectTasks";
-import { getMyTime } from "../../lib/projectTime";
-import { AdjustmentModal, CapRequestModal } from "../../components/TimeRequests";
+import { AdjustmentModal } from "../../components/TimeRequests";
 
 /** Review state pill: Draft / Returned / Pending Review / Approved (+ ERPNext's own status when it says more). */
 export function ReviewPill({ review }) {
@@ -427,15 +426,10 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     return [...new Set(r.map((x) => parseWorkNote(x.description, { project: x.project }).project).filter(Boolean))];
   }, [recentNames.join(","), editable]);
   const assigned = useAsync(() => (editable ? getMyAssignments(employee.user_id, from, to, employee.name) : Promise.resolve([])), [emp, from, editable]);
-  // Project & time rules (daily limit, future dates, work note), my project tasks and the hours used on each.
+  // Project & time rules (future dates, work note) and my project tasks. No hour caps: everything together stays under DAY_CAP (24 h).
   const rules = useAsync(getProjectRules, []);
-  // Billable projects take at most the daily limit (8 h by default) a day; non-billable time fills the rest of the day,
-  // and everything together stays under DAY_CAP (24 h).
-  const billableLimit = Number(rules.data?.daily_hour_limit) || 8;
   const DAY_CAP = 24;
   const myTasks = useAsync(() => getMyTasks().catch(() => []), []);
-  const myTime = useAsync(() => (editable ? getMyTime() : Promise.resolve(null)), [editable]);
-  const [capIssue, setCapIssue] = useState(null);
   const [adjusting, setAdjusting] = useState(null);
   const allTasks = useMemo(() => [...tasks, ...(myTasks.data || []).map((a) => ({ name: a.task, subject: a.taskDoc.subject, project: a.project }))], [tasks, myTasks.data]);
   const nonBillable = (projectId) => (projects.data || []).some((p) => p.name === projectId && p.custom_billing_type === "Non-Billable");
@@ -626,7 +620,6 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
       const elsewhereBillable = d.logged?.billable || 0;
       const where = d.logged ? ` (${fmt(d.logged.hours)} h already in ${d.logged.sheets.join(", ")})` : "";
       if (total + elsewhere > DAY_CAP) return { error: `${dmy(d.date)} would have ${fmt(total + elsewhere)} h, over the ${DAY_CAP} h a day limit${where}.` };
-      if (billable + elsewhereBillable > billableLimit) return { error: `${dmy(d.date)} would have ${fmt(billable + elsewhereBillable)} h on billable projects, over the ${fmt(billableLimit)} h a day billable limit${where}.` };
       if (rules.data && !Number(rules.data.allow_future_entries) && d.future) return { error: `${dmy(d.date)} hasn't happened yet - time can only be entered for past days and today.` };
       const slots = slotDay(d.date, entries.map((r) => r.hours[d.date]), d.logged?.end || 0);
       if (slots.error) return { error: `${dmy(d.date)}: ${slots.error}.` };
@@ -656,9 +649,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     if (!built.logs.length) return setErr("Enter hours for at least one day.");
     if (built.onLeave.length && !(await confirmDialog(`You entered hours on leave day(s): ${built.onLeave.join(", ")}. Save anyway?`))) return;
     if (submit && !submitOpen) return setErr(`You can submit this week from Saturday ${dMy(weekEnd(ws))}. Until then, save it as a draft.`);
-    setCapIssue(null);
     if (submit && myTasks.data) {
-      const onTask = {};
       for (const r of rows.filter((x) => rowTotal(x) > 0)) {
         const projectId = resolveProject(r.project);
         if (r.task === REVIEW_TASK) continue;
@@ -668,14 +659,6 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
         const a = mine.find((x) => x.task === taskId);
         if (!a) return setErr(`On ${r.project}, choose one of your tasks in Job/Module: ${mine.filter((x) => x.status === "Active").map((x) => x.taskDoc.subject).join(", ") || "you have no active tasks there"}.`);
         if (a.status === "Released") return setErr(`You've been released from ${a.taskDoc.subject} - its hours can't be submitted.`);
-        onTask[a.name] = { a, hours: (onTask[a.name]?.hours || 0) + rowTotal(r) };
-      }
-      for (const { a, hours } of Object.values(onTask)) {
-        const used = myTime.data?.usage?.[a.name]?.used || 0;
-        if (used + hours > Number(a.max_hours) + 0.001) {
-          setCapIssue({ a, used, need: used + hours - Number(a.max_hours) });
-          return setErr(`Over your cap on ${a.taskDoc.subject}: ${fmt(used + hours)} h of ${fmt(a.max_hours)} h (${fmt(used)} h already submitted). Lower the hours, or request a cap extension.`);
-        }
       }
     }
     if (submit && !(await confirmDialog(`Submit the week ${periodLabel(ws, " to ")} (${fmt(weekTotal)} h) for approval? You won't be able to edit it unless it's returned to you.`))) return;
@@ -847,7 +830,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-[var(--color-border-strong)] bg-[var(--color-surface-2)] text-[var(--color-text)]">
-                  <td className="px-2 py-2 text-left" colSpan={3}><span className="font-semibold">Billable</span> <span className="text-[11.5px] text-[var(--color-text-muted)]">· up to {fmt(billableLimit)} h a day</span></td>
+                  <td className="px-2 py-2 text-left" colSpan={3}><span className="font-semibold">Billable</span> </td>
                   {days.map((d) => <td key={d.date} className="px-2 py-2 text-center tabular-nums">{fmt(billOn(d.date))}</td>)}
                   <td className="px-2 py-2 text-right font-semibold tabular-nums">{fmt(billWeek)}</td>
                   <td colSpan={editable ? 6 : 5} />
@@ -881,8 +864,6 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
       {editable && assignments.length > 0 && <p className="text-[11.5px] text-[var(--color-text-muted)]">Assigned this week: {assignments.map((a) => `${labelOf(a.project)} as ${a.role} (${a.hoursPerDay} h/day, ETA ${dmy(a.eta)})`).join(" · ")}</p>}
       {info && <Notice tone="info">{info}</Notice>}
       {err && <Notice>{err}</Notice>}
-      {capIssue && <div className="flex justify-end"><Button type="button" variant="secondary" onClick={() => setCapIssue({ ...capIssue, open: true })}>Request Cap Extension</Button></div>}
-      {capIssue?.open && <CapRequestModal assignment={capIssue.a.name} subject={capIssue.a.taskDoc.subject} cap={capIssue.a.max_hours} used={capIssue.used} need={capIssue.need} onClose={() => setCapIssue({ ...capIssue, open: false })} onSaved={(m) => { setCapIssue(null); setErr(""); notify({ tone: "success", title: m }); }} />}
       {adjusting && <AdjustmentModal timesheet={sheet.name} label={[adjusting.project, adjusting.task].filter(Boolean).join(" · ")} entries={Object.values(adjusting.lines || {}).flat().filter((x) => x.status === "Approved" && x.detail)} onClose={() => setAdjusting(null)} onSaved={(m) => { setAdjusting(null); notify({ tone: "success", title: m }); }} />}
 
       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">

@@ -20,7 +20,7 @@ import { notify } from "../../components/ui/dialogs";
 
 const PROJECT_FIELDS = ["name", "project_name", "status", "expected_start_date", "expected_end_date", "percent_complete", "company", "custom_project_manager", "owner", "custom_stage", "actual_time", "actual_start_date", "priority"];
 // Setup & approval fields (projectFlowSetup.js); asked for first, and left out on a site where setup hasn't run yet.
-const FLOW_FIELDS = ["customer", "custom_project_code", "custom_approval", "custom_billing_type", "custom_rate", "custom_rate_currency", "custom_budget_hours", "custom_approval_note", "custom_approved_by", "custom_approved_on", "custom_other_managers"];
+const FLOW_FIELDS = ["customer", "custom_project_code", "custom_approval", "custom_billing_type", "custom_rate", "custom_rate_currency", "custom_budget_hours", "custom_max_hours_per_day", "custom_approval_note", "custom_approved_by", "custom_approved_on", "custom_other_managers"];
 const loadProjects = () => listTry("Project", { fields: [...PROJECT_FIELDS, ...FLOW_FIELDS], orderBy: "modified desc" }, PROJECT_FIELDS)
   .catch(() => listTry("Project", { fields: PROJECT_FIELDS, orderBy: "modified desc" }, ["name", "project_name", "status", "expected_end_date", "company"]));
 const loadEmployees = () => listTry("Employee", { filters: [["status", "=", "Active"]], fields: ["name", "employee_name", "user_id", "department", "designation", "company", "date_of_joining", "custom_is_contractor"], orderBy: "employee_name asc" }, ["name", "employee_name", "user_id", "company", "date_of_joining"]);
@@ -152,7 +152,10 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
     project_name: p.project_name || "", custom_project_code: p.custom_project_code || "", customer: p.customer || "", company: p.company || "",
     custom_project_manager: p.custom_project_manager || user.email, expected_start_date: p.expected_start_date || workdayFrom(isoDate()), expected_end_date: p.expected_end_date || "",
     custom_budget_hours: p.custom_budget_hours || "", custom_billing_type: p.custom_billing_type || "", custom_rate: p.custom_rate || "", custom_rate_currency: p.custom_rate_currency || "INR",
+    custom_max_hours_per_day: p.custom_max_hours_per_day || "",
   });
+  // Only the Administrator can set the optional daily cap per person on a project.
+  const isAdmin = hasPermission(user, "dashboard.admin");
   // A project can have several managers; the first is the main one (shown first, gets approval notifications).
   const startPms = p.name ? managersOf(p) : [user.email];
   const [pms, setPms] = useState(startPms);
@@ -180,6 +183,8 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
         custom_project_manager: pms[0] || user.email, expected_start_date: f.expected_start_date || null, expected_end_date: f.expected_end_date || null,
         custom_budget_hours: Number(f.custom_budget_hours) || 0, custom_billing_type: f.custom_billing_type || null,
         custom_rate: tm ? Number(f.custom_rate) || 0 : 0, custom_rate_currency: tm ? f.custom_rate_currency || null : null,
+        // Admin only (the server refuses it from anyone else); 0 means no cap.
+        ...(isAdmin ? { custom_max_hours_per_day: Number(f.custom_max_hours_per_day) || 0 } : {}),
       };
       const name = await saveProject(p.name, doc, { submit });
       // Managers other than the creator get access to this project (and only this one); the server gives them the workspace.
@@ -234,6 +239,7 @@ function ProjectModal({ project, employees, onClose, onSaved }) {
           <DateField label="Planned Start" value={f.expected_start_date} onChange={(v) => setF({ ...f, expected_start_date: v })} />
           <DateField label="Planned End" value={f.expected_end_date} onChange={(v) => setF({ ...f, expected_end_date: v })} />
           <Field label="Total Hours Allocated"><input type="number" min="0" step="0.5" className={inputCls} value={f.custom_budget_hours} onChange={set("custom_budget_hours")} /></Field>
+          {isAdmin && <Field label="Max Hours a Day per Person" hint="Optional, set by the Administrator. Blank = no cap on how many hours one person logs on this project in a day."><input type="number" min="0" max="24" step="0.5" className={inputCls} value={f.custom_max_hours_per_day} onChange={set("custom_max_hours_per_day")} /></Field>}
         </div>
         <p className={`text-[11px] ${f.expected_start_date && !isWorkday(f.expected_start_date) ? "font-medium text-[var(--color-red-hover)]" : "text-[var(--color-text-faint)]"}`}>{f.expected_start_date && !isWorkday(f.expected_start_date) ? "Saturday and Sunday can't be a start date - choose a weekday." : "Projects can start on any weekday, Monday to Friday."}</p>
         <p className="text-[11px] text-[var(--color-text-faint)]">{f.custom_billing_type === "Non-Billable" ? "Non-billable: tracked by tasks and deliverables, without timesheets or billing. Total hours allocated are for planning." : f.custom_billing_type === "Fixed Price" ? "Fixed Price: weekly timesheets; billing follows the agreed milestones." : tm ? "Time & Material: weekly timesheets; billing is approved hours × the hourly rate." : "Save as Draft keeps the project editable. Submit for Approval needs every detail; an Admin, HR Manager or Project Manager then activates it."}</p>
@@ -404,10 +410,8 @@ export function QuickAssign({ email, onClose, onSaved }) {
 
 export function AssignModal({ init, projects, employees, roles, active, history, onClose, onSaved, onAdded }) {
   const edit = init.edit;
-  // 100% = the Administrator's daily hour limit (8 h unless changed in Admin › Settings).
-  const rules = useAsync(getProjectRules, []);
-  const limit = Number(rules.data?.daily_hour_limit) || 8;
-  const allowOver = Number(rules.data?.allow_over_allocation) === 1;
+  // Shares of the day are shown against a standard 8 h day. There is no cap on how many hours a person works across projects.
+  const limit = 8;
   const [added, setAdded] = useState([]);
   const lastDay = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
   // A new assignment runs to the project's end date by default (month end when the project has none), and starts
@@ -453,7 +457,7 @@ export function AssignModal({ init, projects, employees, roles, active, history,
 
   // Capacity on every overlapping date, across the person's other projects (the server checks the same).
   const cap = f.email && f.start && f.eta ? capacityCheck(active, f.email, f.start, f.eta, pct, edit?.name) : { worst: pct, at: f.start, others: [] };
-  const over = cap.worst > 100.01;
+  const over = false; // no cap across projects; the notice below still lists the other projects
   const sameProject = cap.others.find((a) => a.project === f.project);
 
   async function submit(e, again = false) {
@@ -464,10 +468,8 @@ export function AssignModal({ init, projects, employees, roles, active, history,
     if (f.eta < f.start) return setErr("The ETA can't be before the start date.");
     if (isWeekendDay(f.start)) return setErr(weekendMsg("An assignment's start date"));
     if (joining && f.start < joining) return setErr(`${member?.employee_name || f.email} joins on ${dmy(joining)}. The assignment can't start before their date of joining.`);
-    if (!(hours > 0 && hours <= limit)) return setErr(`Hours per day must be more than 0 and at most ${limit} h (a full working day).`);
+    if (!(hours > 0 && hours <= 24)) return setErr("Hours per day must be more than 0 and at most 24 h.");
     if (sameProject) return setErr(`${member?.employee_name || f.email} is already allocated to this project from ${dmy(sameProject.start)} to ${dmy(sameProject.eta)}. Edit that allocation instead.`);
-    if (over && !allowOver) return setErr(`This would allocate ${member?.employee_name || f.email} ${asHours(cap.worst)} a day on ${dmy(cap.at)} - more than ${limit} h across their projects. Lower the hours or change the dates.`);
-    if (over && !f.override.trim()) return setErr(`Over-allocation (${asHours(cap.worst)} on ${dmy(cap.at)}) needs a reason.`);
     // Any role can be typed; one that matches a listed role (any case) uses that spelling.
     const typedRole = f.role.trim().replace(/s+/g, " ");
     const knownRole = roles.find((r) => String(r.role_name).toLowerCase() === typedRole.toLowerCase());
@@ -548,7 +550,6 @@ export function AssignModal({ init, projects, employees, roles, active, history,
         <p className="text-[12px] text-[var(--color-text-muted)]">About <b className="text-[var(--color-text)]">{days}</b> working day(s) · <b className="text-[var(--color-text)]">{(days * hours).toFixed(1)} h</b> in total. Their monthly timesheet fills these days automatically.</p>
         {cap.others.length > 0 && !sameProject && <Notice tone={over ? "warning" : "info"}>{member?.employee_name || "This person"} is also on {cap.others.map((a) => `${a.projectName || a.project} (${a.hoursPerDay || asHours(a.allocationPct)} h/day)`).join(", ")} in that period. With this allocation their busiest day is {asHours(cap.worst)}{over ? ` on ${dmy(cap.at)} - over ${limit} h.` : "."}</Notice>}
         {sameProject && <Notice>{member?.employee_name || "This person"} is already allocated to this project in that period ({dmy(sameProject.start)} – {dmy(sameProject.eta)}). Edit that allocation instead.</Notice>}
-        {over && allowOver && <Field label="Reason for Over-Allocation"><textarea rows={2} required className={inputCls} value={f.override} onChange={(e) => setF({ ...f, override: e.target.value })} placeholder="e.g. Two-week overlap during handover, agreed with both project managers" /></Field>}
         {err && <Notice>{err}</Notice>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>{added.length ? "Close" : "Cancel"}</Button>

@@ -1,6 +1,7 @@
 """Turns GitHub issues into ERPNext tasks.
 
-One issue = one leaf Task under its milestone (or "Backlog"), keyed by "owner/repo#number" so repeated events never
+One issue = one leaf Task under its project phase (from a "phase N" label or milestone), else its milestone, else
+"Backlog". Keyed by "owner/repo#number" so repeated events never
 duplicate it. Assignees on GitHub get an ETHX Task Assignment capped at the task's planned hours, but only when they
 are allocated to the project (the same rule the timesheet uses). Billable follows the project's billing type.
 """
@@ -13,6 +14,51 @@ TASK_ASSIGNMENT = "ETHX Task Assignment"
 BACKLOG = "Backlog"
 PRIORITY = {"type:bug": "High", "type:feature": "Medium", "type:docs": "Low"}
 ESTIMATE = re.compile(r"estimate\s*\(hours\)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?)", re.I)
+
+# The project's phases (same list as src/lib/projectPhases.js). An issue joins a phase when one of its labels or its
+# milestone says "phase 0" to "phase 5" (e.g. "phase-2", "Phase 2: Development"). Each phase is a group task.
+PHASES = [
+    "Phase 0 - Requirement Gathering & Planning",
+    "Phase 1 - Solution Design & Architecture",
+    "Phase 2 - Development & Execution",
+    "Phase 3 - Testing & Quality Assurance",
+    "Phase 4 - Deployment & Go-Live",
+    "Phase 5 - Services & Maintenance",
+]
+PHASE_WORD = re.compile(r"phase\s*[-_ ]?\s*([0-5])\b", re.I)
+
+# When an issue has no phase label or milestone, its title and description are read for these words. The first phase
+# whose words appear wins; an issue that matches none is development work, Phase 2.
+PHASE_WORDS = [
+    (4, r"\b(deploy\w*|go-live|go live|release|migration|production|rollout)\b"),
+    (3, r"\b(testing|test cases?|regression|qa|uat|verify|validation)\b"),
+    (1, r"\b(design|architecture|schema|blueprint|diagram)\b"),
+    (0, r"\b(requirements?|scope|estimate|proposal|feasibility)\b"),
+    (5, r"\b(maintenance|monitor\w*|support|optimi[sz]\w*)\b"),
+]
+DEFAULT_PHASE = 2
+
+
+def phase_of(labels, milestone, title="", body=""):
+    """The phase an issue belongs to: its label, then its milestone, then its words, else Phase 2."""
+    for text in list(labels) + [milestone or ""]:
+        m = PHASE_WORD.search(text or "")
+        if m:
+            return PHASES[int(m.group(1))]
+    words = f"{title or ''} {body or ''}".lower()
+    for number, pattern in PHASE_WORDS:
+        if re.search(pattern, words):
+            return PHASES[number]
+    return PHASES[DEFAULT_PHASE]
+
+
+def ensure_phases(project):
+    """Creates the six phase group tasks on a project that doesn't have them yet."""
+    for subject in PHASES:
+        if not frappe.db.exists("Task", {"project": project, "is_group": 1, "subject": subject}):
+            group = frappe.get_doc({"doctype": "Task", "project": project, "subject": subject, "is_group": 1})
+            group.flags.ignore_permissions = True
+            group.insert()
 
 
 def _settings():
@@ -57,7 +103,7 @@ def upsert_issue(repo, issue):
     task.update({
         "subject": f"#{number} {issue.get('title', '')}"[:140],
         "project": project.name,
-        "parent_task": parent_for(project.name, milestone),
+        "parent_task": parent_for(project.name, phase_of(labels, milestone, issue.get("title", ""), body)),
         "is_group": 0,
         "status": _status(closed, reason, logins),
         "priority": next((PRIORITY[l] for l in labels if l in PRIORITY), "Medium"),
@@ -163,6 +209,7 @@ def backfill(project):
     repo = frappe.db.get_value("Project", project, "custom_git_repo")
     if not repo:
         frappe.throw(f"{project} has no GitHub repository set.")
+    ensure_phases(project)
     token = _settings().get_password("github_token", raise_exception=False)
     headers = {"Accept": "application/vnd.github+json"}
     if token:

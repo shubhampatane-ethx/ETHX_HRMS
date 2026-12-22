@@ -43,6 +43,7 @@ export const PROJECT_FLOW_FIELDS = [
   { dt: "Project", fieldname: "custom_rate", label: "Hourly Rate", fieldtype: "Currency", options: "custom_rate_currency", depends_on: "eval:doc.custom_billing_type=='Time & Material'", insert_after: "custom_billing_type" },
   { dt: "Project", fieldname: "custom_rate_currency", label: "Rate Currency", fieldtype: "Link", options: "Currency", depends_on: "eval:doc.custom_billing_type=='Time & Material'", insert_after: "custom_rate" },
   { dt: "Project", fieldname: "custom_budget_hours", label: "Total Hours Allocated", fieldtype: "Float", insert_after: "custom_rate_currency" },
+  { dt: "Project", fieldname: "custom_max_hours_per_day", label: "Max Hours a Day per Person (Admin)", fieldtype: "Float", insert_after: "custom_budget_hours" },
   { dt: "Project", fieldname: "custom_approval_note", label: "Approval Note", fieldtype: "Small Text", insert_after: "custom_budget_hours" },
   { dt: "Project", fieldname: "custom_approved_by", label: "Approved By", fieldtype: "Link", options: "User", read_only: 1, insert_after: "custom_approval_note" },
   { dt: "Project", fieldname: "custom_approved_on", label: "Approved On", fieldtype: "Datetime", read_only: 1, insert_after: "custom_approved_by" },
@@ -118,7 +119,16 @@ if doc.project and doc.is_new():
         frappe.throw("Project " + doc.project + " is " + st + ". Tasks and allocations can be added once it is approved and Active.")
 `;
 
+// The optional daily hour cap per person on a project is set by the Administrator only.
+const CAP_ADMIN_ONLY = `
+if doc.has_value_changed("custom_max_hours_per_day"):
+    roles = frappe.get_all("Has Role", filters={"parent": frappe.session.user, "parenttype": "User"}, pluck="role")
+    if not (frappe.session.user == "Administrator" or "System Manager" in roles):
+        frappe.throw("Only the Administrator can set a project's daily hour cap per person.")
+`;
+
 export const PROJECT_FLOW_SCRIPTS = [
   { name: "ETHX - Project approval", script_type: "DocType Event", reference_doctype: "Project", doctype_event: "Before Save", script: PROJECT_APPROVAL, what: "Projects go Draft → Pending Approval (only when complete) → Active (approved by an Admin, HR Manager or Project Manager); returning to draft needs a reason" },
+  { name: "ETHX - Project hour cap is admin only", script_type: "DocType Event", reference_doctype: "Project", doctype_event: "Before Save", script: CAP_ADMIN_ONLY, what: "Only the Administrator can set or change a project's daily hour cap per person" },
   { name: "ETHX - Work on active projects only", script_type: "DocType Event", reference_doctype: "Task", doctype_event: "Before Insert", script: ACTIVE_ONLY, what: "Tasks and team allocations can only be added to Active projects" },
 ];

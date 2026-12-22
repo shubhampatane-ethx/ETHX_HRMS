@@ -1,14 +1,11 @@
-// Project & Time Management, stage 3 (installed from Admin › ERPNext Setup): billable time against caps.
-//   - Submitting a timesheet checks every entry: the daily hour limit and future-date rule (Admin › Settings), no time
+// Project & Time Management, stage 3 (installed from Admin › ERPNext Setup): time on projects.
+//   - Submitting a timesheet checks every entry: no more than 24 h in a day in total, the future-date rule, no time
 //     on non-billable or not-yet-active projects, the person is allocated to the project that day, and when they have
 //     tasks on that project the entry is on one of their tasks.
-//   - Caps: hours on a task can't pass the person's maximum. Used hours are the task's hours on their submitted
-//     timesheets (pending and approved) - a returned timesheet is cancelled, so its hours are released, and a line is
-//     only ever counted once however often it is reviewed.
-//   - Cap Extension Request: the person asks for extra hours with a reason; the project's manager approves (the cap
-//     grows, and the task's planned hours too if needed, within the project budget) or rejects it with a reason.
-//   - Adjustment Request: a change to approved hours, with a reason; on approval the daily limit and cap are checked
-//     again, the line is changed and the change is recorded on the timesheet.
+//   - No hour caps for people. A project can have an optional daily cap per person (set by the Administrator on the
+//     project); when it is set, one person's hours on that project in a day can't pass it.
+//   - Adjustment Request: a change to approved hours, with a reason; on approval the change is recorded on the timesheet.
+//   - (Cap Extension Requests are no longer raised from the app; the old server APIs remain installed.)
 import { TASK_ASSIGNMENT } from "./projectWorkSetup";
 
 export const CAP_REQUEST = "ETHX Cap Request";
@@ -108,7 +105,6 @@ sees_all = user == "Administrator" or "System Manager" in held or "HR Manager" i
 
 // Every entry is checked when the timesheet is submitted (drafts can be saved freely and are checked then).
 const TIME_ENTRY_RULES = `${HELPERS}
-limit = frappe.utils.flt(frappe.db.get_single_value("ETHX Project Settings", "daily_hour_limit")) or 8
 allow_future = frappe.utils.cint(frappe.db.get_single_value("ETHX Project Settings", "allow_future_entries"))
 today = frappe.utils.nowdate()
 user_id = frappe.db.get_value("Employee", doc.employee, "user_id") or ""
@@ -116,14 +112,13 @@ keys = [doc.employee]
 if user_id:
     keys.append(user_id)
 days = {}
-bill_days = {}
-on_task = {}
+proj_days = {}
 checked = {}
 for log in doc.time_logs:
     day = str(log.from_time)[:10]
     days[day] = days.get(day, 0) + frappe.utils.flt(log.hours)
-    if log.is_billable:
-        bill_days[day] = bill_days.get(day, 0) + frappe.utils.flt(log.hours)
+    if log.project:
+        proj_days[log.project + "|" + day] = proj_days.get(log.project + "|" + day, 0) + frappe.utils.flt(log.hours)
     if not allow_future and day > today:
         frappe.throw("Row " + str(log.idx) + ": " + frappe.utils.formatdate(day) + " is in the future. Time can only be entered for days that have happened.")
     if not log.project:
@@ -157,21 +152,22 @@ for log in doc.time_logs:
             frappe.throw("Row " + str(log.idx) + ": choose one of your tasks on " + (frappe.db.get_value("Project", log.project, "project_name") or log.project) + " for these hours.")
         if hit.status == "Released":
             frappe.throw("Row " + str(log.idx) + ": you've been released from " + (frappe.db.get_value("Task", hit.task, "subject") or hit.task) + ".")
-        on_task[hit.name] = on_task.get(hit.name, 0) + frappe.utils.flt(log.hours)
 for day in days:
     other_total, other_billable = day_totals(doc.employee, day, doc.name)
     total = days[day] + other_total
-    billable = bill_days.get(day, 0) + other_billable
     if total > 24 + 0.001:
         frappe.throw(frappe.utils.formatdate(day) + " would have " + str(round(total, 2)) + " h logged, over the 24 h a day limit.")
-    if billable > limit + 0.001:
-        frappe.throw(frappe.utils.formatdate(day) + " would have " + str(round(billable, 2)) + " h on billable projects, over the " + str(limit) + " h a day billable limit.")
-for name in on_task:
-    m = frappe.db.get_value("${TASK_ASSIGNMENT}", name, ["task", "max_hours"], as_dict=True)
-    used = used_on_task(m.task, doc.employee, doc.name)
-    if used + on_task[name] > frappe.utils.flt(m.max_hours) + 0.001:
-        subject = frappe.db.get_value("Task", m.task, "subject") or m.task
-        frappe.throw("Over your cap on " + subject + ": " + str(round(used + on_task[name], 2)) + " h of " + str(frappe.utils.flt(m.max_hours)) + " h (" + str(round(used, 2)) + " h already submitted). Lower the hours, or request a cap extension.")
+for pk in proj_days:
+    pid = pk.split("|")[0]
+    day = pk.split("|")[1]
+    cap = 0
+    try:
+        cap = frappe.utils.flt(frappe.db.get_value("Project", pid, "custom_max_hours_per_day"))
+    except Exception:
+        cap = 0
+    if cap > 0 and proj_days[pk] > cap + 0.001:
+        label = frappe.db.get_value("Project", pid, "project_name") or pid
+        frappe.throw(label + " allows " + str(cap) + " h a day per person; " + frappe.utils.formatdate(day) + " would have " + str(round(proj_days[pk], 2)) + " h.")
 `;
 
 // The person asks for more hours on one of their tasks.
@@ -283,23 +279,12 @@ if doc.status != prev:
         line = frappe.db.get_value("Timesheet Detail", doc.detail, ["name", "parent", "hours", "from_time", "task", "is_billable"], as_dict=True)
         if not line:
             frappe.throw("The timesheet line no longer exists.")
-        limit = frappe.utils.flt(frappe.db.get_single_value("ETHX Project Settings", "daily_hour_limit")) or 8
         day = str(line.from_time)[:10]
         other_total, other_billable = day_totals(doc.employee, day, "")
         change = frappe.utils.flt(doc.new_hours) - frappe.utils.flt(line.hours)
         total = other_total + change
-        billable = other_billable + (change if line.is_billable else 0)
         if total > 24 + 0.001:
             frappe.throw("With this change " + frappe.utils.formatdate(day) + " would have " + str(round(total, 2)) + " h, over the 24 h a day limit.")
-        if billable > limit + 0.001:
-            frappe.throw("With this change " + frappe.utils.formatdate(day) + " would have " + str(round(billable, 2)) + " h on billable projects, over the " + str(limit) + " h a day billable limit.")
-        if line.task:
-            user_id = frappe.db.get_value("Employee", doc.employee, "user_id") or ""
-            ta = frappe.db.get_value("${TASK_ASSIGNMENT}", {"task": line.task, "assignee": ["in", [doc.employee, user_id]]}, ["max_hours"], as_dict=True)
-            if ta:
-                used = used_on_task(line.task, doc.employee, "") - frappe.utils.flt(line.hours) + frappe.utils.flt(doc.new_hours)
-                if used > frappe.utils.flt(ta.max_hours) + 0.001:
-                    frappe.throw("With this change the hours on the task would reach " + str(round(used, 2)) + " h, over the cap of " + str(frappe.utils.flt(ta.max_hours)) + " h. Approve a cap extension first.")
         frappe.db.set_value("Timesheet Detail", line.name, {"hours": frappe.utils.flt(doc.new_hours), "to_time": frappe.utils.add_to_date(line.from_time, hours=frappe.utils.flt(doc.new_hours))})
         sheet_total = 0
         for r in frappe.get_all("Timesheet Detail", filters={"parent": line.parent, "parenttype": "Timesheet"}, fields=["hours"]):

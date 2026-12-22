@@ -1,4 +1,4 @@
-// My Tasks: the project tasks assigned to the signed-in employee, with their hour cap. They update their progress or
+// My Tasks: the project tasks assigned to the signed-in employee, with the hours they've logged. They update their progress or
 // mark their part complete (through a server method - employees can't edit tasks directly).
 import { useState } from "react";
 import { CheckCircle2, ListChecks } from "lucide-react";
@@ -7,7 +7,6 @@ import { Async, chipCls, Empty, Field, inputCls, Modal, Notice, PageHeader } fro
 import { dmy, errMsg, useAsync } from "../../lib/employeePortal";
 import { getMyTasks, updateMyProgress } from "../../lib/projectTasks";
 import { getMyTime } from "../../lib/projectTime";
-import { CapRequestModal } from "../../components/TimeRequests";
 import { confirmDialog, notify } from "../../components/ui/dialogs";
 
 const FILTERS = [["Active", "In Progress"], ["Completed", "Completed"], ["all", "All"]];
@@ -18,7 +17,6 @@ export default function MyTasks() {
   const time = useAsync(getMyTime, []);
   const [filter, setFilter] = useState("Active");
   const [editing, setEditing] = useState(null);
-  const [asking, setAsking] = useState(null);
   const list = tasks.data || [];
   const shown = list.filter((a) => filter === "all" || a.status === filter);
 
@@ -29,7 +27,7 @@ export default function MyTasks() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={ListChecks} title="My Tasks" subtitle="Project tasks assigned to you, with the hours you may spend on each. Update your progress as you go." />
+      <PageHeader icon={ListChecks} title="My Tasks" subtitle="Project tasks assigned to you, with the hours you've logged on each. Update your progress as you go." />
       <div className="flex flex-wrap gap-1.5">{FILTERS.map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}{tasks.data && <span className="ml-1.5 text-[var(--color-text-faint)]">{list.filter((a) => v === "all" || a.status === v).length}</span>}</button>)}</div>
       <Async state={tasks}>
         {() => shown.length === 0 ? <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]"><Empty icon={ListChecks} text={filter === "Active" ? "No tasks in progress." : "Nothing here."} /></div> : (
@@ -38,24 +36,17 @@ export default function MyTasks() {
               const t = a.taskDoc;
               const p = Math.round(Number(a.progress) || 0);
               const use = time.data?.usage?.[a.name] || { used: 0, approved: 0 };
-              const left = Number(a.max_hours) - use.used;
-              const reqs = (time.data?.caps || []).filter((c) => c.task_assignment === a.name);
-              const pending = reqs.find((c) => c.status === "Pending");
-              const lastRejected = reqs.find((c) => c.status === "Rejected");
               return (
                 <section key={a.name} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[14px] font-semibold text-[var(--color-text)]">{t.subject}</p>
-                      <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{[a.projectDoc.project_name || a.project, t.priority && `${t.priority} priority`, `${dmy(t.exp_start_date) || "—"} → ${dmy(t.exp_end_date) || "—"}`, `up to ${hrs(a.max_hours)}`].filter(Boolean).join(" · ")}</p>
+                      <p className="mt-0.5 text-[12px] text-[var(--color-text-muted)]">{[a.projectDoc.project_name || a.project, t.priority && `${t.priority} priority`, `${dmy(t.exp_start_date) || "—"} → ${dmy(t.exp_end_date) || "—"}`].filter(Boolean).join(" · ")}</p>
                       {a.note && <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{a.note}</p>}
-                      {time.data && <p className={`mt-1 text-[12px] ${left <= 0 ? "font-medium text-[var(--color-red-hover)]" : left < Number(a.max_hours) * 0.15 ? "text-[var(--color-amber)]" : "text-[var(--color-text-muted)]"}`}>{hrs(use.used)} of {hrs(a.max_hours)} used ({hrs(use.approved)} approved) · {left > 0 ? `${hrs(left)} left` : "cap reached"}</p>}
-                      {pending && <p className="mt-1 text-[12px] text-[var(--color-amber)]">Asked for {hrs(pending.extra_hours)} more - waiting for your project manager.</p>}
-                      {!pending && lastRejected && <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">Last request for {hrs(lastRejected.extra_hours)} was rejected{lastRejected.decision_note ? `: ${lastRejected.decision_note}` : "."}</p>}
+                      {time.data && <p className="mt-1 text-[12px] text-[var(--color-text-muted)]">{hrs(use.used)} logged ({hrs(use.approved)} approved)</p>}
                     </div>
                     <div className="flex items-center gap-2">
                       {a.status === "Active" ? <>
-                        {!pending && time.data && <Button variant="ghost" onClick={() => setAsking({ a, used: use.used })}>Request More Hours</Button>}
                         <Button variant="secondary" onClick={() => setEditing(a)}>Update Progress</Button>
                         <Button onClick={() => complete(a)}><CheckCircle2 size={14} /> Mark Complete</Button>
                       </> : <span className="text-[12px] text-[var(--color-text-muted)]">{a.status}{a.completed_on ? ` on ${dmy(a.completed_on)}` : ""}</span>}
@@ -71,7 +62,6 @@ export default function MyTasks() {
           </div>
         )}
       </Async>
-      {asking && <CapRequestModal assignment={asking.a.name} subject={asking.a.taskDoc.subject} cap={asking.a.max_hours} used={asking.used} onClose={() => setAsking(null)} onSaved={(m) => { setAsking(null); notify({ tone: "success", title: m }); time.reload(); }} />}
       {editing && <ProgressModal a={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); notify({ tone: "success", title: "Progress updated." }); tasks.reload(); }} />}
     </div>
   );

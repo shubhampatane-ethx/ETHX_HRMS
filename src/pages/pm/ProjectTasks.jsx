@@ -1,6 +1,6 @@
 // Project Details › Tasks: the project's work tasks (planned hours, dates, priority, milestone / parent, billable) and
-// who works on each with their hour cap. A task is assigned through the person's allocation to the project; the caps
-// on a task stay within its planned hours, and the planned hours of all tasks within the project's total hours allocated.
+// who works on each. A task is assigned through the person's allocation to the project. There are no hour caps on a person;
+// the planned hours of all tasks within the project's total hours are still checked.
 import { useEffect, useMemo, useState } from "react";
 import { CheckCheck, Flag, Gauge, ListChecks, Plus, UserMinus, UserPlus } from "lucide-react";
 import { Button, DateField } from "../../components/ui/primitives";
@@ -9,6 +9,7 @@ import { dmy, errMsg, useAsync } from "../../lib/employeePortal";
 import { assignTask, cappedHours, listProjectTasks, listTaskAssignments, PRIORITIES, saveTask, updateTaskAssignment } from "../../lib/projectTasks";
 import { syncProjectFromTasks, TYPE_SHARE } from "../../lib/projectLifecycle";
 import { TASK_TYPES } from "../../lib/projectRoleSetup";
+import { ensureProjectPhases, PROJECT_PHASES } from "../../lib/projectPhases";
 import { RowMenu } from "../../components/ui/RowMenu";
 import { confirmDialog, notify } from "../../components/ui/dialogs";
 
@@ -44,12 +45,24 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
   const budget = Number(project.custom_budget_hours) || 0;
   const planned = list.filter((t) => !Number(t.is_group) && t.status !== "Cancelled").reduce((n, t) => n + (Number(t.expected_time) || 0), 0);
   const nonBillable = project.custom_billing_type === "Non-Billable";
-  // Open tasks first; finished ones are listed below them. Cancelled tasks are not shown.
+  // The project's phases are the sections, in order. Within a section open tasks come first, finished ones below.
+  // Cancelled tasks are not shown. Tasks with no phase (manual ones, older GitHub milestones) go under "Other tasks".
   const visible = list.filter((t) => t.status !== "Cancelled");
-  const taskGroups = [
-    ["Pending", visible.filter((t) => t.status !== "Completed")],
-    ["Completed", visible.filter((t) => t.status === "Completed")],
-  ].filter(([, items]) => items.length);
+  const byOpen = (items) => [...items.filter((t) => t.status !== "Completed"), ...items.filter((t) => t.status === "Completed")];
+  const phaseGroups = PROJECT_PHASES.map((subject) => {
+    const group = list.find((t) => Number(t.is_group) === 1 && t.subject === subject);
+    return [subject, group ? byOpen(visible.filter((t) => !Number(t.is_group) && t.parent_task === group.name)) : []];
+  });
+  const phaseIds = new Set(list.filter((t) => Number(t.is_group) === 1 && PROJECT_PHASES.includes(t.subject)).map((t) => t.name));
+  const other = visible.filter((t) => !Number(t.is_group) && !phaseIds.has(t.parent_task));
+  const taskGroups = [...phaseGroups, ...(other.length ? [["Other tasks", byOpen(other)]] : [])];
+  // A project that has no phase groups yet gets the six phases, so its tasks have a place to go.
+  useEffect(() => {
+    if (!canManage || !live || ended || !tasks.data) return;
+    if (PROJECT_PHASES.every((s) => list.some((t) => Number(t.is_group) === 1 && t.subject === s))) return;
+    ensureProjectPhases(project.name, tasks.data).then(() => tasks.reload()).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks.data, canManage, live, ended, project.name]);
 
   async function act(a, status, text, done) {
     if (!(await confirmDialog({ title: status === "Released" ? "Release From Task" : "Complete", message: text, confirmLabel: status === "Released" ? "Release" : "Complete" }))) return;
@@ -62,7 +75,7 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
       {budget > 0 && <div className="mb-4 h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-surface-2)]"><div className="h-full rounded-full" style={{ width: `${Math.min(100, (planned / budget) * 100)}%`, background: planned > budget ? "var(--color-red-hover)" : "#2563eb" }} /></div>}
       {budget > 0 && <p className="mb-4 text-[11.5px] text-[var(--color-text-muted)]">Split: {Object.entries(TYPE_SHARE).map(([k, v]) => `${k} ${v}% (${hrs(budget * v / 100)})`).join(" · ")}</p>}
       <Async state={tasks}>
-        {() => visible.length === 0 ? (
+        {() => list.length === 0 ? (
           <div>
             <Empty icon={ListChecks} text={ended ? "This project had no tasks." : live ? "No tasks yet. Tasks synced from GitHub will appear here." : "Tasks can be added once the project is Active."} />
           </div>
@@ -71,6 +84,7 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
             {taskGroups.map(([label, items]) => (
               <div key={label}>
                 <h4 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-[var(--color-text-muted)]">{label} <span className="ml-1 font-normal text-[var(--color-text-faint)]">{items.length}</span></h4>
+                {items.length === 0 && <p className="mb-1 text-[12px] text-[var(--color-text-faint)]">No tasks in this phase yet.</p>}
                 <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)]">
             {items.map((t) => {
               const people = rows.filter((a) => a.task === t.name);
@@ -105,10 +119,9 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
                         <div key={a.name} className="flex items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2.5 py-1.5 text-[12px]">
                           <span className="h-1.5 w-1.5 rounded-full" style={{ background: TA_TONE[a.status] }} />
                           <span className="font-medium text-[var(--color-text)]">{a.employee_name || nameOf(a.assignee)}</span>
-                          <span className="text-[var(--color-text-muted)]">cap {hrs(a.max_hours)} · {Math.round(Number(a.progress) || 0)}%{a.status !== "Active" ? ` · ${a.status}` : ""}</span>
+                          <span className="text-[var(--color-text-muted)]">{a.max_hours ? `${hrs(a.max_hours)} planned · ` : ""}{Math.round(Number(a.progress) || 0)}%{a.status !== "Active" ? ` · ${a.status}` : ""}</span>
                           {canManage && live && a.status === "Active" && (
                             <RowMenu items={[
-                              { label: "Update Cap", icon: Gauge, onClick: () => setModal({ kind: "cap", a, task: t }) },
                               { label: "Mark Complete", icon: CheckCheck, onClick: () => act(a, "Completed", `Mark ${a.employee_name}'s part of ${t.subject} complete?`, "Marked complete.") },
                               { label: "Release From Task", icon: UserMinus, danger: true, onClick: () => act(a, "Released", `Release ${a.employee_name} from ${t.subject}? Their unused hours go back to the task.`, "Released from the task.") },
                             ]} />
@@ -128,7 +141,6 @@ export function ProjectTasks({ project, team, nameOf, canManage, live, ended = f
       </Async>
       {modal?.kind === "task" && <TaskModal project={project} task={modal.task} planned={planned} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
       {modal?.kind === "assign" && <AssignTaskModal task={modal.task} team={team} rows={rows} nameOf={nameOf} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
-      {modal?.kind === "cap" && <CapModal a={modal.a} task={modal.task} rows={rows} onClose={() => setModal(null)} onSaved={(m) => { setModal(null); notify({ tone: "success", title: m }); reload(); }} />}
     </Panel>
   );
 }
@@ -200,8 +212,7 @@ function AssignTaskModal({ task, team, rows, nameOf, onClose, onSaved }) {
   // People allocated to this project now, whose allocation overlaps the task's dates.
   const choices = useMemo(() => team.filter((a) => ["Open", "Working", "Pending Review", "Overdue"].includes(a.status) && (!task.exp_start_date || (a.end || a.eta) >= task.exp_start_date) && (!task.exp_end_date || a.start <= task.exp_end_date)), [team, task]);
   const plan = Number(task.expected_time) || 0;
-  const left = Math.max(0, plan - cappedHours(rows, task.name));
-  const [f, setF] = useState({ allocation: "", cap: String(left || ""), note: "" });
+  const [f, setF] = useState({ allocation: "", cap: "", note: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const already = rows.find((r) => r.task === task.name && r.allocation === f.allocation && r.status === "Active");
@@ -210,13 +221,11 @@ function AssignTaskModal({ task, team, rows, nameOf, onClose, onSaved }) {
     e.preventDefault();
     const cap = Number(f.cap) || 0;
     if (!f.allocation) return setErr("Choose who works on it.");
-    if (already) return setErr("This person is already on this task - change their cap instead.");
-    if (!(cap > 0)) return setErr("Enter their maximum hours.");
-    if (cap > left + 0.001) return setErr(`Only ${hrs(left)} of the ${hrs(plan)} planned are left to give. Lower the cap or raise the task's planned hours.`);
+    if (already) return setErr("This person is already on this task.");
     setBusy(true);
     setErr("");
     try {
-      await assignTask({ project: task.project, task: task.name, allocation: f.allocation, assignee: choices.find((a) => a.name === f.allocation)?.assignees[0] || "", max_hours: cap, note: f.note.trim() || null });
+      await assignTask({ project: task.project, task: task.name, allocation: f.allocation, assignee: choices.find((a) => a.name === f.allocation)?.assignees[0] || "", max_hours: cap || null, note: f.note.trim() || null });
       onSaved(`Assigned to ${task.subject}.`);
     } catch (x) {
       setErr(errMsg(x, "Couldn't assign the task."));
@@ -227,7 +236,7 @@ function AssignTaskModal({ task, team, rows, nameOf, onClose, onSaved }) {
   return (
     <Modal title={`Assign · ${task.subject}`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        <p className="text-[12px] text-[var(--color-text-muted)]">{hrs(plan)} planned · {hrs(left)} left to give · {dmy(task.exp_start_date) || "—"} → {dmy(task.exp_end_date) || "—"}</p>
+        <p className="text-[12px] text-[var(--color-text-muted)]">{hrs(plan)} planned · {dmy(task.exp_start_date) || "—"} → {dmy(task.exp_end_date) || "—"}</p>
         {choices.length === 0 ? <Notice tone="info">No one is allocated to this project for the task's dates. Allocate the person to the project first (Allocations), then assign the task.</Notice> : (
           <Field label="Team Member (Their Allocation)">
             <select className={inputCls} value={f.allocation} onChange={(e) => setF({ ...f, allocation: e.target.value })}>
@@ -236,7 +245,7 @@ function AssignTaskModal({ task, team, rows, nameOf, onClose, onSaved }) {
             </select>
           </Field>
         )}
-        <Field label="Maximum Hours on This Task"><input type="number" min="0.5" step="0.5" className={inputCls} value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })} /></Field>
+        <Field label="Hours Planned for Them (Optional)"><input type="number" min="0" step="0.5" className={inputCls} value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })} /></Field>
         <Field label="Note (Optional)"><input className={inputCls} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
         {err && <Notice>{err}</Notice>}
         <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !choices.length}>{busy ? "Assigning…" : "Assign Task"}</Button></div>
