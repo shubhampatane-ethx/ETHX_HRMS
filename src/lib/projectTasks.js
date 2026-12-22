@@ -34,7 +34,13 @@ export async function getMyTasks() {
   const r = await frappe.callMethod("ethx_my_tasks");
   const tasks = Object.fromEntries((r?.tasks || []).map((t) => [t.name, t]));
   const projects = Object.fromEntries((r?.projects || []).map((p) => [p.name, p]));
-  return (r?.rows || []).map((a) => ({ ...a, taskDoc: tasks[a.task] || { name: a.task, subject: a.task }, projectDoc: projects[a.project] || { name: a.project } }));
+  // A sub-task's phase is its parent group's subject (e.g. "Testing & Quality Assurance").
+  const phases = Object.fromEntries((r?.groups || []).map((g) => [g.name, g.subject]));
+  return (r?.rows || []).map((a) => {
+    const t = tasks[a.task];
+    const taskDoc = t ? { ...t, phase: phases[t.parent_task] || "" } : { name: a.task, subject: a.task, phase: "" };
+    return { ...a, taskDoc, projectDoc: projects[a.project] || { name: a.project } };
+  });
 }
 
 export const updateMyProgress = (assignment, progress, complete = false) => frappe.callMethod("ethx_task_progress", { assignment, progress, complete: complete ? 1 : 0 });

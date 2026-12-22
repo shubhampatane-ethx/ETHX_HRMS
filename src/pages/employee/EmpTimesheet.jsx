@@ -2,7 +2,7 @@
 //  - My Timesheet Entries: every week (Sunday to Saturday) in a date range with its total hours and status, including
 //    the weeks still to be filled; New Timesheet Entry; Download (CSV / Excel).
 //  - Timesheet: one week as a sheet - Name, Ecode, Period, Status; a line per project with Customer, Billing Type,
-//    Job / Module, Sun..Sat hours, Total, Comments, the line's Status, its TS Approver (project manager, or whoever covers
+//    Task, Sun..Sat hours, Total, Comments, the line's Status, its TS Approver (project manager, or whoever covers
 //    for them in the hierarchy), the approver's status and any revise remark. Editable while a draft, read-only once
 //    submitted.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -13,7 +13,7 @@ import { Button, DateField } from "../../components/ui/primitives";
 import { useAuth } from "../../context/AuthContext";
 import { frappe } from "../../lib/api/frappeClient";
 import { dmy, errMsg, friendlyError, getAssignedTasks, getHolidays, getTimesheets, isoDate, MONTHS, pad, parseWorkNote, useAsync, WEEKDAYS } from "../../lib/employeePortal";
-import { getMyAssignments, parseAssignment } from "../../lib/assignments";
+import { getMyAssignments, parseAssignment, workingDays } from "../../lib/assignments";
 import { composeDescription, csvCell, csvToEntries, DAY_MINUTES, getEntriesBetween, getLeaveDays, getProjects, getTimesheetApprovers, matchTask, minutesOf, parseCsv, projectResolver, roundHours, saveCsv, slotDay, submitTimesheet, canSubmitWeek, weekEnd, weekStart, withActivityType } from "../../lib/timesheets";
 import { confirmDialog, notify } from "../../components/ui/dialogs";
 import { getProjectRules } from "../../lib/projectFlow";
@@ -158,7 +158,7 @@ function TimesheetEntries({ sheets, onOpen }) {
     try {
       const names = weeks.flatMap((w) => w.all.map((r) => r.name));
       const byParent = names.length ? await getEntriesBetween(range.from, range.to, names) : new Map();
-      const head = ["Timesheet Period", "Date", "Day", "Project", "Job / Module", "Billing Type", "Hours", "Comments", "Line Status", "Timesheet", "Timesheet Status"];
+      const head = ["Timesheet Period", "Date", "Day", "Project", "Task", "Billing Type", "Hours", "Comments", "Line Status", "Timesheet", "Timesheet Status"];
       const lines = [];
       for (const w of [...weeks].reverse()) {
         if (!w.all.length) { lines.push([periodLabel(w.ws, " - "), "", "", "", "", "", 0, "", "", "", w.status.label]); continue; }
@@ -431,6 +431,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
   const DAY_CAP = 24;
   const myTasks = useAsync(() => getMyTasks().catch(() => []), []);
   const [adjusting, setAdjusting] = useState(null);
+  const activeTasks = useMemo(() => (myTasks.data || []).filter((a) => a.status === "Active"), [myTasks.data]);
   const allTasks = useMemo(() => [...tasks, ...(myTasks.data || []).map((a) => ({ name: a.task, subject: a.taskDoc.subject, project: a.project }))], [tasks, myTasks.data]);
   const nonBillable = (projectId) => (projects.data || []).some((p) => p.name === projectId && p.custom_billing_type === "Non-Billable");
   const assignments = useMemo(() => (assigned.data || []).map(parseAssignment), [assigned.data]);
@@ -528,18 +529,23 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     return out.length ? out.map((r) => ({ ...r, hours: { ...r.hours } })) : [newRow()];
   });
 
-  /** Lines from the project assignments for this week, with the assigned hours per day. */
+  /** Lines from the tasks I'm assigned to (phase sub-tasks included), with hours per day spread from my planned hours. */
   function fillFromAssignments(auto = false) {
-    if (!assignments.length) return setInfo("You have no project assignments for this week.");
-    const incoming = assignments.filter((a) => a.status !== "Cancelled" && !nonBillable(a.project)).map((a) => {
+    const mineTasks = (myTasks.data || []).filter((a) => a.status === "Active" && !nonBillable(a.project));
+    if (!mineTasks.length) return setInfo("You have no active task assignments.");
+    const incoming = mineTasks.map((a) => {
+      const t = a.taskDoc;
+      const planned = Number(a.max_hours) || Number(t.expected_time) || 0;
+      const span = t.exp_start_date && t.exp_end_date ? workingDays(t.exp_start_date, t.exp_end_date) : 0;
+      const perDay = planned && span ? planned / span : 8;
       const hours = {};
-      days.filter((d) => !d.off && !(d.leave && !d.leave.half) && a.start <= d.date && d.date <= a.end).forEach((d) => { hours[d.date] = String(roundHours(d.leave?.half ? a.hoursPerDay / 2 : a.hoursPerDay)); });
+      days.filter((d) => !d.off && !(d.leave && !d.leave.half) && (!t.exp_start_date || t.exp_start_date <= d.date) && (!t.exp_end_date || d.date <= t.exp_end_date)).forEach((d) => { hours[d.date] = String(roundHours(d.leave?.half ? perDay / 2 : perDay)); });
       const p = (projects.data || []).find((x) => x.name === a.project);
-      return { project: labelOf(a.project), task: a.role, notes: "", billable: p ? Boolean(p.customer) : true, hours };
+      return { project: labelOf(a.project), task: t.subject, notes: "", billable: p ? Boolean(p.customer) : true, hours };
     });
     remember(incoming.map((x) => x.project));
     mergeRows(incoming);
-    setInfo(`${auto ? "Filled automatically" : "Filled"} from your project assignments (${incoming.length} line${incoming.length === 1 ? "" : "s"}). Check before submitting.`);
+    setInfo(`${auto ? "Filled automatically" : "Filled"} from your tasks (${incoming.length} line${incoming.length === 1 ? "" : "s"}). Check before submitting.`);
   }
 
   async function copyLastWeek() {
@@ -564,12 +570,12 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
   }
 
   const autoFor = useRef(null);
-  const ready = !holidays.loading && !leave.loading && !existing.loading && !assigned.loading && !projects.loading;
+  const ready = !holidays.loading && !leave.loading && !existing.loading && !assigned.loading && !projects.loading && !myTasks.loading;
   useEffect(() => {
     if (!editable || doc || !ready || autoFor.current === from) return;
     autoFor.current = from;
     const empty = !rows.some((r) => Object.values(r.hours).some((h) => Number(h) > 0));
-    if (assignments.length && empty && !elsewhere) {
+    if ((myTasks.data || []).some((a) => a.status === "Active") && empty && !elsewhere) {
       fillFromAssignments(true);
       setDirty(false);
     }
@@ -657,7 +663,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
         if (!mine.length) continue;
         const taskId = matchTask(allTasks, r.task, projectId);
         const a = mine.find((x) => x.task === taskId);
-        if (!a) return setErr(`On ${r.project}, choose one of your tasks in Job/Module: ${mine.filter((x) => x.status === "Active").map((x) => x.taskDoc.subject).join(", ") || "you have no active tasks there"}.`);
+        if (!a) return setErr(`On ${r.project}, choose one of your tasks in Task: ${mine.filter((x) => x.status === "Active").map((x) => x.taskDoc.subject).join(", ") || "you have no active tasks there"}.`);
         if (a.status === "Released") return setErr(`You've been released from ${a.taskDoc.subject} - its hours can't be submitted.`);
       }
     }
@@ -709,7 +715,6 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
   // Projects and tasks can only be picked from what is assigned. A saved project is locked until its pencil is pressed.
   const [unlocked, setUnlocked] = useState({});
   const assignedProjects = useMemo(() => [...new Set([...assignments.map((a) => a.project), ...(myTasks.data || []).map((a) => a.project)].filter(Boolean))], [assignments, myTasks.data]);
-  const tasksFor = (projectId) => (myTasks.data || []).filter((a) => !projectId || a.project === projectId).map((a) => a.taskDoc.subject);
   const projectCell = (r, p) => {
     const locked = Boolean(r.project) && !unlocked[r.id];
     if (locked) {
@@ -733,12 +738,19 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
   };
   const taskCell = (r) => {
     if (r.project && nonBillable(resolveProject(r.project))) return <span className="block px-1 py-1.5 text-[12.5px] text-[var(--color-text-muted)]">{REVIEW_TASK}</span>;
-    const list = tasksFor(r.project);
-    const options = [...new Set([...(r.task && !list.includes(r.task) ? [r.task] : []), ...list])];
+    // Sub-tasks grouped under their phase; a task with no phase (or a task kept from an older line) goes under "Other tasks".
+    const byPhase = new Map();
+    const add = (phase, name) => { const arr = byPhase.get(phase) || []; if (!arr.includes(name)) arr.push(name); byPhase.set(phase, arr); };
+    (myTasks.data || []).filter((a) => !r.project || a.project === r.project).forEach((a) => add(a.taskDoc.phase || "", a.taskDoc.subject));
+    if (r.task && ![...byPhase.values()].some((arr) => arr.includes(r.task))) add("", r.task);
     return (
       <select value={r.task} onChange={(e) => patchRow(r.id, { task: e.target.value })} className={inp}>
         <option value="">{r.project ? "Choose a task" : "Choose a project first"}</option>
-        {options.map((t) => <option key={t} value={t}>{t}</option>)}
+        {[...byPhase].map(([phase, names]) => (
+          <optgroup key={phase || "other"} label={phase || "Other tasks"}>
+            {names.map((t) => <option key={t} value={t}>{t}</option>)}
+          </optgroup>
+        ))}
       </select>
     );
   };
@@ -759,7 +771,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
             {editable ? (
               <>
                 <Button type="button" variant="secondary" size="sm" onClick={() => change((v) => [...v, newRow()])}><Plus size={13} /> Add Line</Button>
-                <Button type="button" variant="secondary" size="sm" onClick={() => fillFromAssignments(false)} disabled={waiting || !assignments.length} title="Lines and hours from the projects you're assigned to"><Wand2 size={13} /> From My Assignments ({assignments.length})</Button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => fillFromAssignments(false)} disabled={waiting || !activeTasks.length} title="Lines and hours from the tasks you are assigned to"><Wand2 size={13} /> From My Tasks ({activeTasks.length})</Button>
                 <Button type="button" variant="secondary" size="sm" onClick={copyLastWeek} disabled={Boolean(busy) || waiting}><Copy size={13} /> {busy === "copy" ? "Copying…" : "Copy Last Week"}</Button>
                 <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden" onChange={importCsv} />
                 <Button type="button" variant="ghost" size="sm" onClick={() => fileInput.current?.click()}><Upload size={13} /> Import CSV</Button>
@@ -784,7 +796,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
                 <tr className="border-b border-[var(--color-border-strong)] bg-[var(--color-surface-2)]">
                   <th className={`${th} min-w-[180px] text-left`}>Project Name</th>
                   <th className={`${th} min-w-[110px] text-left`}>Billing Type</th>
-                  <th className={`${th} min-w-[220px] text-left`}>Job/Module</th>
+                  <th className={`${th} min-w-[220px] text-left`}>Task</th>
                   {days.map((d) => <th key={d.date} title={d.label || undefined} className={`${th} w-[68px] min-w-[68px] text-center normal-case ${d.date === today ? "bg-[var(--color-red-wash)] text-[var(--color-red-hover)]" : ""}`}>{WEEKDAYS[d.wd]}</th>)}
                   <th className={`${th} w-[64px] text-right`}>Total</th>
                   <th className={`${th} min-w-[170px] text-left`}>Comments</th>
@@ -861,7 +873,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
         </div>
       </div>
 
-      {editable && assignments.length > 0 && <p className="text-[11.5px] text-[var(--color-text-muted)]">Assigned this week: {assignments.map((a) => `${labelOf(a.project)} as ${a.role} (${a.hoursPerDay} h/day, ETA ${dmy(a.eta)})`).join(" · ")}</p>}
+      {editable && activeTasks.length > 0 && <p className="text-[11.5px] text-[var(--color-text-muted)]">Your tasks: {activeTasks.map((a) => `${a.taskDoc.subject} (${labelOf(a.project)})`).join(" · ")}</p>}
       {info && <Notice tone="info">{info}</Notice>}
       {err && <Notice>{err}</Notice>}
       {adjusting && <AdjustmentModal timesheet={sheet.name} label={[adjusting.project, adjusting.task].filter(Boolean).join(" · ")} entries={Object.values(adjusting.lines || {}).flat().filter((x) => x.status === "Approved" && x.detail)} onClose={() => setAdjusting(null)} onSaved={(m) => { setAdjusting(null); notify({ tone: "success", title: m }); }} />}

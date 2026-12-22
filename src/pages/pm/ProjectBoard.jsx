@@ -1,16 +1,13 @@
-// Projects page body: one row per project - name and code, billing, manager, schedule, budget hours, the planned
-// tasks with each owner, billable type and hour cap, stage and status, and the actions for its approval and stage.
-// Figures come from lib/projectInsights.js; the planned tasks come from the task assignments (TASK_ASSIGNMENT).
+// Projects page body: one row per project - name and code, billing, manager, schedule, budget hours, stage and status,
+// and the actions for its approval and stage. Figures come from lib/projectInsights.js.
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, Briefcase, CheckCircle2, Flag, Pencil, Plus, Send, Timer, Trash2, Undo2, Users } from "lucide-react";
 import { Empty, Stat, StatusPill } from "../../components/employee/EmployeeShell";
 import { dmy, useAsync } from "../../lib/employeePortal";
-import { frappe } from "../../lib/api/frappeClient";
 import { loadProjectInsights } from "../../lib/projectInsights";
 import { managersOf } from "../../lib/projectRoles";
 import { stageOf } from "../../lib/projectLifecycle";
-import { TASK_ASSIGNMENT } from "../../lib/projectWorkSetup";
 import { StagePill } from "./ProjectDetail";
 import { approvalOf, isLive } from "../../lib/projectFlow";
 
@@ -36,32 +33,9 @@ function Health({ value }) {
   return <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: `color-mix(in srgb, ${tone} 14%, transparent)`, color: tone }}>{value}</span>;
 }
 
-/**
- * Planned tasks per project: { [project]: [{ subject, assignee, employee_name, cap, billable, status }] }.
- * Each row is one task assignment - who owns the task on that project, and the hours they may book on it.
- */
-async function loadPlannedTasks(projects) {
-  const out = {};
-  const names = projects.map((p) => p.name);
-  if (!names.length) return out;
-  const rows = await frappe.getList(TASK_ASSIGNMENT, { filters: [["project", "in", names], ["status", "!=", "Released"]], fields: ["name", "project", "task", "assignee", "employee_name", "max_hours", "status"], orderBy: "creation asc", limit: 0 }).catch(() => []);
-  const taskIds = [...new Set(rows.map((r) => r.task).filter(Boolean))];
-  const tasks = {};
-  if (taskIds.length) {
-    (await frappe.getList("Task", { filters: [["name", "in", taskIds]], fields: ["name", "subject", "custom_billable"], limit: 0 }).catch(() => [])).forEach((t) => { tasks[t.name] = t; });
-  }
-  for (const r of rows) {
-    const t = tasks[r.task] || {};
-    if (!out[r.project]) out[r.project] = [];
-    out[r.project].push({ subject: t.subject || r.task, assignee: r.assignee, employee_name: r.employee_name, cap: Number(r.max_hours) || 0, billable: t.custom_billable !== 0, status: r.status });
-  }
-  return out;
-}
-
 /** Summary tiles + one table row per project. `list` is already filtered; `all` is every project (for the tiles). */
 export function ProjectBoard({ all, list, assignments, employees, nameOf, isAdmin, approver, me, onFlow }) {
   const insights = useAsync(() => loadProjectInsights(all, assignments, employees), [all, assignments, employees]);
-  const planned = useAsync(() => loadPlannedTasks(all), [all]);
   const data = insights.data;
   const live = all.filter((p) => isLive(p) && !["Completed", "Cancelled"].includes(p.status));
   const totals = useMemo(() => {
@@ -88,13 +62,13 @@ export function ProjectBoard({ all, list, assignments, employees, nameOf, isAdmi
       <div className="overflow-x-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
         <table className="w-full min-w-[1040px] text-left text-[12.5px]">
           <thead className="bg-[var(--color-surface-2)]">
-            <tr>{["Project", "Billing", "Manager", "Schedule", "Budget", "Planned Tasks", "Status", "Actions"].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
+            <tr>{["Project", "Billing", "Manager", "Schedule", "Budget", "Status", "Actions"].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
           </thead>
           <tbody>
             {list.length === 0 ? (
-              <tr><td colSpan={8}><Empty icon={Briefcase} text="No projects here." /></td></tr>
+              <tr><td colSpan={7}><Empty icon={Briefcase} text="No projects here." /></td></tr>
             ) : list.map((p) => (
-              <ProjectRow key={p.name} p={p} info={data?.[p.name]} tasks={planned.data?.[p.name]} nameOf={nameOf} isAdmin={isAdmin} approver={approver} me={me} onFlow={onFlow} />
+              <ProjectRow key={p.name} p={p} info={data?.[p.name]} nameOf={nameOf} isAdmin={isAdmin} approver={approver} me={me} onFlow={onFlow} />
             ))}
           </tbody>
         </table>
@@ -103,7 +77,7 @@ export function ProjectBoard({ all, list, assignments, employees, nameOf, isAdmi
   );
 }
 
-function ProjectRow({ p, info, tasks, nameOf, isAdmin, approver, me, onFlow }) {
+function ProjectRow({ p, info, nameOf, isAdmin, approver, me, onFlow }) {
   const ended = ["Completed", "Cancelled"].includes(p.status);
   const managers = managersOf(p);
   const approval = approvalOf(p);
@@ -132,18 +106,6 @@ function ProjectRow({ p, info, tasks, nameOf, isAdmin, approver, me, onFlow }) {
       <td className={`${td} whitespace-nowrap`}>
         <div>{budget ? hrs(budget) : "—"}</div>
         {info && <div className="mt-0.5 text-[11px] text-[var(--color-text-muted)]">{hrs(info.worked)} worked</div>}
-      </td>
-      <td className={td}>
-        {!tasks ? <span className="text-[var(--color-text-muted)]">…</span> : tasks.length === 0 ? <span className="text-[var(--color-text-muted)]">No tasks planned</span> : (
-          <ul className="space-y-1.5">
-            {tasks.map((t, i) => (
-              <li key={`${t.subject}-${i}`}>
-                <div className="font-medium text-[var(--color-text)]">{t.subject}</div>
-                <div className="text-[11px] text-[var(--color-text-muted)]">{t.employee_name || nameOf(t.assignee)} · {t.billable ? "Billable" : "Non-Billable"} · {hrs(t.cap)} cap</div>
-              </li>
-            ))}
-          </ul>
-        )}
       </td>
       <td className={td}>
         {isLiveProject ? (

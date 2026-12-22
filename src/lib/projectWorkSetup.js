@@ -164,9 +164,14 @@ projects = []
 for r in rows:
     names.append(r.task)
     projects.append(r.project)
-tasks = frappe.get_all("Task", filters={"name": ["in", names]}, fields=["name", "subject", "project", "expected_time", "exp_start_date", "exp_end_date", "priority", "progress", "status", "custom_billable", "description"]) if names else []
+tasks = frappe.get_all("Task", filters={"name": ["in", names]}, fields=["name", "subject", "project", "expected_time", "exp_start_date", "exp_end_date", "priority", "progress", "status", "custom_billable", "description", "parent_task"]) if names else []
+parents = []
+for t in tasks:
+    if t.parent_task and t.parent_task not in parents:
+        parents.append(t.parent_task)
+groups = frappe.get_all("Task", filters={"name": ["in", parents]}, fields=["name", "subject"]) if parents else []
 projs = frappe.get_all("Project", filters={"name": ["in", projects]}, fields=["name", "project_name", "custom_billing_type"]) if projects else []
-frappe.response["message"] = {"rows": rows, "tasks": tasks, "projects": projs}
+frappe.response["message"] = {"rows": rows, "tasks": tasks, "groups": groups, "projects": projs}
 `;
 
 // The assignee updates their progress, or marks their part complete. The task's progress follows its assignments.
