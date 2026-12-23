@@ -39,6 +39,8 @@ const saveList = (key, list) => { try { localStorage.setItem(key, JSON.stringify
 const DAY_HOURS = 8;
 // Non-billable projects take hours on this one task (no assignment or cap needed).
 export const REVIEW_TASK = "Project Review";
+// A sub-task's phase (its parent group task), or null for a task with no phase.
+const phaseOf = (a) => (a.taskDoc?.parent_task && a.taskDoc?.phase ? { name: a.taskDoc.parent_task, subject: a.taskDoc.phase } : null);
 const toIso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const fromIso = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (iso, n) => { const d = fromIso(iso); d.setDate(d.getDate() + n); return toIso(d); };
@@ -432,7 +434,13 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
   const myTasks = useAsync(() => getMyTasks().catch(() => []), []);
   const [adjusting, setAdjusting] = useState(null);
   const activeTasks = useMemo(() => (myTasks.data || []).filter((a) => a.status === "Active"), [myTasks.data]);
-  const allTasks = useMemo(() => [...tasks, ...(myTasks.data || []).map((a) => ({ name: a.task, subject: a.taskDoc.subject, project: a.project }))], [tasks, myTasks.data]);
+  // Phases the person has work in are timesheet tasks too: a line booked to a phase is saved against the phase task.
+  const phaseTasks = useMemo(() => {
+    const seen = new Map();
+    (myTasks.data || []).forEach((a) => { const p = phaseOf(a); if (p && !seen.has(p.name)) seen.set(p.name, { name: p.name, subject: p.subject, project: a.project }); });
+    return [...seen.values()];
+  }, [myTasks.data]);
+  const allTasks = useMemo(() => [...tasks, ...(myTasks.data || []).map((a) => ({ name: a.task, subject: a.taskDoc.subject, project: a.project })), ...phaseTasks], [tasks, myTasks.data, phaseTasks]);
   const nonBillable = (projectId) => (projects.data || []).some((p) => p.name === projectId && p.custom_billing_type === "Non-Billable");
   const assignments = useMemo(() => (assigned.data || []).map(parseAssignment), [assigned.data]);
   const resolveProject = useMemo(() => projectResolver(projects.data || []), [projects.data]);
@@ -531,18 +539,33 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
 
   /** Lines from the tasks I'm assigned to (phase sub-tasks included), with hours per day spread from my planned hours. */
   function fillFromAssignments(auto = false) {
-    const mineTasks = (myTasks.data || []).filter((a) => a.status === "Active" && !nonBillable(a.project));
+    const mineTasks = (myTasks.data || []).filter((a) => a.status === "Active");
     if (!mineTasks.length) return setInfo("You have no active task assignments.");
-    const incoming = mineTasks.map((a) => {
+    // One line per phase (its sub-tasks' hours added up per day); a sub-task with no phase gets its own line.
+    const lines = new Map();
+    mineTasks.forEach((a) => {
       const t = a.taskDoc;
       const planned = Number(a.max_hours) || Number(t.expected_time) || 0;
       const span = t.exp_start_date && t.exp_end_date ? workingDays(t.exp_start_date, t.exp_end_date) : 0;
       const perDay = planned && span ? planned / span : 8;
-      const hours = {};
-      days.filter((d) => !d.off && !(d.leave && !d.leave.half) && (!t.exp_start_date || t.exp_start_date <= d.date) && (!t.exp_end_date || d.date <= t.exp_end_date)).forEach((d) => { hours[d.date] = String(roundHours(d.leave?.half ? perDay / 2 : perDay)); });
-      const p = (projects.data || []).find((x) => x.name === a.project);
-      return { project: labelOf(a.project), task: t.subject, notes: "", billable: p ? Boolean(p.customer) : true, hours };
+      const p = phaseOf(a);
+      const key = `${a.project}|${p ? p.name : a.task}`;
+      const line = lines.get(key) || { project: a.project, task: p ? p.subject : t.subject, perDay: {} };
+      days.filter((d) => !d.off && !(d.leave && !d.leave.half) && (!t.exp_start_date || t.exp_start_date <= d.date) && (!t.exp_end_date || d.date <= t.exp_end_date)).forEach((d) => { line.perDay[d.date] = (line.perDay[d.date] || 0) + (d.leave?.half ? perDay / 2 : perDay); });
+      lines.set(key, line);
     });
+    const incoming = [...lines.values()].map((l) => {
+      const hours = {};
+      Object.entries(l.perDay).forEach(([date, v]) => { hours[date] = String(roundHours(v)); });
+      const p = (projects.data || []).find((x) => x.name === l.project);
+      return { project: l.project, task: l.task, notes: "", billable: p ? Boolean(p.customer) : true, hours };
+    });
+    // A day never takes more than the day limit: when the lines add up to more, each is scaled down for that day.
+    const dayTotal = {};
+    incoming.forEach((l) => Object.entries(l.hours).forEach(([date, h]) => { dayTotal[date] = (dayTotal[date] || 0) + Number(h); }));
+    incoming.forEach((l) => Object.keys(l.hours).forEach((date) => {
+      if (dayTotal[date] > DAY_CAP) l.hours[date] = String(Math.floor((Number(l.hours[date]) * DAY_CAP / dayTotal[date]) * 4) / 4);
+    }));
     remember(incoming.map((x) => x.project));
     mergeRows(incoming);
     setInfo(`${auto ? "Filled automatically" : "Filled"} from your tasks (${incoming.length} line${incoming.length === 1 ? "" : "s"}). Check before submitting.`);
@@ -613,7 +636,6 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     for (const r of rows) {
       const any = Object.values(r.hours).some((h) => Number(h) > 0);
       if (any && !String(r.project || "").trim()) return { error: "Choose a project on every line that has hours." };
-      if (any && nonBillable(resolveProject(r.project)) && r.task !== REVIEW_TASK) return { error: `Choose "${REVIEW_TASK}" on the ${r.project} line - it's a non-billable project.` };
       if (any && Number(rules.data?.require_description) && !String(r.notes || "").trim()) return { error: `Add a work note on the ${r.project} line (what you worked on).` };
       if (Object.values(r.hours).some((h) => Number(h) < 0)) return { error: "Hours can't be negative." };
     }
@@ -662,7 +684,8 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
         const mine = myTasks.data.filter((a) => a.project === projectId);
         if (!mine.length) continue;
         const taskId = matchTask(allTasks, r.task, projectId);
-        const a = mine.find((x) => x.task === taskId);
+        // A phase is chosen as a whole: any of my active sub-tasks in it counts.
+        const a = mine.find((x) => x.task === taskId) || mine.find((x) => phaseOf(x)?.name === taskId && x.status === "Active");
         if (!a) return setErr(`On ${r.project}, choose one of your tasks in Task: ${mine.filter((x) => x.status === "Active").map((x) => x.taskDoc.subject).join(", ") || "you have no active tasks there"}.`);
         if (a.status === "Released") return setErr(`You've been released from ${a.taskDoc.subject} - its hours can't be submitted.`);
       }
@@ -725,32 +748,33 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
         </div>
       );
     }
-    const options = [...new Set([...(r.project && !assignedProjects.includes(r.project) ? [r.project] : []), ...assignedProjects])];
+    const pid = resolveProject(r.project) || r.project;
+    const options = [...new Set([...(pid && !assignedProjects.includes(pid) ? [pid] : []), ...assignedProjects])];
     return (
       <div>
-        <select value={r.project} onChange={(e) => { const np = projectRow(e.target.value); setUnlocked((u) => ({ ...u, [r.id]: false })); patchRow(r.id, { project: e.target.value, task: nonBillable(resolveProject(e.target.value)) ? REVIEW_TASK : "", ...(np ? { billable: Boolean(np.customer) } : {}) }); }} className={inp}>
+        <select value={pid} onChange={(e) => { const np = projectRow(e.target.value); setUnlocked((u) => ({ ...u, [r.id]: false })); patchRow(r.id, { project: e.target.value, task: nonBillable(resolveProject(e.target.value)) ? REVIEW_TASK : "", ...(np ? { billable: Boolean(np.customer) } : {}) }); }} className={inp}>
           <option value="">Choose a project</option>
           {options.map((id) => <option key={id} value={id}>{labelOf(id)}</option>)}
         </select>
-        {r.project && !assignedProjects.includes(r.project) && <span className="block text-[10px] text-[var(--color-amber)]">Not assigned to you</span>}
+        {r.project && !assignedProjects.includes(resolveProject(r.project) || r.project) && <span className="block text-[10px] text-[var(--color-amber)]">Not assigned to you</span>}
       </div>
     );
   };
   const taskCell = (r) => {
-    if (r.project && nonBillable(resolveProject(r.project))) return <span className="block px-1 py-1.5 text-[12.5px] text-[var(--color-text-muted)]">{REVIEW_TASK}</span>;
-    // Sub-tasks grouped under their phase; a task with no phase (or a task kept from an older line) goes under "Other tasks".
-    const byPhase = new Map();
-    const add = (phase, name) => { const arr = byPhase.get(phase) || []; if (!arr.includes(name)) arr.push(name); byPhase.set(phase, arr); };
-    (myTasks.data || []).filter((a) => !r.project || a.project === r.project).forEach((a) => add(a.taskDoc.phase || "", a.taskDoc.subject));
-    if (r.task && ![...byPhase.values()].some((arr) => arr.includes(r.task))) add("", r.task);
+    // The phases I have work in (picked as a whole), then any task with no phase. Shown without the "Phase N -" prefix.
+    const pid = resolveProject(r.project) || r.project;
+    const mine = (myTasks.data || []).filter((a) => !r.project || a.project === pid);
+    const phases = [...new Map(mine.filter(phaseOf).map((a) => [phaseOf(a).name, phaseOf(a).subject])).entries()];
+    const loose = [...new Set(mine.filter((a) => !phaseOf(a)).map((a) => a.taskDoc.subject))];
+    // A line still holding a phase label that is not in the list is not offered as a task of its own.
+    if (r.task && !phases.some(([, s]) => s === r.task) && !loose.includes(r.task) && !/^\s*Phase\s*\d+/i.test(r.task)) loose.push(r.task);
+    const shortName = (s) => s.replace(/^\s*Phase\s*\d+\s*[-–—:]?\s*/i, "");
     return (
       <select value={r.task} onChange={(e) => patchRow(r.id, { task: e.target.value })} className={inp}>
-        <option value="">{r.project ? "Choose a task" : "Choose a project first"}</option>
-        {[...byPhase].map(([phase, names]) => (
-          <optgroup key={phase || "other"} label={phase || "Other tasks"}>
-            {names.map((t) => <option key={t} value={t}>{t}</option>)}
-          </optgroup>
-        ))}
+        {/* Hidden placeholder: shows while no task is chosen, never listed. */}
+        <option value="" disabled hidden>{r.project ? "Choose a task" : "Choose a project first"}</option>
+        {phases.map(([id, subject]) => <option key={id} value={subject}>{shortName(subject)}</option>)}
+        {loose.map((t) => <option key={`t-${t}`} value={t}>{t}</option>)}
       </select>
     );
   };
@@ -873,7 +897,6 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
         </div>
       </div>
 
-      {editable && activeTasks.length > 0 && <p className="text-[11.5px] text-[var(--color-text-muted)]">Your tasks: {activeTasks.map((a) => `${a.taskDoc.subject} (${labelOf(a.project)})`).join(" · ")}</p>}
       {info && <Notice tone="info">{info}</Notice>}
       {err && <Notice>{err}</Notice>}
       {adjusting && <AdjustmentModal timesheet={sheet.name} label={[adjusting.project, adjusting.task].filter(Boolean).join(" · ")} entries={Object.values(adjusting.lines || {}).flat().filter((x) => x.status === "Approved" && x.detail)} onClose={() => setAdjusting(null)} onSaved={(m) => { setAdjusting(null); notify({ tone: "success", title: m }); }} />}
