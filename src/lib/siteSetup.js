@@ -5,14 +5,14 @@ import { frappe } from "./api/frappeClient";
 import { EMPLOYMENT_TYPE_RECORDS, RECRUITMENT_FIELDS, RECRUITMENT_PROPERTIES, RECRUITMENT_SCRIPTS, RECRUITMENT_TRACK, SOURCES } from "./recruitmentSetup";
 import { TIMESHEET_FIELDS, TIMESHEET_SCRIPTS, TIMESHEET_TRACK } from "./timesheetSetup";
 import { SECURITY_FIELDS, SECURITY_SCRIPTS, SECURITY_TRACK, SECURITY_PROPERTIES } from "./securitySetup";
-import { TEAM_PROPERTIES, TEAM_SCRIPTS } from "./teamSetup";
+import { INSURANCE_FIELDS, REQUEST_ROUTING_SCRIPTS, TEAM_PROPERTIES, TEAM_SCRIPTS } from "./teamSetup";
 import { APPROVAL_FIELDS, APPROVAL_SCRIPTS, APPROVAL_TRACK } from "./approvalSetup";
-import { ASSET_FIELDS, ASSET_SCRIPTS, ASSET_TRACK } from "./assetSetup";
+import { ASSET_FIELDS, ASSET_ROLE_RECORDS, ASSET_SCRIPTS, ASSET_TRACK } from "./assetSetup";
 import { OFFICE_FIELDS, OFFICE_SCRIPTS, OFFICE_TRACK } from "./officeSetup";
 import { ATTENDANCE_FIELDS, ATTENDANCE_SCRIPTS } from "./attendanceSetup";
 import { OFFICE_FIELDS as HOURS_FIELDS, OFFICE_SCRIPTS as HOURS_SCRIPTS } from "./officeHours";
 import { ADVANCE_TRAVEL_FIELDS, ADVANCE_TRAVEL_SCRIPTS } from "./advanceTravelSetup";
-import { COMMS_DOCTYPES, COMMS_FIELDS, COMMS_SCRIPTS } from "./comms";
+import { COMMS_DOCTYPES, COMMS_FIELDS, COMMS_LEVEL_PERMS, COMMS_PROPERTIES, COMMS_SCRIPTS } from "./comms";
 import { MODULE_DOCTYPES, MODULE_SCRIPTS } from "./modules";
 import { ANALYTICS_DOCTYPES } from "./analytics";
 import { INTEGRATION_RECORDS, INTEGRATION_SCRIPTS } from "./integrationSetup";
@@ -34,9 +34,12 @@ import { PROJECT_TIME_DOCTYPES, PROJECT_TIME_SCRIPTS } from "./projectTimeSetup"
 import { PROJECT_CLOSE_SCRIPTS } from "./projectCloseSetup";
 import { NOTIFY_SCRIPTS } from "./notifySetup";
 import { PROFILE_DOCTYPES, PROFILE_FIELDS, PROFILE_SCRIPTS } from "./profileSetup";
-import { RESIGNATION_DOCTYPES, RESIGNATION_SCRIPTS } from "./resignationSetup";
+import { RESIGNATION_DOCTYPES, RESIGNATION_FIELDS, RESIGNATION_SCRIPTS } from "./resignationSetup";
 import { EXIT_CASE_MODULE } from "./exitCaseSetup";
 import { LETTER_DOCTYPES, LETTER_FIELDS, LETTER_RECORDS } from "./offerLetter";
+import { LEAVE_PLAN_DOCTYPES, LEAVE_PLAN_FIELDS } from "./leavePlanSetup";
+import { HIERARCHY_SCRIPTS } from "./hierarchySetup";
+import { EXPENSE_RUN_FIELDS, EXPENSE_RUN_SCRIPTS } from "./expenseRunSetup";
 
 export const MODULES = [
   // First, so later modules can add fields to doctypes created here.
@@ -44,9 +47,11 @@ export const MODULES = [
   { id: "recruitment", label: "Recruitment", records: [{ doctype: "Role", name: "Interviewer", what: "Interviewer role (for interview panels)", doc: { role_name: "Interviewer", desk_access: 1 } }, ...EMPLOYMENT_TYPE_RECORDS], fields: RECRUITMENT_FIELDS, scripts: RECRUITMENT_SCRIPTS, track: RECRUITMENT_TRACK, properties: RECRUITMENT_PROPERTIES },
   { id: "timesheets", label: "Timesheet Review", fields: TIMESHEET_FIELDS, scripts: TIMESHEET_SCRIPTS, track: TIMESHEET_TRACK, migrate: "ethx_migrate_timesheet_reviews" },
   { id: "security", label: "Security & Audit", fields: SECURITY_FIELDS, scripts: SECURITY_SCRIPTS, track: SECURITY_TRACK, properties: SECURITY_PROPERTIES },
-  { id: "team", label: "Employee & Manager Self-service", fields: [], scripts: TEAM_SCRIPTS, track: [], properties: TEAM_PROPERTIES },
+  { id: "team", label: "Employee & Manager Self-service", fields: INSURANCE_FIELDS, scripts: [...TEAM_SCRIPTS, ...REQUEST_ROUTING_SCRIPTS], track: [], properties: TEAM_PROPERTIES },
   { id: "approvals", label: "Leave & Expense Approvals", fields: APPROVAL_FIELDS, scripts: APPROVAL_SCRIPTS, track: APPROVAL_TRACK },
-  { id: "assets", label: "Asset Register", fields: ASSET_FIELDS, scripts: ASSET_SCRIPTS, track: ASSET_TRACK },
+  { id: "hierarchy", label: "Reporting Lines", fields: [], scripts: HIERARCHY_SCRIPTS, track: [] },
+  { id: "expenseRun", label: "Expense Monthly Run", fields: EXPENSE_RUN_FIELDS, scripts: EXPENSE_RUN_SCRIPTS, track: [] },
+  { id: "assets", label: "Asset Register", records: ASSET_ROLE_RECORDS, fields: ASSET_FIELDS, scripts: ASSET_SCRIPTS, track: ASSET_TRACK },
   { id: "offices", label: "Office Locations & Holidays", fields: OFFICE_FIELDS, scripts: OFFICE_SCRIPTS, track: OFFICE_TRACK },
   { id: "attendance", label: "Attendance", fields: ATTENDANCE_FIELDS, scripts: ATTENDANCE_SCRIPTS, track: [] },
   { id: "officeHours", label: "Office Hours per Company", fields: HOURS_FIELDS, scripts: HOURS_SCRIPTS, track: [] },
@@ -54,12 +59,13 @@ export const MODULES = [
   { id: "modules", label: "Product Modules", doctypes: MODULE_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: MODULE_SCRIPTS, track: [] },
   { id: "analytics", label: "Analytics", doctypes: ANALYTICS_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: [], track: [] },
   { id: "integrations", label: "Integrations", records: INTEGRATION_RECORDS, fields: [], scripts: INTEGRATION_SCRIPTS, track: [] },
-  { id: "comms", label: "Communication", doctypes: COMMS_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: COMMS_FIELDS, scripts: COMMS_SCRIPTS, track: [] },
+  { id: "comms", label: "Communication", doctypes: COMMS_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: COMMS_FIELDS, scripts: COMMS_SCRIPTS, track: [], properties: COMMS_PROPERTIES, levelPerms: COMMS_LEVEL_PERMS },
   // levelPerms are granted before properties are set, so HR never loses sight of PAN / Aadhaar in between.
   { id: "employeeRecords", label: "Employee Records", fields: EMPLOYEE_RECORD_FIELDS, scripts: EMPLOYEE_RECORD_SCRIPTS, track: [], properties: EMPLOYEE_RECORD_PROPERTIES, levelPerms: EMPLOYEE_LEVEL_PERMS },
   { id: "signin", label: "Sign-in Page", fields: SIGNIN_FIELDS, scripts: SIGNIN_SCRIPTS, track: [] },
   { id: "weekends", label: "Weekend Rules", fields: [], scripts: WEEKEND_SCRIPTS, track: [] },
   { id: "kra", label: "KRA Reviews", doctypes: KRA_DOCTYPES, fields: [], scripts: KRA_SCRIPTS, track: [] },
+  { id: "leavePlans", label: "Leave Plans", doctypes: LEAVE_PLAN_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: LEAVE_PLAN_FIELDS, scripts: [], track: [] },
   { id: "journey", label: "Probation and Contracts", doctypes: JOURNEY_DOCTYPES, fields: JOURNEY_FIELDS, scripts: JOURNEY_SCRIPTS, track: [] },
   { id: "projectRoles", label: "Project Roles", doctypes: PROJECT_ROLE_DOCTYPES, fields: PROJECT_ROLE_FIELDS, scripts: PROJECT_ROLE_SCRIPTS, track: PROJECT_ROLE_TRACK, levelPerms: PROJECT_HR_PERMS },
   { id: "projectFlow", label: "Project Setup & Approval", doctypes: PROJECT_FLOW_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROJECT_FLOW_FIELDS, scripts: PROJECT_FLOW_SCRIPTS, track: ["Project"] },
@@ -68,7 +74,7 @@ export const MODULES = [
   { id: "projectClose", label: "Project Review, Billing & Closure", fields: [], scripts: PROJECT_CLOSE_SCRIPTS, track: [] },
   { id: "notify", label: "Notifications & Reminders", fields: [], scripts: NOTIFY_SCRIPTS, track: [] },
   { id: "profile", label: "Employee Profile: Family, Education, Previous Employers", doctypes: PROFILE_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: PROFILE_FIELDS, scripts: PROFILE_SCRIPTS, track: [] },
-  { id: "resignations", label: "Resignations", doctypes: RESIGNATION_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: [], scripts: RESIGNATION_SCRIPTS, track: [] },
+  { id: "resignations", label: "Resignations", doctypes: RESIGNATION_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), fields: RESIGNATION_FIELDS, scripts: RESIGNATION_SCRIPTS, track: [] },
   EXIT_CASE_MODULE,
   { id: "offerLetters", label: "Offer Letters", doctypes: LETTER_DOCTYPES.map((d) => ({ ...d, prepare: prepareDoctype })), records: LETTER_RECORDS, fields: LETTER_FIELDS, scripts: [], track: [] },
   { id: "pageAccess", label: "Page Access", fields: PAGE_ACCESS_FIELDS, scripts: PAGE_ACCESS_SCRIPTS, track: [] },

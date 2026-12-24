@@ -6,7 +6,7 @@
 //     list follows the field.
 //   - Employee records get a Career Track (the progression chart's track), set by HR under Employees › Grades & Roles.
 //   - Punch records (Employee Checkin) can't be deleted, except by the Administrator.
-import { TRACKS } from "./gradeChart";
+import { GRADE_BANDS, MAX_GRADE_JUMP, TRACKS } from "./gradeChart";
 
 const LOGIN_BRANDING_API = `
 company = frappe.db.get_single_value("Global Defaults", "default_company")
@@ -96,8 +96,14 @@ if doc.is_new():
         field = list(c[0].keys())[0]
         if field.startswith("custom_") and not meta.has_field(field):
             continue
-        twin = frappe.db.get_value("Employee", c[0], ["name", "employee_name"], as_dict=True)
+        twin = frappe.db.get_value("Employee", c[0], ["name", "employee_name", "status"], as_dict=True)
         if twin:
+            # Rehire flag, set when their exit closed: a blacklisted person can't be added again; an eligible one is rehired from their own record.
+            rehire = frappe.db.get_value("Employee", twin.name, "custom_rehire_status") if meta.has_field("custom_rehire_status") else None
+            if rehire and rehire.startswith("Blacklisted"):
+                frappe.throw(twin.employee_name + " (" + twin.name + ") was marked do not rehire when they left. Don't add them again without HR's approval.")
+            if twin.status == "Left" and rehire == "Eligible for rehire":
+                frappe.throw("An employee with " + c[1] + " left before (" + twin.name + ") and is eligible for rehire. Open that record to rehire them instead of adding a new one.")
             frappe.throw("An employee with " + c[1] + " already exists: " + twin.employee_name + " (" + twin.name + "). Open that record instead of adding a new one.")
 `;
 
@@ -122,6 +128,26 @@ if new:
         frappe.throw("Revised CTC " + frappe.utils.fmt_money(new) + " is too low for an annual salary. Enter the yearly amount (at least " + frappe.utils.fmt_money(${MIN_ANNUAL_CTC}) + ").")
     if cur >= ${MIN_ANNUAL_CTC} and (new > cur * 10 or new < cur / 10):
         frappe.throw("Revised CTC " + frappe.utils.fmt_money(new) + " is more than ten times different from the current CTC " + frappe.utils.fmt_money(cur) + ". Check the amount.")
+`;
+
+// A promotion moves up, and at most MAX_GRADE_JUMP main grades at a time (the ladder is in gradeChart.js). Steps inside a
+// grade (B1.1) don't count. The app checks this too; this rule covers promotions recorded anywhere else.
+const PROMOTION_STEP_LIMIT = `
+bands = ${JSON.stringify(GRADE_BANDS)}
+cur = ""
+new = ""
+for d in (doc.get("promotion_details") or []):
+    if d.get("fieldname") == "grade":
+        cur = d.get("current") or ""
+        new = d.get("new") or ""
+def band_of(g):
+    return str(g or "").strip().upper().split(".")[0]
+if cur and new and band_of(cur) in bands and band_of(new) in bands:
+    steps = bands.index(band_of(new)) - bands.index(band_of(cur))
+    if steps < 0:
+        frappe.throw("A promotion moves up. " + cur + " to " + new + " is a move down: correct the grade on the record instead.")
+    if steps > ${MAX_GRADE_JUMP}:
+        frappe.throw("A promotion can move up at most ${MAX_GRADE_JUMP} grades at a time. " + cur + " to " + new + " is " + str(steps) + " grades up: promote in steps.")
 `;
 
 // The employee is listed in the group chosen on their record, and taken off the group it replaced. Memberships added
@@ -178,6 +204,7 @@ export const EMPLOYEE_LEVEL_PERMS = ["System Manager", "HR Manager", "HR User"].
 export const EMPLOYEE_RECORD_SCRIPTS = [
   { name: "ETHX - My identity numbers", script_type: "API", api_method: "ethx_my_identity", script: MY_IDENTITY_API, what: "Employees see their own PAN and Aadhaar (and nobody else's)" },
   { name: "ETHX - Employee data quality", script_type: "DocType Event", reference_doctype: "Employee", doctype_event: "Before Save", script: EMPLOYEE_QUALITY_CHECK, what: "Names are capitalised, group departments refused, joining dates can't be weekends, new staff need a department and designation, and duplicates are blocked" },
+  { name: "ETHX - Promotion grade step limit", script_type: "DocType Event", reference_doctype: "Employee Promotion", doctype_event: "Before Validate", script: PROMOTION_STEP_LIMIT, what: "A promotion moves up at most two main grades at a time, never down (steps inside a grade don't count)" },
   { name: "ETHX - Promotion CTC check", script_type: "DocType Event", reference_doctype: "Employee Promotion", doctype_event: "Before Validate", script: PROMOTION_CTC_CHECK, what: "A promotion's revised CTC must be a real annual amount, within ten times the current CTC" },
   { name: "ETHX - My photo", script_type: "API", api_method: "ethx_set_my_photo", script: MY_PHOTO_API, what: "Employees change their own profile photo" },
   { name: "ETHX - Employee ID numbers", script_type: "DocType Event", reference_doctype: "Employee", doctype_event: "Before Save", script: EMPLOYEE_ID_CHECK, what: "PAN and Aadhaar numbers are checked before an employee is saved" },

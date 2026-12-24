@@ -85,6 +85,8 @@ export const RECRUITMENT_FIELDS = [
 
   // Job Requisition - what is asked for (reporting manager, experience, skills), the project, and the approval trail
   { dt: "Job Requisition", fieldname: "custom_project", label: "Project", fieldtype: "Link", options: "Project", insert_after: "department" },
+  { dt: "Job Requisition", fieldname: "custom_requisition_type", label: "Reason for Hiring", fieldtype: "Select", options: sel("New position", "Replacement", "New project", "Client requirement"), default: "New position", in_list_view: 1, in_standard_filter: 1, insert_after: "custom_project", description: "A replacement can be requested only after the person's resignation is approved" },
+  { dt: "Job Requisition", fieldname: "custom_replaces", label: "Replacing", fieldtype: "Link", options: "Employee", depends_on: "eval:doc.custom_requisition_type=='Replacement'", insert_after: "custom_requisition_type", description: "The employee who is leaving" },
   { dt: "Job Requisition", fieldname: "custom_reporting_manager", label: "Reporting Manager", fieldtype: "Link", options: "Employee", insert_after: "custom_project" },
   { dt: "Job Requisition", fieldname: "custom_experience", label: "Experience Required", fieldtype: "Data", insert_after: "custom_reporting_manager" },
   { dt: "Job Requisition", fieldname: "custom_key_skills", label: "Key Skills", fieldtype: "Small Text", insert_after: "custom_experience" },
@@ -115,6 +117,47 @@ export const RECRUITMENT_FIELDS = [
 
 // Record every change to these documents in ERPNext's version history (the audit trail for stage moves,
 // approvals and offer edits).
+// A replacement is raised for an employee whose resignation HR has approved; the project comes from that resignation.
+const REPLACEMENT_REQUEST = `
+if doc.get("custom_requisition_type") == "Replacement":
+    if not doc.get("custom_replaces"):
+        frappe.throw("Choose the employee this replacement is for.")
+    res = []
+    if frappe.db.exists("DocType", "ETHX Resignation"):
+        res = frappe.get_all("ETHX Resignation", filters={"employee": doc.custom_replaces, "status": "Approved"}, fields=["project"], order_by="creation desc", limit=1)
+    if not res:
+        frappe.throw("A replacement can be requested only after HR has approved the person's resignation.")
+    if not doc.get("custom_project") and res[0].get("project"):
+        doc.custom_project = res[0].get("project")
+`;
+
+// Expects `req` (the requisition behind the offer). Stops the hire when the role is closed, or when the resignation a
+// replacement is for was withdrawn or rejected.
+const ROLE_STILL_OPEN_PY = `
+if req:
+    rq = frappe.db.get_value("Job Requisition", req, ["status", "custom_requisition_type", "custom_replaces"], as_dict=True) or {}
+    if rq.get("status") in ["Rejected", "Cancelled", "Filled"]:
+        frappe.throw("The job requisition " + req + " is " + str(rq.get("status")) + ". Its role is closed, so the hire can't go ahead.")
+    if rq.get("custom_requisition_type") == "Replacement" and rq.get("custom_replaces") and frappe.db.exists("DocType", "ETHX Resignation"):
+        last = frappe.get_all("ETHX Resignation", filters={"employee": rq.get("custom_replaces")}, fields=["status"], order_by="creation desc", limit=1)
+        if last and last[0].get("status") in ["Withdrawn", "Rejected"]:
+            frappe.throw("The resignation this replacement is for was " + str(last[0].get("status")).lower() + ", so the replacement hire can't go ahead.")
+`;
+
+const OFFER_ROLE_OPEN = `
+opening = doc.get("custom_job_opening") or (frappe.db.get_value("Job Applicant", doc.job_applicant, "job_title") if doc.get("job_applicant") else None)
+req = frappe.db.get_value("Job Opening", opening, "job_requisition") if opening else None
+` + ROLE_STILL_OPEN_PY;
+
+// Creating the employee is the point of hire, so the check runs there too (it covers the joining step as well).
+const HIRE_ROLE_OPEN = `
+req = None
+offers = frappe.get_all("Job Offer", filters={"job_applicant": doc.job_applicant, "docstatus": 1}, fields=["custom_job_opening"], order_by="creation desc", limit=1) if doc.get("job_applicant") else []
+if offers:
+    opening = offers[0].get("custom_job_opening") or frappe.db.get_value("Job Applicant", doc.job_applicant, "job_title")
+    req = frappe.db.get_value("Job Opening", opening, "job_requisition") if opening else None
+` + ROLE_STILL_OPEN_PY;
+
 export const RECRUITMENT_TRACK = ["Job Applicant", "Job Offer", "Job Requisition", "Job Opening"];
 
 export const SOURCES = ["Careers Page", "LinkedIn", "Naukri", "Employee Referral", "Agency", "Walk In", "Campaign"];
@@ -381,6 +424,9 @@ frappe.response["message"] = {"problems": problems}
 `;
 
 export const RECRUITMENT_SCRIPTS = [
+  { name: "ETHX - Replacement needs an approved resignation", reference_doctype: "Job Requisition", doctype_event: "Before Insert", script: REPLACEMENT_REQUEST, what: "A replacement request needs the leaving employee's resignation to be approved; the project comes from that resignation" },
+  { name: "ETHX - Role still open for the offer", reference_doctype: "Job Offer", doctype_event: "Before Submit", script: OFFER_ROLE_OPEN, what: "An offer can't go out for a closed requisition, or for a replacement whose resignation was withdrawn or rejected" },
+  { name: "ETHX - Role still open for the hire", reference_doctype: "Employee", doctype_event: "Before Insert", script: HIRE_ROLE_OPEN, what: "A new employee can't be created from an offer whose requisition was closed, or whose replacement's resignation was withdrawn" },
   { name: "ETHX - Requisition decision", reference_doctype: "Job Requisition", doctype_event: "Before Save", script: REQUISITION_DECISION, what: "New requisitions wait for approval; only HR Managers approve, hold or reject them, never their own" },
   { name: "ETHX - Opening needs approved requisition", reference_doctype: "Job Opening", doctype_event: "Before Insert", script: OPENING_NEEDS_APPROVAL, what: "An opening made from a requisition needs that requisition approved" },
   { name: "ETHX - Offer approval", reference_doctype: "Job Offer", doctype_event: "Before Save", script: OFFER_APPROVAL, what: "Offer maker-checker; the letter must be ready before approval; editing an approved offer or its letter sends it back for approval" },

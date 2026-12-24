@@ -146,6 +146,16 @@ export function EmpAttendance() {
   }, [emp, from]);
   const requests = useAsync(() => getAttendanceRequests(emp), [emp]);
 
+  async function withdrawCorrection(r) {
+    if (!(await confirmDialog({ title: "Withdraw Request?", message: `Withdraw the ${r.reason || "correction"} request for ${dmy(r.from_date)}${r.to_date !== r.from_date ? ` – ${dmy(r.to_date)}` : ""}? Your approver will no longer see it.`, confirmLabel: "Withdraw", danger: true }))) return;
+    try {
+      await frappe.deleteDoc("Attendance Request", r.name);
+      requests.reload();
+    } catch (e) {
+      alertDialog({ tone: "error", message: errMsg(e, "Couldn't withdraw this request.") });
+    }
+  }
+
   const logs = todayQ.data?.logs || [];
   const last = logs[logs.length - 1];
   const nextType = last?.log_type === "IN" ? "OUT" : "IN";
@@ -233,6 +243,8 @@ export function EmpAttendance() {
             { key: "explanation", label: "Details", render: (r) => <span className="text-[var(--color-text-muted)]">{stripHtml(r.explanation || "") || "—"}</span> },
             { key: "custom_approver", label: "Approver", render: (r) => r.custom_approver || "—" },
             { key: "docstatus", label: "Status", render: (r) => <span><StatusPill status={attReqStatus(r)} />{r.custom_decision === "Rejected" && r.custom_decision_note && <span className="mt-0.5 block text-[11px] text-[var(--color-red-hover)]">{stripHtml(r.custom_decision_note)}</span>}</span> },
+            // A request that is still waiting (not yet decided) can be withdrawn, e.g. a half-day or correction raised by mistake.
+            { key: "_a", label: "", render: (r) => attReqStatus(r) === "Pending" ? <button type="button" onClick={() => withdrawCorrection(r)} className="flex items-center gap-1 text-[11px] text-[var(--color-red-hover)] hover:underline"><Undo2 size={12} /> Withdraw</button> : null },
           ]} />}
         </Async>
       </Panel>
@@ -298,6 +310,12 @@ export function EmpBenefits() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title="Health Insurance">
           {provider || policy ? <KeyValue items={[["Provider", provider], ["Policy / Member Number", policy]]} /> : <p className="text-[13px] text-[var(--color-text-muted)]">HR hasn't added your insurance details yet. <Link to="/employee/help" className="text-[var(--color-red-hover)] hover:underline">Ask HR</Link> to add them.</p>}
+          {(data.data?.insurance?.card || data.data?.insurance?.policy) && (
+            <div className="mt-3 space-y-1.5 text-[13px]">
+              {data.data.insurance.card && <a href={data.data.insurance.card} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-[var(--color-red-hover)] hover:underline"><Paperclip size={13} /> Insurance card</a>}
+              {data.data.insurance.policy && <a href={data.data.insurance.policy} target="_blank" rel="noreferrer" className="flex items-center gap-2 text-[var(--color-red-hover)] hover:underline"><Paperclip size={13} /> Policy document</a>}
+            </div>
+          )}
         </Panel>
         <Panel title="Claim Contact">
           {contact && (contact.name || contact.email || contact.phone) ? (
@@ -308,7 +326,7 @@ export function EmpBenefits() {
       <Panel title="My Benefits" hint="From your benefit application and salary structure">
         <Async state={data}>{({ benefits = [] }) => (benefits.length === 0 ? <p className="text-[13px] text-[var(--color-text-muted)]">HR hasn't added any benefits for you yet. <Link to="/employee/help" className="text-[var(--color-red-hover)] hover:underline">Ask HR</Link> if you expected some here.</p> : <Grid rows={benefits} columns={[{ key: "benefit", label: "Benefit" }, { key: "amount", label: "Amount", render: (r) => money(r.amount) }, { key: "limit", label: "Limit", render: (r) => (r.limit ? money(r.limit) : "—") }, { key: "source", label: "From" }]} />)}</Async>
       </Panel>
-      <Panel title="Benefit Claims">
+      <Panel title="Flexible Benefit Claims" hint="Company benefit claims. Health insurance claims are made with the insurer and aren't tracked here.">
         <Async state={data}>{({ claims = [] }) => <Grid rows={claims} empty="You haven't made any benefit claims." columns={[{ key: "claim_date", label: "Date", render: (r) => dmy(r.claim_date) }, { key: "earning_component", label: "Benefit", render: (r) => r.earning_component || "—" }, { key: "claimed_amount", label: "Amount", render: (r) => money(r.claimed_amount) }, { key: "docstatus", label: "Status", render: (r) => <StatusPill status={r.docstatus === 1 ? "Approved" : "Pending"} /> }]} />}</Async>
       </Panel>
     </>
@@ -872,15 +890,22 @@ function ShiftsTab({ employee }) {
 function TeamTab({ employee }) {
   const team = useAsync(() => getTeamAvailability(employee, 14), [employee.name]);
   return (
-    <Panel title="Team Availability" hint="Approved leave in your department over the next 14 days. Reasons are never shown.">
+    <Panel title="Team Availability" hint="Who is at work today (punched in) and who is away on approved leave over the next 14 days. Reasons are never shown.">
       <Async state={team}>
         {(d) => {
           const today = isoDate();
           const out = d.onLeave.filter((l) => l.from_date <= today && l.to_date >= today);
+          const awayNow = new Set(out.map((l) => l.employee));
+          const working = new Set(d.working);
+          const punched = new Set(d.punchedIn);
+          const status = (id) => (awayNow.has(id) ? "On Leave" : working.has(id) ? "Working" : punched.has(id) ? "Punched Out" : "Not In Yet");
+          const counts = d.team.reduce((n, m) => ({ ...n, [status(m.name)]: (n[status(m.name)] || 0) + 1 }), {});
           return (
             <>
-              {d.teamSize != null && <p className="mb-4 text-[13px] text-[var(--color-text-muted)]"><b className="text-[var(--color-text)]">{Math.max(d.teamSize - 1 - out.length, 0)}</b> of {Math.max(d.teamSize - 1, 0)} teammates available today</p>}
-              <Grid rows={d.onLeave} rowKey={(r, i) => `${r.employee}-${i}`} empty="Everyone in your team is available." columns={[{ key: "employee_name", label: "Teammate" }, { key: "from_date", label: "Away", render: (r) => `${dmy(r.from_date)}${r.to_date !== r.from_date ? ` – ${dmy(r.to_date)}` : ""}${r.half_day ? " (half day)" : ""}` }, { key: "s", label: "", render: (r) => (r.from_date <= today && r.to_date >= today ? <StatusPill status="On Leave" /> : <span className="text-[11px] text-[var(--color-text-faint)]">Upcoming</span>) }]} />
+              {d.teamSize != null && <p className="mb-4 text-[13px] text-[var(--color-text-muted)]"><b className="text-[var(--color-text)]">{counts.Working || 0}</b> working now · <b className="text-[var(--color-text)]">{counts["On Leave"] || 0}</b> on leave · <b className="text-[var(--color-text)]">{counts["Not In Yet"] || 0}</b> not in yet · of {d.team.length} teammates</p>}
+              <Grid rows={d.team} rowKey={(m) => m.name} empty="No teammates in your department yet." columns={[{ key: "employee_name", label: "Teammate", render: (m) => m.employee_name || m.name }, { key: "s", label: "Today", render: (m) => <StatusPill status={status(m.name)} /> }]} />
+              <p className="mb-2 mt-5 text-[12px] font-medium text-[var(--color-text-muted)]">Upcoming leave</p>
+              <Grid rows={d.onLeave} rowKey={(r, i) => `${r.employee}-${i}`} empty="No leave in the next 14 days." columns={[{ key: "employee_name", label: "Teammate" }, { key: "from_date", label: "Away", render: (r) => `${dmy(r.from_date)}${r.to_date !== r.from_date ? ` – ${dmy(r.to_date)}` : ""}${r.half_day ? " (half day)" : ""}` }, { key: "s", label: "", render: (r) => (r.from_date <= today && r.to_date >= today ? <StatusPill status="On Leave" /> : <span className="text-[11px] text-[var(--color-text-faint)]">Upcoming</span>) }]} />
             </>
           );
         }}
@@ -1865,6 +1890,36 @@ function MyDocumentsPanel({ employee }) {
   );
 }
 
+/** The employee confirms the address on their record. The date is kept on the record, so HR can see it was checked. */
+function AddressConfirm({ employee }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [confirmedOn, setConfirmedOn] = useState("");
+  // Read on its own so the shared employee record isn't loaded with an extra field.
+  const stored = useAsync(() => frappe.getList("Employee", { filters: [["name", "=", employee.name]], fields: ["custom_address_verified_on"], limit: 1 }).then((r) => r[0]?.custom_address_verified_on || null).catch(() => null), [employee.name]);
+  const on = confirmedOn || stored.data;
+  async function confirm() {
+    if (!(await confirmDialog({ title: "Confirm Your Address?", message: "Confirm that the current and permanent addresses on your record are correct. The date is kept on your record for HR.", confirmLabel: "Confirm" }))) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await frappe.callMethod("ethx_confirm_address", {});
+      setConfirmedOn(res?.verified_on || isoDate());
+    } catch (x) {
+      setErr(errMsg(x, "Couldn't confirm the address."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3">
+      <p className="text-[12.5px] text-[var(--color-text-muted)]">{on ? <>Address confirmed on <b className="text-[var(--color-text)]">{dmy(on)}</b>.</> : "Your address hasn't been confirmed yet."}</p>
+      <Button variant="secondary" size="sm" onClick={confirm} disabled={busy}>{busy ? "Confirming…" : on ? "Confirm Again" : "Confirm Address"}</Button>
+      {err && <div className="w-full"><Notice>{err}</Notice></div>}
+    </div>
+  );
+}
+
 export function EmpProfile() {
   const { employee: e, reload } = useEmployee();
   const records = useAsync(() => myRecords(), []);
@@ -1927,6 +1982,7 @@ export function EmpProfile() {
           ["Mobile", e.cell_number], ["Personal email", e.personal_email], ["Current address", e.current_address], ["Permanent address", e.permanent_address],
           ["PAN number", idv.custom_pan_number], ["Aadhaar number", maskAadhaar(idv.custom_aadhaar_number)],
         ]} />
+        <AddressConfirm employee={e} />
       </Panel>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

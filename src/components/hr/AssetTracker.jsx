@@ -2,13 +2,18 @@
 // and the latest movements. Built from the app's own Stat / Panel / BarList so it reads like the other pages.
 import { useState } from "react";
 import { AlertTriangle, ArrowRight, ArrowRightLeft, Building2, Laptop, MapPin, PackageCheck, Undo2, Users } from "lucide-react";
-import { Empty, Panel, Stat } from "../employee/EmployeeShell";
+import { Empty, Field, inputCls, Modal, Notice, Panel, Stat } from "../employee/EmployeeShell";
 import { BarList } from "../charts/Charts";
-import { dmy } from "../../lib/employeePortal";
+import { dmy, errMsg } from "../../lib/employeePortal";
 import { assetLabel } from "../../lib/assetTracking";
+import { frappe } from "../../lib/api/frappeClient";
+import { Button } from "../ui/primitives";
+import { useAuth } from "../../context/AuthContext";
 
 const initials = (n = "") => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 const SHOW = 6;
+// Only these roles may revert a handover or return (the server checks the same list).
+const REVERT_ROLES = ["Asset Manager", "IT Manager", "System Manager"];
 
 function AssetChip({ a, issues }) {
   return (
@@ -22,8 +27,11 @@ function AssetChip({ a, issues }) {
   );
 }
 
-export function AssetTracker({ assets, track, movements, onFind, onMove }) {
+export function AssetTracker({ assets, track, movements, onFind, onMove, onChanged }) {
   const [all, setAll] = useState(false);
+  const { user } = useAuth();
+  const [reverting, setReverting] = useState(null);
+  const canRevert = (user?.erpRoles || []).some((r) => REVERT_ROLES.includes(r));
   const holders = all ? track.holders : track.holders.slice(0, SHOW);
   const name = (id) => track.empById[id]?.employee_name || id;
   return (
@@ -106,6 +114,7 @@ export function AssetTracker({ assets, track, movements, onFind, onMove }) {
                       <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-[var(--color-surface)]" style={{ background: tone }} />
                       <p className="text-[12.5px] text-[var(--color-text)]"><b className="font-medium">{assets.find((a) => a.name === m.asset) ? assetLabel(assets.find((a) => a.name === m.asset)) : m.asset_name || m.asset}</b> <span className="text-[var(--color-text-muted)]">{m.purpose === "Issue" ? "issued" : m.purpose === "Receipt" ? "returned" : "moved"}</span></p>
                       <p className="flex flex-wrap items-center gap-1 text-[11.5px] text-[var(--color-text-muted)]">{from} <ArrowRight size={11} /> <span className="text-[var(--color-text)]">{to}</span> · {dmy(m.transaction_date)}</p>
+                      {canRevert && <button type="button" onClick={() => setReverting(m)} className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[var(--color-red-hover)] hover:underline"><Undo2 size={11} /> Revert</button>}
                     </li>
                   );
                 })}
@@ -115,6 +124,40 @@ export function AssetTracker({ assets, track, movements, onFind, onMove }) {
         </div>
       </div>
 
+      {reverting && <RevertMovement move={reverting} assets={assets} onClose={() => setReverting(null)} onDone={() => { setReverting(null); onChanged?.(); }} />}
     </>
+  );
+}
+
+/** Revert one movement: the movement is cancelled and the asset goes back to where it was. A reason is required. */
+function RevertMovement({ move, assets, onClose, onDone }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const asset = assets.find((a) => a.name === move.asset);
+  async function submit(e) {
+    e.preventDefault();
+    if (!reason.trim()) return setErr("Give the reason. It is kept in the audit trail.");
+    setBusy(true);
+    setErr("");
+    try {
+      await frappe.callMethod("ethx_revert_asset_movement", { name: move.parent, reason: reason.trim() });
+      onDone();
+    } catch (x) {
+      setErr(errMsg(x, "Couldn't revert this movement."));
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Revert This Movement" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-[13px] text-[var(--color-text-muted)]"><b className="font-medium text-[var(--color-text)]">{asset ? assetLabel(asset) : move.asset_name || move.asset}</b> · {move.purpose === "Issue" ? "issued" : move.purpose === "Receipt" ? "returned" : "moved"} on {dmy(move.transaction_date)}. Reverting cancels this movement, so the asset goes back to where it was. The reason and who reverted it are kept in the audit trail.</p>
+        <Field label="Reason (required)">
+          <textarea required rows={3} className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: issued to the wrong person" />
+        </Field>
+        {err && <Notice>{err}</Notice>}
+        <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Reverting…" : "Revert Movement"}</Button></div>
+      </form>
+    </Modal>
   );
 }

@@ -2,10 +2,10 @@
 // openings, projects, holidays, policies, documents, help) follow a moment later. Arrow keys move, Enter opens, Escape
 // closes; Enter with nothing picked opens the full Search page.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Briefcase, CalendarDays, CornerDownLeft, FileText, LayoutGrid, LifeBuoy, Loader2, Search, UserRound, UserSearch, Users } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
-import { searchPages, searchRecords } from "../../lib/appSearch";
+import { areaOf, searchPages, searchRecords } from "../../lib/appSearch";
 
 export const GROUP_ICONS = { pages: LayoutGrid, people: Users, candidates: UserSearch, openings: Briefcase, projects: Briefcase, holidays: CalendarDays, policies: FileText, documents: FileText, help: LifeBuoy };
 export const SEARCH_PAGE = "/employee/search";
@@ -13,6 +13,8 @@ export const SEARCH_PAGE = "/employee/search";
 export function GlobalSearch({ employee, placeholder = "Search pages, people, policies…", className = "" }) {
   const { user } = useAuth();
   const navigate = useNavigate();
+  // The area the person is in (HR, employee portal, projects…) decides what ranks first; the results are still limited by access.
+  const area = areaOf(useLocation().pathname);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [records, setRecords] = useState({ q: "", groups: [] });
@@ -20,7 +22,7 @@ export function GlobalSearch({ employee, placeholder = "Search pages, people, po
   const box = useRef(null);
   const term = q.trim();
 
-  const pages = useMemo(() => (term ? searchPages(user, term).slice(0, 6) : []), [user, term]);
+  const pages = useMemo(() => (term ? searchPages(user, term, area).slice(0, 6) : []), [user, term, area]);
   const loading = term.length >= 2 && records.q !== term;
 
   // Records a moment after typing stops, so each keystroke doesn't hit the server.
@@ -28,10 +30,10 @@ export function GlobalSearch({ employee, placeholder = "Search pages, people, po
     if (term.length < 2) return undefined;
     let off = false;
     const t = setTimeout(() => {
-      searchRecords(user, employee, term).then((groups) => { if (!off) setRecords({ q: term, groups }); }).catch(() => { if (!off) setRecords({ q: term, groups: [] }); });
+      searchRecords(user, employee, term, area).then((groups) => { if (!off) setRecords({ q: term, groups }); }).catch(() => { if (!off) setRecords({ q: term, groups: [] }); });
     }, 250);
     return () => { off = true; clearTimeout(t); };
-  }, [user, employee, term]);
+  }, [user, employee, term, area]);
 
   useEffect(() => {
     if (!open) return undefined;

@@ -12,7 +12,7 @@ import { confirmDialog, notify } from "../../components/ui/dialogs";
 import { emailDocument } from "../../lib/recruitment";
 import { useAuth } from "../../context/AuthContext";
 import {
-  assetRows, CLEARANCE_ITEMS, clearanceState, EXIT_TONE, isSettled, letterDefaults, listExitFiles, MAX_DOCS, MAX_DOC_MB, moveExit, printLetter, readCase, REVERSAL_ITEMS, RETURN_OUTCOMES, stageOfExit,
+  assetRows, CLEARANCE_ITEMS, REHIRE_STATUSES, clearanceState, EXIT_TONE, isSettled, letterDefaults, listExitFiles, MAX_DOCS, MAX_DOC_MB, moveExit, printLetter, readCase, REVERSAL_ITEMS, RETURN_OUTCOMES, stageOfExit,
 } from "../../lib/exitCase";
 
 const tooBig = (f) => f.size > MAX_DOC_MB * 1024 * 1024;
@@ -369,11 +369,25 @@ function Withdrawn({ doc, caseObj, run }) {
 }
 
 /* ---------- Settlement ---------- */
+// Accounting records the final settlement. HR can see it here, but only Accounts users can change it (the server enforces this too).
+const SETTLE_ROLES = ["Accounts Manager", "Accounts User", "System Manager"];
 function Settlement({ doc, caseObj, run }) {
+  const { user: me } = useAuth();
+  const canSettle = (me?.erpRoles || []).some((r) => SETTLE_ROLES.includes(r));
   const s = caseObj.settlement || {};
   const [amount, setAmount] = useState(s.amount ?? "");
   const [reference, setReference] = useState(s.reference || "");
   const open = Boolean(caseObj.retention?.open);
+  if (!canSettle) {
+    return (
+      <div className="space-y-3">
+        <Notice tone="info">Accounting records the final settlement. HR can see it here, but only Accounts users can change it.</Notice>
+        {s.complete
+          ? <p className="text-[13px] text-[var(--color-text)]">Settled: ₹{s.amount} · reference {s.reference} · on {dmy(s.at)}</p>
+          : <p className="text-[12px] text-[var(--color-text-muted)]">Waiting for Accounting to record the settlement.</p>}
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
       {open && <Notice tone="info">A retention discussion is still open. Close it before the settlement can be marked complete.</Notice>}
@@ -381,7 +395,7 @@ function Settlement({ doc, caseObj, run }) {
         <Field label="Settlement Amount (₹)"><input type="number" min="0" step="0.01" className={inputCls} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
         <Field label="Payment or Settlement Reference"><input className={inputCls} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
       </div>
-      <Button disabled={open || !reference.trim() || amount === ""} onClick={() => run({ label: "Completing settlement", done: "Settlement complete. Documents are next.", move: { to: "Documents", preview: 'Settlement of ₹${amount || 0} (ref ${reference.trim()}) is recorded. Documents are next.' } }, () => moveExit(doc, { ...caseObj, settlement: { amount: Number(amount), reference: reference.trim(), complete: true, at: isoDate() } }, "Documents", `Final settlement recorded (ref ${reference.trim()})`))}>Mark Settlement Complete</Button>
+      <Button disabled={open || !reference.trim() || amount === ""} onClick={() => run({ label: "Completing settlement", done: "Settlement complete. Documents are next.", move: { to: "Documents", preview: 'Settlement of ₹${amount || 0} (ref ${reference.trim()}) is recorded. Documents are next.' } }, () => frappe.callMethod("ethx_exit_case", { action: "settle", name: doc.name, amount: Number(amount), reference: reference.trim() }))}>Mark Settlement Complete</Button>
     </div>
   );
 }
@@ -396,7 +410,11 @@ function Documents({ doc, emp, caseObj, files, run, reload }) {
   const [uploadErr, setUploadErr] = useState("");
   const [uploading, setUploading] = useState(false);
   const sent = stored.sent;
-  const to = emp?.personal_email || emp?.company_email || emp?.user_id || "";
+  // Contact details the documents go to, and the rehire status recorded at close. Both are kept on the Employee record.
+  const [contact, setContact] = useState({ personal_email: emp?.personal_email || "", current_address: emp?.current_address || "" });
+  const [rehire, setRehire] = useState(emp?.custom_rehire_status || "");
+  const isTermination = caseObj.type === "Termination";
+  const to = contact.personal_email || emp?.company_email || emp?.user_id || "";
   const who = emp?.employee_name || doc.employee_name || "";
   const company = emp?.company || doc.company || "";
   const settled = Boolean(caseObj.settlement?.complete);
@@ -434,11 +452,17 @@ function Documents({ doc, emp, caseObj, files, run, reload }) {
       await moveExit(doc, { ...caseObj, documents: { ...stored, relieving: rel, experience: exp, sent: { at: isoDate(), to, count } } }, "Documents", `Document package emailed to ${to}${count ? ` with ${count} file(s)` : ""}`);
     });
   };
+  const saveContact = () => run({ label: "Saving contact details", done: "Contact details saved." }, () => frappe.updateDoc("Employee", doc.employee, { personal_email: contact.personal_email || null, current_address: contact.current_address || null }));
   const close = async () => {
-    if (!(await confirmDialog({ title: "Close Exit Case", message: `Close the case for ${who}? Their employee status becomes Left from ${dmy(doc.boarding_begins_on)}.`, confirmLabel: "Close Exit Case" }))) return;
-    await run({ label: "Closing the case", done: "Exit case closed. The employee is marked as Left." }, async () => {
-      await frappe.updateDoc("Employee", doc.employee, { status: "Left", relieving_date: doc.boarding_begins_on });
-      await moveExit(doc, { ...caseObj, closed: { at: isoDate(), outcome: "Exited" } }, "Closed", "Exit case closed; employee marked as Left");
+    if (isTermination && !rehire) return notify({ tone: "error", title: "Choose the Rehire Status", message: "For a termination, say whether the person is eligible for rehire, not eligible, or blacklisted." });
+    if (!(await confirmDialog({ title: "Close Exit Case", message: `Close the case for ${who}? Their employee status becomes Left from ${dmy(doc.boarding_begins_on)} and their work login is switched off.`, confirmLabel: "Close Exit Case" }))) return;
+    await run({ label: "Closing the case", done: "Exit case closed. The employee is marked as Left and their work login is off." }, async () => {
+      // The work login goes off first: if that fails, nothing else changes and the case can be closed again.
+      if (emp?.user_id) await frappe.callMethod("ethx_employee_login_access", { employee: doc.employee, enable: 0 });
+      const changes = { status: "Left", relieving_date: doc.boarding_begins_on, personal_email: contact.personal_email || null, current_address: contact.current_address || null };
+      if (rehire) changes.custom_rehire_status = rehire;
+      await frappe.updateDoc("Employee", doc.employee, changes);
+      await moveExit(doc, { ...caseObj, closed: { at: isoDate(), outcome: "Exited", rehire: rehire || null } }, "Closed", `Exit case closed; employee marked as Left, work login switched off${rehire ? `, rehire: ${rehire}` : ""}`);
     });
   };
 
@@ -469,6 +493,24 @@ function Documents({ doc, emp, caseObj, files, run, reload }) {
           <Button variant="secondary" onClick={upload} disabled={!picked.length || uploading}>{uploading ? "Attaching…" : "Attach Files"}</Button>
         </div>
         {uploadErr && <Notice>{uploadErr}</Notice>}
+      </section>
+
+      <section className="space-y-3 rounded-lg border border-[var(--color-border)] p-3">
+        <p className="text-[12.5px] font-semibold text-[var(--color-text)]">Contact after exit and rehire</p>
+        <p className="text-[12px] text-[var(--color-text-muted)]">The documents go to the personal email below. Both details are saved on the employee's record.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Personal Email"><input type="email" className={inputCls} value={contact.personal_email} onChange={(e) => setContact({ ...contact, personal_email: e.target.value })} /></Field>
+          <Field label="Current Address"><textarea rows={2} className={inputCls} value={contact.current_address} onChange={(e) => setContact({ ...contact, current_address: e.target.value })} /></Field>
+        </div>
+        <div className="grid items-end gap-3 sm:grid-cols-2">
+          <Field label={isTermination ? "Rehire Status (required for a termination)" : "Rehire Status"}>
+            <select className={inputCls} value={rehire} onChange={(e) => setRehire(e.target.value)}>
+              <option value="">{isTermination ? "Choose…" : "Not decided"}</option>
+              {REHIRE_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </Field>
+          <div><Button variant="secondary" onClick={saveContact}>Save Contact Details</Button></div>
+        </div>
       </section>
 
       <section className="space-y-2 rounded-lg border border-[var(--color-border)] p-3">

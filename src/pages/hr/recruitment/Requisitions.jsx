@@ -110,7 +110,7 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
     designation: req?.designation || "", department: req?.department || me?.department || "", no_of_positions: req?.no_of_positions || 1, expected_compensation: req?.expected_compensation || "",
     company: req?.company || me?.company || "", requested_by: req?.requested_by || me?.name || "", expected_by: req?.expected_by || "", reason_for_requesting: req?.reason_for_requesting || "",
     custom_reporting_manager: req?.custom_reporting_manager || (req ? "" : me?.name || ""), custom_experience: req?.custom_experience || "", custom_key_skills: req?.custom_key_skills || "",
-    description: "", custom_project: req?.custom_project || "", kind: "New position",
+    description: "", custom_project: req?.custom_project || "", kind: "New position", custom_replaces: req?.custom_replaces || "",
     custom_hiring_type: req?.custom_hiring_type || "Internal - ETHX", custom_client: req?.custom_client || "",
     custom_billing_rate: req?.custom_billing_rate || "", custom_billing_unit: req?.custom_billing_unit || "Per Day",
   });
@@ -160,7 +160,11 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
         custom_billing_rate: f.custom_hiring_type.startsWith("External") && f.custom_billing_rate !== "" ? Number(f.custom_billing_rate) || 0 : null,
         custom_billing_unit: f.custom_hiring_type.startsWith("External") ? f.custom_billing_unit : null,
       };
-      if (!req) Object.assign(doc, { status: "Pending", posting_date: isoDate(), description: f.description || reason || f.designation });
+      if (!req) {
+        // The reason for hiring is stored as its own field (a replacement names the employee who is leaving).
+        if (f.kind === "Replacement" && !f.custom_replaces) throw new Error("Choose the employee who is leaving.");
+        Object.assign(doc, { status: "Pending", posting_date: isoDate(), description: f.description || reason || f.designation, custom_requisition_type: f.kind, custom_replaces: f.kind === "Replacement" ? f.custom_replaces : null });
+      }
       else if (f.description) doc.description = f.description;
       if (req) await frappe.updateDoc("Job Requisition", req.name, doc);
       else await frappe.createDoc("Job Requisition", doc);
@@ -203,6 +207,7 @@ function RequisitionModal({ req, me, mine, onClose, onSaved }) {
           {mine ? <Field label="Requested By"><p className="py-2 text-[13px] text-[var(--color-text)]">{me?.employee_name}</p></Field> : <LinkField label="Requested By (Employee)" linkDoctype="Employee" value={f.requested_by} onChange={(v) => setF({ ...f, requested_by: v })} required frappe={frappe} />}
           <LinkField label="Reporting Manager" linkDoctype="Employee" value={f.custom_reporting_manager} onChange={(v) => setF({ ...f, custom_reporting_manager: v })} required frappe={frappe} />
           {!req ? <Field label="Reason for Hiring"><select className={inputCls} value={f.kind} onChange={set("kind")}>{["New position", "Replacement", "New project", "Client requirement"].map((k) => <option key={k}>{k}</option>)}</select></Field> : <span />}
+          {!req && f.kind === "Replacement" ? <LinkField label="Employee Leaving" linkDoctype="Employee" value={f.custom_replaces} onChange={(v) => setF({ ...f, custom_replaces: v })} required frappe={frappe} /> : null}
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <Field label="Positions"><input type="number" min="1" required className={inputCls} value={f.no_of_positions} onChange={set("no_of_positions")} /></Field>

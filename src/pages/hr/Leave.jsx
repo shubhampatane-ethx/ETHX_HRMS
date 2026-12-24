@@ -14,6 +14,7 @@ import { hasPermission } from "../../permissions/roles";
 import { downloadCsv } from "../../lib/recruitment";
 import { approversOnLeave, decideLeaveDirect, getApprovers, pickApprover, reassignLeave, rerouteUnavailable } from "../../lib/approvals";
 import { alertDialog, confirmDialog, previewDialog } from "../../components/ui/dialogs";
+import LeavePlans from "./LeavePlans";
 
 const APP_FIELDS = ["name", "employee", "employee_name", "department", "leave_type", "from_date", "to_date", "total_leave_days", "half_day", "status", "docstatus", "description", "leave_approver", "leave_approver_name", "posting_date", "company"];
 
@@ -22,8 +23,10 @@ export default function Leave() {
   return (
     <div className="space-y-5">
       <PageHeader icon={CalendarDays} title="Leave" subtitle="Track applications, change approvers, apply for an employee, and manage balances and allocations" />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "applications", label: "Applications" }, { id: "balances", label: "Balances & Allocations" }]} />
-      {tab === "applications" ? <Applications /> : <Balances />}
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: "applications", label: "Applications" }, { id: "balances", label: "Balances & Allocations" }, { id: "plans", label: "Leave Plans" }]} />
+      {tab === "applications" && <Applications />}
+      {tab === "balances" && <Balances />}
+      {tab === "plans" && <LeavePlans />}
     </div>
   );
 }
@@ -222,7 +225,8 @@ function Balances() {
 
 function AllocateModal({ onClose, onSaved }) {
   const y = new Date().getFullYear();
-  const [f, setF] = useState({ employee: "", leave_type: "", from: `${y}-01-01`, to: `${y}-12-31`, days: "12" });
+  // No default number of days: entitlements come from the employee's leave plan (Leave Plans tab) or are typed here on purpose.
+  const [f, setF] = useState({ employee: "", leave_type: "", from: `${y}-01-01`, to: `${y}-12-31`, days: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function submit(e) {

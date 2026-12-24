@@ -15,6 +15,17 @@ export const bandOf = (grade) => String(grade || "").trim().toUpperCase().replac
 /** The grade written the standard way ("b1.1 " -> "B1.1"), or "" when it isn't on the ladder. */
 export const normGrade = (grade) => GRADE_SEQUENCE.find((g) => g === String(grade || "").trim().toUpperCase()) || "";
 
+/** The main grades, lowest to highest. Steps inside a grade (B1.1, B1.2) are not grades of their own. */
+export const GRADE_BANDS = [...new Set(GRADE_SEQUENCE.map((g) => bandOf(g)))];
+/** A promotion moves an employee up at most this many main grades; a bigger move has to be made in steps. */
+export const MAX_GRADE_JUMP = 2;
+/** How many main grades up a move is: "B1" to "C1" is 2, "B1.1" to "B2" is 1, "C1" to "B2" is -1. Null off the ladder. */
+export function gradeStepsUp(from, to) {
+  const a = GRADE_BANDS.indexOf(bandOf(from));
+  const b = GRADE_BANDS.indexOf(bandOf(to));
+  return a < 0 || b < 0 ? null : b - a;
+}
+
 // One row per titled grade. A title "A / B" means either title is used at that grade; "" means no title on that track.
 const ROWS = [
   ["A0", "0–1", "1–2", ["System Engineer", "", "", "", "HR Associate", "Junior Recruiter", "Admin Associate", "Systems Engineer", "Sales & Marketing Executive"]],

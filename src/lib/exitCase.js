@@ -9,11 +9,15 @@ export const EXIT_TYPES = ["Resignation", "Termination", "Retirement", "Contract
 
 export const CLEARANCE_ITEMS = [
   { key: "handover", label: "Project handover", hint: "Projects and approvals handed to the team (Hand Over Work)." },
+  { key: "manager_handover", label: "Handover confirmed by line manager", hint: "The line manager confirms the employee's work has been handed over." },
   { key: "timesheet", label: "Final billable timesheet approved", hint: "The manager has approved the final timesheet." },
-  { key: "access", label: "Access removed", hint: "Login and system access switched off." },
+  { key: "access", label: "Access removed", hint: "Login and system access switched off. Closing the case switches the work login off too." },
+  { key: "legal", label: "Legal formalities done", hint: "Bond, NOC and agreement checks, coordinated by HR." },
   { key: "interview", label: "Exit interview outcome", hint: "What the employee said, and any action taken." },
   { key: "expenses", label: "Expenses and advances reviewed", hint: "Claims and advances settled or recovered." },
 ];
+// Rehire status kept on the Employee record when an exit closes. A termination must have one.
+export const REHIRE_STATUSES = ["Eligible for rehire", "Not eligible for rehire", "Blacklisted (do not rehire)"];
 export const RETURN_OUTCOMES = ["Returned", "Not issued", "Exception"];
 export const REVERSAL_ITEMS = [
   { key: "access", label: "Completed access removals reversed (if any)" },

@@ -456,16 +456,29 @@ export function getMyLeavesBetween(emp, start, end) {
 }
 
 /** Approved leave of colleagues in the same department. Only names + dates - never the reason. */
+/**
+ * Who in the department is away and who is at work. Leave comes from approved leave applications over the next `days`;
+ * "working" comes from today's punches (their last punch of the day is In), so people who are in the office count too.
+ */
 export async function getTeamAvailability(employee, days = 14) {
-  if (!employee.department) return { onLeave: [], teamSize: null };
+  if (!employee.department) return { onLeave: [], teamSize: null, team: [], working: [], punchedIn: [] };
   const start = isoDate();
   const end = addDays(start, days);
   const [leaves, team] = await Promise.allSettled([
     frappe.getList("Leave Application", { filters: [["department", "=", employee.department], ["employee", "!=", employee.name], ["status", "=", "Approved"], ["docstatus", "=", 1], ["from_date", "<=", end], ["to_date", ">=", start]], fields: ["employee", "employee_name", "from_date", "to_date", "half_day"], orderBy: "from_date asc", limit: 0 }),
-    frappe.getList("Employee", { filters: [["department", "=", employee.department], ["status", "=", "Active"]], fields: ["name"], limit: 0 }),
+    frappe.getList("Employee", { filters: [["department", "=", employee.department], ["status", "=", "Active"]], fields: ["name", "employee_name"], limit: 0 }),
   ]);
   if (leaves.status === "rejected") throw leaves.reason;
-  return { onLeave: leaves.value, teamSize: team.status === "fulfilled" ? team.value.length : null };
+  const members = team.status === "fulfilled" ? team.value : [];
+  const ids = members.map((m) => m.name).filter((id) => id !== employee.name);
+  let logs = [];
+  if (ids.length) {
+    logs = await frappe.getList("Employee Checkin", { filters: [["employee", "in", ids], ["time", ">=", `${start} 00:00:00`]], fields: ["employee", "log_type", "time"], orderBy: "time asc", limit: 0 }).catch(() => []);
+  }
+  const lastToday = new Map();
+  for (const l of logs) lastToday.set(l.employee, l.log_type);
+  const working = [...lastToday].filter(([, type]) => type === "IN").map(([id]) => id);
+  return { onLeave: leaves.value, teamSize: team.status === "fulfilled" ? members.length : null, team: members.filter((m) => m.name !== employee.name), working, punchedIn: [...lastToday.keys()] };
 }
 
 /* --------------------------------- work --------------------------------- */
@@ -486,8 +499,13 @@ export async function getTimesheets(emp, limit = 0) {
 export const getPayslips = (emp) =>
   frappe.getList("Salary Slip", { filters: [["employee", "=", emp], ["docstatus", "=", 1]], fields: ["name", "start_date", "end_date", "posting_date", "gross_pay", "total_deduction", "net_pay", "currency", "status"], orderBy: "end_date desc", limit: 0 });
 
-export const getExpenseClaims = (emp) =>
-  frappe.getList("Expense Claim", { filters: [["employee", "=", emp], ["docstatus", "<", 2]], fields: ["name", "posting_date", "total_claimed_amount", "total_sanctioned_amount", "total_amount_reimbursed", "status", "approval_status", "docstatus", "expense_approver", "remark", "creation"], orderBy: "posting_date desc, creation desc", limit: 0 });
+export const getExpenseClaims = async (emp) => {
+  const rows = await frappe.getList("Expense Claim", { filters: [["employee", "=", emp], ["docstatus", "<", 2]], fields: ["name", "posting_date", "total_claimed_amount", "total_sanctioned_amount", "total_amount_reimbursed", "status", "approval_status", "docstatus", "expense_approver", "remark", "creation"], orderBy: "posting_date desc, creation desc", limit: 0 });
+  // Paid through HR's monthly expense run: the employee sees Paid (the run fields are missing until Apply Again, so the lookup is optional)
+  const paid = rows.length ? await frappe.getList("Expense Claim", { filters: [["name", "in", rows.map((r) => r.name)], ["custom_paid_on", "is", "set"]], fields: ["name"], limit: 0 }).catch(() => []) : [];
+  const paidNames = new Set(paid.map((p) => p.name));
+  return rows.map((r) => (paidNames.has(r.name) ? { ...r, status: "Paid" } : r));
+};
 
 /* ------------------------- documents, assets, help ------------------------- */
 

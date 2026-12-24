@@ -470,6 +470,44 @@ function Personal({ doc, reload, onChanged }) {
         { name: "health_insurance_provider", label: "Provider", type: "link", link: "Employee Health Insurance" },
         { name: "health_insurance_no", label: "Policy Number" },
       ]} items={[["Provider", val(doc.health_insurance_provider)], ["Policy Number", val(doc.health_insurance_no)]]} />
+      <InsuranceDocs doc={doc} reload={reload} onChanged={onChanged} />
+    </div>
+  );
+}
+
+const INSURANCE_SLOTS = [["custom_insurance_card", "Insurance card"], ["custom_insurance_policy", "Policy document"]];
+
+/** HR attaches the insurance card and the policy document. They're private; the employee sees them under Benefits & Insurance. */
+function InsuranceDocs({ doc, reload, onChanged }) {
+  const [busy, setBusy] = useState("");
+  async function attach(field, file) {
+    setBusy(field);
+    try {
+      const r = await frappe.uploadFiles([file], { doctype: "Employee", docname: doc.name, isPrivate: true });
+      if (!r.ok.length) throw new Error(r.failed[0]?.error?.message || "The file couldn't be attached.");
+      await frappe.updateDoc("Employee", doc.name, { [field]: r.ok[0].file_url });
+      notify({ tone: "success", title: "Insurance Document Saved", message: `${file.name} is now shown to ${doc.employee_name || "the employee"}.` });
+      (onChanged || reload)?.();
+    } catch (e) {
+      notify({ tone: "error", title: "Not Attached", message: errMsg(e, "The file couldn't be attached.") });
+    }
+    setBusy("");
+  }
+  return (
+    <div className="mt-4 space-y-2 rounded-xl border border-[var(--color-border)] p-4">
+      <p className="text-[12.5px] font-semibold text-[var(--color-text)]">Insurance documents</p>
+      <p className="text-[12px] text-[var(--color-text-muted)]">Private: HR and the employee can open them. A new file replaces the old one.</p>
+      {INSURANCE_SLOTS.map(([field, label]) => (
+        <div key={field} className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+          <span className="text-[var(--color-text)]">
+            {label}: {doc[field] ? <a href={doc[field]} target="_blank" rel="noreferrer" className="text-[var(--color-red-hover)] hover:underline">open</a> : <span className="text-[var(--color-text-faint)]">not attached</span>}
+          </span>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--color-border)] px-2.5 py-1 text-[12px] font-medium text-[var(--color-text)] hover:bg-[var(--color-surface-2)]">
+            <Upload size={12} /> {busy === field ? "Attaching…" : doc[field] ? "Replace" : "Attach"}
+            <input type="file" className="hidden" disabled={Boolean(busy)} accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) attach(field, f); }} />
+          </label>
+        </div>
+      ))}
     </div>
   );
 }

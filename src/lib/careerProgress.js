@@ -3,7 +3,7 @@
 // it is submitted on or after its date).
 import { frappe } from "./api/frappeClient";
 import { isoDate, listTry } from "./employeePortal";
-import { guessTrack, nextGrade, normGrade, normRole, rowOf, targetOf, titlesFor } from "./gradeChart";
+import { gradeStepsUp, guessTrack, MAX_GRADE_JUMP, nextGrade, normGrade, normRole, rowOf, targetOf, titlesFor } from "./gradeChart";
 import { isStandardDesignation } from "./designations";
 
 const FIELDS = ["name", "employee_name", "department", "designation", "grade", "custom_career_track", "company", "date_of_joining", "status"];
@@ -151,9 +151,13 @@ export async function setCareer(emp, { track, grade, title }) {
  * the day from Lifecycle › Promotions. Returns { name, submitted }.
  */
 export async function promote(emp, { grade, title, date, ctc, track }) {
+  const full = await frappe.getDoc("Employee", emp.name);
+  // Checked before any grade is created: a promotion moves up, and at most MAX_GRADE_JUMP grades at a time.
+  const steps = gradeStepsUp(full.grade, grade);
+  if (steps !== null && steps < 0) throw new Error(`${grade} is below ${full.grade}. A promotion moves up; correct the grade on the record instead.`);
+  if (steps !== null && steps > MAX_GRADE_JUMP) throw new Error(`${full.grade} to ${grade} is ${steps} grades up. A promotion moves up at most ${MAX_GRADE_JUMP} grades at a time - promote in steps.`);
   const g = await ensureGrade(grade);
   const t = title ? await ensureDesignation(title) : emp.designation;
-  const full = await frappe.getDoc("Employee", emp.name);
   const details = [];
   if (g !== full.grade) details.push({ property: "Grade", fieldname: "grade", current: full.grade || "", new: g });
   if (t && t !== full.designation) details.push({ property: "Designation", fieldname: "designation", current: full.designation || "", new: t });

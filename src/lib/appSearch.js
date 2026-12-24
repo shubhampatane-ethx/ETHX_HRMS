@@ -67,8 +67,13 @@ export function pageIndex(user) {
 
 const words = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
 
+/** The area of the app a path is in ("/hr/employees" -> "hr"). Results from that area are ranked first; nothing is hidden. */
+export const areaOf = (pathname) => String(pathname || "").split("/").filter(Boolean)[0] || "";
+/** The area each kind of record belongs to, so the search ranks it first on that area's pages. */
+const GROUP_AREA = { people: "hr", candidates: "hr", openings: "hr", projects: "pm", holidays: "employee", policies: "employee", documents: "employee", help: "employee" };
+
 /** Pages matching the search, best first: name starts with it, then name contains it, then menu path / keywords. */
-export function searchPages(user, q) {
+export function searchPages(user, q, area = "") {
   const ws = words(q);
   if (!ws.length) return [];
   return pageIndex(user)
@@ -80,7 +85,9 @@ export function searchPages(user, q) {
       return { ...p, score };
     })
     .filter(Boolean)
-    .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
+    .sort((a, b) => (inArea(b) - inArea(a)) || b.score - a.score || a.label.localeCompare(b.label));
+  // (the pages of the area you're in come first, then the best match)
+  function inArea(p) { return area && p.to.startsWith(`/${area}/`) ? 1 : 0; }
 }
 
 const like = (q) => `%${q}%`;
@@ -90,7 +97,7 @@ const safe = (p) => p.catch(() => []);
  * Records matching the search, grouped. `employee` is the person's own employee record when they have one (needed for
  * holidays and their documents). Each group is only searched when its page is open to them.
  */
-export async function searchRecords(user, employee, q) {
+export async function searchRecords(user, employee, q, area = "") {
   const term = q.trim();
   if (term.length < 2) return [];
   const can = (to) => !isPageBlocked(user, to);
@@ -114,5 +121,6 @@ export async function searchRecords(user, employee, q) {
   ].filter(Boolean);
 
   const groups = await Promise.all(jobs);
-  return groups.filter((g) => g && g.items.length);
+  // The groups of the area you're in come first (the order within each stays as it was).
+  return groups.filter((g) => g && g.items.length).sort((a, b) => (GROUP_AREA[a.id] === area ? 0 : 1) - (GROUP_AREA[b.id] === area ? 0 : 1));
 }

@@ -8,7 +8,7 @@ import { Button, DateField, LinkField } from "../../../components/ui/primitives"
 import { Field, inputCls, Modal, Notice } from "../../../components/employee/EmployeeShell";
 import { dmy, errMsg, isoDate, nowStamp, useAsync, isWeekendDay, noWeekend, weekendMsg, nextWorkday } from "../../../lib/employeePortal";
 import {
-  addComment, ALL_STAGES, attachedFiles, listApplicants, listOpenings, offerTemplates, stageLabel, createEmployee, decideInterview, downloadIcs, emailDocument, employeeForApplicant, feedbackFor, findSamePerson,
+  addComment, ALL_STAGES, attachedFiles, listApplicants, listOpenings, offerTemplates, stageLabel, createEmployee, decideInterview, downloadIcs, emailDocument, employeeForApplicant, employeeForEmail, feedbackFor, findSamePerson, recordInternalMove,
   fmtTime, interviewClashes, interviewersOf, isoPlus, listRounds, listUsers, moveStage, notifyInterview, onboardingForApplicant, onboardingTemplates, prepareInterviewers,
   recordJoining, recordResponse, regretEmail, roundsOf, roundsStatus, saveOffer, saveRound, scheduleInterview, stageOf, STAGE_TONE, startOnboarding, toStars, isDuplicateRound, STANDARD_ROUNDS,
 } from "../../../lib/recruitment";
@@ -814,8 +814,8 @@ export function ResponseModal({ offer, onClose, onSaved }) {
 export function HireModal({ offer, onClose, onSaved }) {
   const state = useAsync(async () => {
     const applicant = await frappe.getDoc("Job Applicant", offer.job_applicant);
-    const [employee, onboarding, company] = await Promise.all([employeeForApplicant(applicant.name), onboardingForApplicant(applicant.name).catch(() => null), frappe.getDoc("Company", offer.company).catch(() => null)]);
-    return { applicant, employee, onboarding, holidayList: onboarding?.holiday_list || company?.default_holiday_list || "" };
+    const [employee, onboarding, company, internal] = await Promise.all([employeeForApplicant(applicant.name), onboardingForApplicant(applicant.name).catch(() => null), frappe.getDoc("Company", offer.company).catch(() => null), employeeForEmail(applicant.email_id).catch(() => null)]);
+    return { applicant, employee, onboarding, internal, holidayList: onboarding?.holiday_list || company?.default_holiday_list || "" };
   }, [offer.name]);
   const [f, setF] = useState({ joining: offer.custom_joining_date || nextWorkday(isoDate()), gender: "", dob: "", department: "", template: offer.custom_onboarding_template || "", holidayList: "", useOnboarding: false });
   const templateList = useAsync(() => onboardingTemplates().catch(() => []), []);
@@ -841,10 +841,33 @@ export function HireModal({ offer, onClose, onSaved }) {
     }, "Couldn't create the employee.");
   }
 
+  // An employee who already works here: their record moves (promotion / transfer) instead of a second employee being created.
+  function submitMove(e) {
+    e.preventDefault();
+    run(async () => {
+      noWeekend(f.joining, "The effective date");
+      const moved = await recordInternalMove({ employee: d.internal, offer, department: f.department, date: f.joining });
+      await recordJoining(offer, "Joined");
+      await moveStage(d.applicant, "Hired", { note: `Internal move on ${d.internal.name}: ${moved.length ? moved.join(" and ") : "no change to the record"}` });
+      onSaved({ employee: d.internal });
+    }, "Couldn't record the internal move.");
+  }
+
   return (
     <Modal title={`Hire · ${offer.applicant_name}`} onClose={onClose} wide>
       {state.loading && <p className="text-[13px] text-[var(--color-text-muted)]">Checking…</p>}
-      {d?.employee ? (
+      {d?.internal && !d.employee ? (
+        <form onSubmit={submitMove} className="space-y-3">
+          <Notice tone="info">
+            <b>{d.internal.employee_name}</b> ({d.internal.name}) already works at ETHX as {d.internal.designation || "no title set"}{d.internal.department ? ` in ${d.internal.department}` : ""}. No new employee record is made. The hire is recorded on their own record: a promotion if the job title changes, and a transfer if the department changes.
+          </Notice>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <DateField label="Effective Date" value={f.joining} onChange={(v) => setF({ ...f, joining: v })} required />
+            <LinkField label="New Department" linkDoctype="Department" value={f.department} onChange={(v) => setF({ ...f, department: v })} frappe={frappe} />
+          </div>
+          <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? "Saving…" : "Record Internal Move"}</Button></div>
+        </form>
+      ) : d?.employee ? (
         <div className="space-y-3">
           <Notice tone="info">Already an employee: <b>{d.employee.employee_name}</b> ({d.employee.name}). Give them a portal login from HR › Employees.</Notice>
           <div className="flex justify-end gap-2"><Link to="/hr/employees"><Button variant="secondary">Open Employees</Button></Link><Button onClick={onClose}>Close</Button></div>

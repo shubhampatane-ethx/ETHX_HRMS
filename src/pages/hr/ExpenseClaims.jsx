@@ -14,20 +14,26 @@ import { previewDialog } from "../../components/ui/dialogs";
 import { useAuth } from "../../context/AuthContext";
 import { useStep } from "../../lib/steps";
 import { SUPER_ADMIN } from "../../lib/modules";
+import ExpenseRun from "../../components/hr/ExpenseRun";
 
-const FIELDS = ["name", "employee", "employee_name", "department", "company", "posting_date", "total_claimed_amount", "total_sanctioned_amount", "total_amount_reimbursed", "status", "approval_status", "docstatus", "expense_approver", "remark", "currency"];
+const RUN_FIELDS = ["name", "custom_hr_signoff_on", "custom_finance_signoff_on", "custom_payroll_on", "custom_payment_run", "custom_paid_on"];
+const FIELDS =["name", "employee", "employee_name", "department", "company", "posting_date", "total_claimed_amount", "total_sanctioned_amount", "total_amount_reimbursed", "status", "approval_status", "docstatus", "expense_approver", "remark", "currency"];
 const BASIC = ["name", "employee", "employee_name", "posting_date", "total_claimed_amount", "status", "approval_status", "docstatus", "expense_approver", "remark"];
 
 async function loadClaims() {
   const rows = await listTry("Expense Claim", { filters: [["docstatus", "<", 2]], fields: FIELDS, orderBy: "posting_date desc, creation desc", limit: 500 }, BASIC);
   const names = rows.map((r) => r.name);
-  const [files, lines, reasons] = await Promise.all([
+  const [files, lines, reasons, runs] = await Promise.all([
     names.length ? frappe.getList("File", { filters: [["attached_to_doctype", "=", "Expense Claim"], ["attached_to_name", "in", names]], fields: ["attached_to_name", "file_name", "file_url"], limit: 0 }).catch(() => null) : [],
     names.length ? frappe.getList("Expense Claim Detail", { filters: [["parent", "in", names]], fields: ["parent", "expense_type", "description"], parent: "Expense Claim", limit: 0 }).catch(() => []) : [],
     getRejectionReasons(rows.filter((r) => r.approval_status === "Rejected" && !stripHtml(r.remark || "")).map((r) => r.name)),
+    // the run's bookkeeping (sign-offs, payroll, paid); empty until Apply Again has added those fields
+    names.length ? frappe.getList("Expense Claim", { filters: [["name", "in", names]], fields: RUN_FIELDS, limit: 0 }).catch(() => []) : [],
   ]);
+  const runOf = Object.fromEntries(runs.map((x) => [x.name, x]));
   return rows.map((r) => ({
     ...r,
+    ...(runOf[r.name] || {}),
     bills: files === null ? null : files.filter((f) => f.attached_to_name === r.name),
     types: [...new Set(lines.filter((l) => l.parent === r.name).map((l) => l.expense_type))],
     reason: stripHtml(r.remark || "") || reasons[r.name] || "",
@@ -35,6 +41,16 @@ async function loadClaims() {
 }
 
 const FILTERS = [["Draft", "Awaiting Approval"], ["Approved", "Approved"], ["Rejected", "Rejected"], ["all", "All"]];
+
+/** The Payment column: the run's bookkeeping once a claim is approved (sign-offs, payroll, paid); ERPNext's status otherwise. */
+function paymentCell(r) {
+  if (r.approval_status !== "Approved") return "—";
+  if (r.custom_paid_on) return <StatusPill status="Paid" />;
+  if (r.custom_payroll_on) return <span className="text-[12.5px]">In payroll run {r.custom_payment_run}</span>;
+  if (r.custom_hr_signoff_on && r.custom_finance_signoff_on) return <span className="text-[12.5px]">Ready for payroll</span>;
+  if (r.custom_hr_signoff_on || r.custom_finance_signoff_on) return <span className="text-[12.5px] text-[var(--color-text-muted)]">Part signed off</span>;
+  return <StatusPill status={r.status} />;
+}
 
 export default function ExpenseClaims() {
   const q = useAsync(loadClaims, []);
@@ -51,6 +67,7 @@ export default function ExpenseClaims() {
   return (
     <div className="space-y-5">
       <PageHeader icon={Receipt} title="Expense Claims" subtitle="Bills, approvers and reimbursement status for every employee" actions={<><Button variant="secondary" disabled={!rows.length} onClick={() => downloadCsv(`expense-claims-${isoDate()}.csv`, ["Claim", "Employee", "ID", "Date", "Types", "Claimed", "Approver", "Approval", "Status", "Reason"], rows.map((r) => [r.name, r.employee_name, r.employee, r.posting_date, r.types.join("; "), r.total_claimed_amount, r.expense_approver, r.approval_status, r.status, r.reason]))}><Download size={14} /> CSV</Button><Button onClick={() => setModal({ kind: "new" })}><Plus size={14} /> Claim for an Employee</Button></>} />
+      <ExpenseRun onDone={q.reload} />
       <Panel>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           {FILTERS.map(([v, l]) => <button key={v} type="button" onClick={() => setFilter(v)} className={chipCls(filter === v)}>{l}{v !== "all" && q.data ? ` (${count(v)})` : ""}</button>)}
@@ -65,7 +82,7 @@ export default function ExpenseClaims() {
             { key: "expense_approver", label: "Approver", render: (r) => r.expense_approver || <span className="text-[var(--color-amber)]">not set</span> },
             { key: "bills", label: "Bills", render: (r) => r.bills === null ? "—" : r.bills.length ? <span className="flex flex-col">{r.bills.map((b) => <a key={b.file_url} href={b.file_url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[12px] text-[var(--color-red-hover)] hover:underline"><Paperclip size={12} /> {b.file_name}</a>)}</span> : <span className="text-[var(--color-amber)]">none</span> },
             { key: "approval_status", label: "Approval", render: (r) => <span><StatusPill status={r.approval_status} />{r.approval_status === "Rejected" && <span className="mt-1 block max-w-[14rem] text-[11px] text-[var(--color-red-hover)]">Reason: {r.reason || "not stated"}</span>}</span> },
-            { key: "status", label: "Payment", render: (r) => (r.approval_status === "Approved" ? <StatusPill status={r.status} /> : "—") },
+            { key: "status", label: "Payment", render: paymentCell },
             { key: "_a", label: "", render: (r) => r.docstatus === 0 && (r.approval_status || "Draft") === "Draft" ? (
               <div className="flex justify-end gap-1">
                 <button type="button" title="Change Approver" onClick={() => setModal({ kind: "approver", row: r })} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-surface-2)] text-[var(--color-text-muted)] hover:text-[var(--color-text)]"><UserCog size={14} /></button>

@@ -738,6 +738,35 @@ export async function createEmployee({ offer, applicant, onboarding, joining, ge
   return emp;
 }
 
+/** An active employee with this email (company, personal or login email), so an internal candidate isn't created twice. */
+export async function employeeForEmail(email) {
+  const e = String(email || "").trim();
+  if (!e) return null;
+  const fields = ["name", "employee_name", "status", "designation", "department", "company"];
+  const lists = await Promise.all(["company_email", "personal_email", "user_id"].map((col) => frappe.getList("Employee", { filters: [[col, "=", e]], fields, limit: 1 }).catch(() => [])));
+  return lists.flat().find((r) => r.status === "Active") || null;
+}
+
+/**
+ * An ETHX employee hired into another role keeps their own record: no new Employee is made. A new job title is recorded
+ * as a promotion and a new department as a transfer, each submitted on their record so their history shows the move.
+ */
+export async function recordInternalMove({ employee, offer, department, date }) {
+  const emp = await frappe.getDoc("Employee", employee.name);
+  const made = [];
+  if (offer.designation && offer.designation !== emp.designation) {
+    const p = await frappe.createDoc("Employee Promotion", { employee: emp.name, promotion_date: date, company: emp.company, promotion_details: [{ property: "Designation", current: emp.designation || "", new: offer.designation, fieldname: "designation" }] });
+    await frappe.submitDoc(await frappe.getDoc("Employee Promotion", p.name));
+    made.push(`a promotion to ${offer.designation}`);
+  }
+  if (department && department !== emp.department) {
+    const t = await frappe.createDoc("Employee Transfer", { employee: emp.name, transfer_date: date, company: emp.company, transfer_details: [{ property: "Department", current: emp.department || "", new: department, fieldname: "department" }] });
+    await frappe.submitDoc(await frappe.getDoc("Employee Transfer", t.name));
+    made.push(`a transfer to ${department}`);
+  }
+  return made;
+}
+
 /* -------------------------------- retention -------------------------------- */
 
 /** Candidates whose retention period has run out and who haven't been anonymised yet. */

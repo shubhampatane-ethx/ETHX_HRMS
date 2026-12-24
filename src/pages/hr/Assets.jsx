@@ -108,7 +108,7 @@ export default function Assets() {
       {error && <Notice>{error}</Notice>}
       {message && <Notice tone="info">{message}</Notice>}
 
-      {data.data && <AssetTracker assets={data.data.assets} track={track} movements={moves.data ?? (moves.error ? [] : null)} onFind={find} onMove={setMoving} />}
+      {data.data && <AssetTracker assets={data.data.assets} track={track} movements={moves.data ?? (moves.error ? [] : null)} onFind={find} onMove={setMoving} onChanged={() => { reloadAll(); setMessage("Movement reverted. The reason is in the audit trail."); }} />}
 
       <div ref={registerRef} className="scroll-mt-4" />
       <Panel title="Asset Register" hint="Add assets one at a time, or upload a register - uploaded changes are shown for review before anything is saved.">

@@ -44,8 +44,8 @@ export const COMMS_DOCTYPES = [{
   onlyIfMissing: true,
   doc: {
     name: SETTINGS, module: "Custom", custom: 1, issingle: 1, track_changes: 1,
-    // HR reads the template and sender settings; only the Administrator changes them. The API key is a Password
-    // field, which ERPNext never sends to the browser.
+    // The base permission: HR reads the settings. HR's write access to the birthday and event templates is granted
+    // in COMMS_LEVEL_PERMS; the mail accounts and AI settings are restricted to the System Manager by COMMS_PROPERTIES.
     permissions: [perm("System Manager", true), perm("HR Manager"), perm("HR User")],
     fields: [
       { fieldname: "mail_section", label: "Mail Accounts", fieldtype: "Section Break" },
@@ -71,6 +71,17 @@ export const COMMS_DOCTYPES = [{
 }];
 
 // Announcements keep their audience and how many people were emailed on the Note that shows them in the portal.
+// HR edits the birthday and event templates (HR › Birthday & Event Emails) without a developer. The mail accounts, the
+// AI model and the AI key are permission level 1: only the System Manager (and the Administrator) can read or change them.
+const SYSTEM_ONLY_FIELDS = ["internal_email_account", "candidate_email_account", "ai_model", "ai_api_key"];
+export const COMMS_PROPERTIES = SYSTEM_ONLY_FIELDS.map((field_name) => ({
+  doc_type: SETTINGS, field_name, property: "permlevel", property_type: "Int", value: 1, what: `Communication settings › ${field_name.replace(/_/g, " ")} restricted to the System Manager`,
+}));
+export const COMMS_LEVEL_PERMS = [
+  ...["HR Manager", "HR User"].map((role) => ({ doctype: SETTINGS, role, permlevel: 0, perms: ["read", "write"], what: `${role} edits the birthday and event templates` })),
+  { doctype: SETTINGS, role: "System Manager", permlevel: 1, perms: ["read", "write"], what: "System Manager edits the mail accounts and the AI settings" },
+];
+
 export const COMMS_FIELDS = [
   { dt: "Note", fieldname: "custom_audience", label: "Audience", fieldtype: "Data", read_only: 1, insert_after: "public" },
   { dt: "Note", fieldname: "custom_emailed", label: "Emailed To", fieldtype: "Int", read_only: 1, insert_after: "custom_audience" },

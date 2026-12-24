@@ -225,7 +225,14 @@ for date_field in ["claim_date", "payroll_date"]:
         break
     except Exception:
         pass
-frappe.response["message"] = {"insurance": {"provider": emp.health_insurance_provider, "number": emp.health_insurance_no}, "benefits": benefits, "claims": claims}
+card = None
+policy = None
+if frappe.get_meta("Employee").has_field("custom_insurance_card"):
+    docs = frappe.db.get_value("Employee", emp.name, ["custom_insurance_card", "custom_insurance_policy"], as_dict=True)
+    if docs:
+        card = docs.custom_insurance_card
+        policy = docs.custom_insurance_policy
+frappe.response["message"] = {"insurance": {"provider": emp.health_insurance_provider, "number": emp.health_insurance_no, "card": card, "policy": policy}, "benefits": benefits, "claims": claims}
 `;
 
 // A person's own requests: the ones they raised or created, whatever their role can read in ERPNext,
@@ -289,6 +296,34 @@ frappe.response["message"] = {"shift": wd.get("shift"), "start": "%02d:%02d:00" 
 `;
 
 // HR's Employee Requests page moves requests to In Progress, which stock ERPNext Issues don't have.
+// The insurance card and the policy document, attached by HR on the employee's record (private files). The employee sees them
+// under Benefits & Insurance. Insurance claims are made with the insurer; HRMS doesn't track them.
+export const INSURANCE_FIELDS = [
+  { dt: "Employee", fieldname: "custom_insurance_card", label: "Insurance Card", fieldtype: "Attach", insert_after: "health_insurance_no" },
+  { dt: "Employee", fieldname: "custom_insurance_policy", label: "Insurance Policy Document", fieldtype: "Attach", insert_after: "custom_insurance_card" },
+];
+
+// A new request (an Issue whose subject starts with its category, "[IT Support] ...") is handed to the role that handles that
+// category: IT Support to the IT Manager role; HR Support, Payroll and Document requests to HR. Each person in the role gets
+// an open task on the request. Routing by department (which IT or HR contact per department) isn't set up yet.
+const REQUEST_ROUTING_API = `
+subject = doc.subject or ""
+cat = ""
+if subject.startswith("[") and "]" in subject:
+    cat = subject[1:subject.index("]")].strip()
+roles_for = ["HR Manager", "HR User"]
+if cat == "IT Support":
+    roles_for = ["IT Manager"]
+for role in roles_for:
+    for u in frappe.get_all("Has Role", filters={"role": role, "parenttype": "User"}, pluck="parent"):
+        if u != "Administrator" and frappe.db.get_value("User", u, "enabled") and not frappe.db.exists("ToDo", {"reference_type": "Issue", "reference_name": doc.name, "allocated_to": u, "status": "Open"}):
+            frappe.get_doc({"doctype": "ToDo", "allocated_to": u, "reference_type": "Issue", "reference_name": doc.name, "description": "Request: " + subject, "status": "Open", "priority": "Medium"}).insert(ignore_permissions=True)
+`;
+
+export const REQUEST_ROUTING_SCRIPTS = [
+  { name: "ETHX - Route requests by category", script_type: "DocType Event", reference_doctype: "Issue", doctype_event: "After Insert", script: REQUEST_ROUTING_API, what: "A new request goes to the role for its category (IT Support to the IT Manager; HR Support, Payroll and Document requests to HR) as an open task" },
+];
+
 export const TEAM_PROPERTIES = [
   { doc_type: "Issue", field_name: "status", property: "options", property_type: "Text", value: "Open\nIn Progress\nReplied\nOn Hold\nResolved\nClosed", what: "Issue › status can be In Progress" },
 ];

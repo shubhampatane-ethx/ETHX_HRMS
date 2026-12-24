@@ -34,6 +34,8 @@ export const PROFILE_DOCTYPES = [
 ];
 
 export const PROFILE_FIELDS = [
+  // Set by the employee's own "Confirm address" (ethx_confirm_address), never typed in.
+  { dt: "Employee", fieldname: "custom_address_verified_on", label: "Address Confirmed On", fieldtype: "Date", read_only: 1, no_copy: 1, insert_after: "permanent_address", description: "When the employee last confirmed the address on their record" },
   { dt: "Employee", fieldname: "custom_family_members", label: "Family & Dependants", fieldtype: "Table", options: FAMILY_MEMBER, insert_after: "family_background" },
   // How the employee works; the office stays in Branch.
   { dt: "Employee", fieldname: "custom_work_mode", label: "Work Mode", fieldtype: "Select", options: "\nOnsite\nHybrid\nWork From Home", insert_after: "branch" },
@@ -115,6 +117,19 @@ for t in tables:
 frappe.response["message"] = out
 `;
 
+// The employee confirms the address on their record is correct. Only their own record is touched, and only if an address exists.
+const CONFIRM_ADDRESS_API = `
+me = frappe.db.get_value("Employee", {"user_id": frappe.session.user}, ["name", "current_address", "permanent_address"], as_dict=True)
+if not me:
+    frappe.throw("No employee record is linked to your login.")
+if not ((me.current_address or "").strip() or (me.permanent_address or "").strip()):
+    frappe.throw("There is no address on your record yet. Add your current address first, then confirm it.")
+today = frappe.utils.nowdate()
+frappe.db.set_value("Employee", me.name, "custom_address_verified_on", today)
+frappe.response["message"] = {"verified_on": str(today)}
+`;
+
 export const PROFILE_SCRIPTS = [
   { name: "ETHX - My profile records", script_type: "API", api_method: "ethx_my_records", script: MY_RECORDS_API, what: "Employees read and update their own family details, education and previous employers" },
+  { name: "ETHX - Confirm my address", script_type: "API", api_method: "ethx_confirm_address", script: CONFIRM_ADDRESS_API, what: "Employees confirm the address on their record is correct (dated on their record)" },
 ];

@@ -31,9 +31,18 @@ export const ASSET_FIELDS = [
 
 export const ASSET_TRACK = ["Asset"];
 
+// The two roles that run the asset register: the Asset Manager sees and moves all assets, and only they (or the IT
+// Manager) can revert a handover or return. "Asset Manager" is ERPNext's own role; it is created here if the site lacks it.
+export const ASSET_MANAGER_ROLE = "Asset Manager";
+export const IT_MANAGER_ROLE = "IT Manager";
+export const ASSET_ROLE_RECORDS = [
+  { doctype: "Role", name: ASSET_MANAGER_ROLE, what: "Asset Manager: runs the asset register and handovers", doc: { role_name: ASSET_MANAGER_ROLE, desk_access: 1 } },
+  { doctype: "Role", name: IT_MANAGER_ROLE, what: "IT Manager: approves IT asset handovers and can revert them", doc: { role_name: IT_MANAGER_ROLE, desk_access: 1 } },
+];
+
 // Permission Query: extra condition added to every Asset list for the signed-in user.
 const MY_ASSETS_ONLY = `
-see_all = ["System Manager", "HR Manager", "HR User", "Accounts Manager", "Accounts User", "Stock Manager", "Stock User", "Quality Manager"]
+see_all = ["System Manager", "HR Manager", "HR User", "Accounts Manager", "Accounts User", "Stock Manager", "Stock User", "Quality Manager", "Asset Manager", "IT Manager"]
 limited = user != "Administrator"
 for r in frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role"):
     if r in see_all:
@@ -43,6 +52,40 @@ if limited:
     conditions = "\`tabAsset\`.\`custodian\` = " + frappe.db.escape(emp) if emp else "1=0"
 `;
 
+// Asset code and serial number are mandatory on every new asset (checked on insert, so the register import reports
+// the row that lacks them). Assets already on the register keep working; fill the two fields when they are next edited.
+const ASSET_IDENTITY = `
+if not (doc.get("custom_asset_code") or "").strip():
+    frappe.throw("Enter the asset code (the code on the asset's label). It is mandatory.")
+if not (doc.get("custom_serial_number") or "").strip():
+    frappe.throw("Enter the manufacturer serial number. It is mandatory for every asset.")
+`;
+
+// Revert a handover or return (cancel the Asset Movement). Only the Asset Manager or IT Manager may do it, a reason is
+// mandatory, and the reason, who reverted it and when are kept as a comment on the movement (the audit trail).
+const REVERT_API = `
+args = frappe.form_dict
+user = frappe.session.user
+roles = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
+can = user == "Administrator" or "System Manager" in roles or "Asset Manager" in roles or "IT Manager" in roles
+if not can:
+    frappe.throw("Only the Asset Manager or the IT Manager can revert a handover or return.")
+name = args.get("name")
+reason = (args.get("reason") or "").strip()
+if not name:
+    frappe.throw("Choose the asset movement to revert.")
+if not reason:
+    frappe.throw("Give the reason for reverting this movement. It is kept in the audit trail.")
+mv = frappe.get_doc("Asset Movement", name)
+if mv.docstatus != 1:
+    frappe.throw("Only a submitted asset movement can be reverted.")
+mv.cancel()
+frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": "Asset Movement", "reference_name": name, "content": "Reverted by " + user + " on " + str(frappe.utils.nowdate()) + ": " + reason}).insert(ignore_permissions=True)
+frappe.response["message"] = {"name": name, "status": "Reverted"}
+`;
+
 export const ASSET_SCRIPTS = [
   { name: "ETHX - Assets: own only", script_type: "Permission Query", reference_doctype: "Asset", script: MY_ASSETS_ONLY, what: "Employees see only the assets assigned to them" },
+  { name: "ETHX - Asset code and serial required", script_type: "DocType Event", reference_doctype: "Asset", doctype_event: "Before Insert", script: ASSET_IDENTITY, what: "A new asset needs its asset code and manufacturer serial number" },
+  { name: "ETHX - Revert asset movement", script_type: "API", api_method: "ethx_revert_asset_movement", script: REVERT_API, what: "Asset Manager or IT Manager reverts a handover or return, with a reason, kept in the audit trail" },
 ];
