@@ -142,16 +142,11 @@ for log in doc.time_logs:
         if not allocated:
             frappe.throw("Row " + str(log.idx) + ": you aren't allocated to " + label + " on " + frappe.utils.formatdate(day) + ".")
         checked[key] = True
-    mine = [] if is_review else frappe.get_all("${TASK_ASSIGNMENT}", filters={"project": log.project, "assignee": ["in", keys]}, fields=["name", "task", "status", "max_hours"])
-    if mine:
-        hit = None
-        for m in mine:
-            if m.task == log.task:
-                hit = m
-        if not hit:
-            frappe.throw("Row " + str(log.idx) + ": choose one of your tasks on " + (frappe.db.get_value("Project", log.project, "project_name") or log.project) + " for these hours.")
-        if hit.status == "Released":
-            frappe.throw("Row " + str(log.idx) + ": you've been released from " + (frappe.db.get_value("Task", hit.task, "subject") or hit.task) + ".")
+    # Allocated to the project means every phase and task of it can take hours (no per-task assignment needed).
+    if not is_review:
+        tp = frappe.db.get_value("Task", log.task, ["project", "status"], as_dict=True) if log.task else None
+        if not tp or tp.project != log.project or tp.status == "Cancelled":
+            frappe.throw("Row " + str(log.idx) + ": choose a task of " + (frappe.db.get_value("Project", log.project, "project_name") or log.project) + " for these hours.")
 for day in days:
     other_total, other_billable = day_totals(doc.employee, day, doc.name)
     total = days[day] + other_total

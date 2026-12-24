@@ -1,5 +1,5 @@
-// My Tasks: the project tasks assigned to the signed-in employee, with the hours they've logged. They update their progress or
-// mark their part complete (through a server method - employees can't edit tasks directly).
+// My Tasks: the project tasks the signed-in employee is allocated to (every phase and task of those projects), with the hours
+// they've logged. They update their progress or mark their part complete (through a server method - employees can't edit tasks directly).
 import { useState } from "react";
 import { CheckCircle2, ListChecks } from "lucide-react";
 import { Button } from "../../components/ui/primitives";
@@ -22,7 +22,7 @@ export default function MyTasks() {
 
   async function complete(a) {
     if (!(await confirmDialog({ title: "Mark Complete", message: `Mark your part of ${a.taskDoc.subject} complete? You can't update it after this.`, confirmLabel: "Mark Complete" }))) return;
-    try { await updateMyProgress(a.name, 100, true); notify({ tone: "success", title: "Marked complete." }); tasks.reload(); } catch (e) { notify({ title: "Couldn't Update", message: errMsg(e, "The server refused it.") }); }
+    try { await updateMyProgress(a, 100, true); notify({ tone: "success", title: "Marked complete." }); tasks.reload(); } catch (e) { notify({ title: "Couldn't Update", message: errMsg(e, "The server refused it.") }); }
   }
 
   return (
@@ -37,7 +37,7 @@ export default function MyTasks() {
               const p = Math.round(Number(a.progress) || 0);
               const use = time.data?.usage?.[a.name] || { used: 0, approved: 0 };
               return (
-                <section key={a.name} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4">
+                <section key={a.name || a.task} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[14px] font-semibold text-[var(--color-text)]">{t.subject}</p>
@@ -74,7 +74,7 @@ function ProgressModal({ a, onClose, onSaved }) {
   async function submit(e) {
     e.preventDefault();
     setBusy(true);
-    try { await updateMyProgress(a.name, p); onSaved(); } catch (x) { setErr(errMsg(x, "Couldn't update your progress.")); setBusy(false); }
+    try { await updateMyProgress(a, p); onSaved(); } catch (x) { setErr(errMsg(x, "Couldn't update your progress.")); setBusy(false); }
   }
   return (
     <Modal title={`Update Progress · ${a.taskDoc.subject}`} onClose={onClose}>

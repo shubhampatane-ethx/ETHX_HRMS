@@ -125,7 +125,7 @@ if not alloc or "[ETHX Assignment]" not in (alloc.description or ""):
     frappe.throw("Choose the person's allocation to the project.")
 if task.project != alloc.project:
     frappe.throw("The task and the allocation belong to different projects.")
-if not sees_all:
+if not sees_all and not doc.flags.get("ethx_self_assign"):
     row = frappe.db.get_value("Project", task.project, ["custom_project_manager", "owner", "custom_other_managers"], as_dict=True)
     if not row or ((row.custom_project_manager or row.owner) != user and user not in (row.custom_other_managers or "").split(",")):
         frappe.throw("Only the manager of this project, HR or the Administrator can assign its tasks.")
@@ -152,19 +152,31 @@ if doc.status == "Completed" and not doc.completed_on:
 `;
 
 // The signed-in employee's task assignments, with each task and project.
-const MY_TASKS_API = `
+const MY_TASKS_API = `${HELPERS}
 user = frappe.session.user
 emp = frappe.db.get_value("Employee", {"user_id": user}, "name")
 keys = [user]
 if emp:
     keys.append(emp)
 rows = frappe.get_all("ETHX Task Assignment", filters={"assignee": ["in", keys]}, fields=["name", "project", "task", "allocation", "max_hours", "status", "progress", "completed_on", "note", "modified"], order_by="modified desc", limit_page_length=500)
+# Allocated to a project = every phase and task of that project is open to them (virtual rows, not individual assignments).
+alloc_of = {}
+for a in frappe.get_all("Task", filters={"description": ["like", "%[ETHX Assignment]%"], "status": ["not in", ["Completed", "Cancelled"]]}, fields=["name", "project", "description"]):
+    if line_of(a.description, "Assignee") in keys and a.project not in alloc_of:
+        alloc_of[a.project] = a.name
+have = set([r.task for r in rows])
+for pj in alloc_of.keys():
+    for t in frappe.get_all("Task", filters={"project": pj, "status": ["not in", ["Completed", "Cancelled"]]}, fields=["name", "project", "description", "progress", "modified"]):
+        if t.name in have or "[ETHX Assignment]" in (t.description or ""):
+            continue
+        have.add(t.name)
+        rows.append({"name": "", "project": t.project, "task": t.name, "allocation": alloc_of[t.project], "max_hours": None, "status": "Active", "progress": t.progress, "completed_on": None, "note": None, "modified": t.modified, "virtual": 1})
 names = []
 projects = []
 for r in rows:
     names.append(r.task)
     projects.append(r.project)
-tasks = frappe.get_all("Task", filters={"name": ["in", names]}, fields=["name", "subject", "project", "expected_time", "exp_start_date", "exp_end_date", "priority", "progress", "status", "custom_billable", "description", "parent_task"]) if names else []
+tasks = frappe.get_all("Task", filters={"name": ["in", names]}, fields=["name", "subject", "project", "expected_time", "exp_start_date", "exp_end_date", "priority", "progress", "status", "custom_billable", "description", "parent_task", "is_group"]) if names else []
 parents = []
 for t in tasks:
     if t.parent_task and t.parent_task not in parents:
@@ -175,11 +187,34 @@ frappe.response["message"] = {"rows": rows, "tasks": tasks, "groups": groups, "p
 `;
 
 // The assignee updates their progress, or marks their part complete. The task's progress follows its assignments.
-const TASK_PROGRESS_API = `
+const TASK_PROGRESS_API = `${HELPERS}
 user = frappe.session.user
 emp = frappe.db.get_value("Employee", {"user_id": user}, "name")
+keys = [user]
+if emp:
+    keys.append(emp)
 args = frappe.form_dict
 name = args.get("assignment")
+task_name = args.get("task")
+if not name and task_name:
+    # A task of an allocated project that has no assignment yet: the person takes it on with their allocation.
+    t = frappe.db.get_value("Task", task_name, ["name", "project", "status", "is_group", "description"], as_dict=True)
+    if not t or t.is_group or "[ETHX Assignment]" in (t.description or "") or t.status in ("Completed", "Cancelled"):
+        frappe.throw("This task can't be updated.")
+    existing = frappe.get_all("ETHX Task Assignment", filters={"task": t.name, "assignee": ["in", keys], "status": ["!=", "Released"]}, fields=["name"], limit_page_length=1)
+    if existing:
+        name = existing[0].name
+    else:
+        alloc = None
+        for a in frappe.get_all("Task", filters={"project": t.project, "status": ["not in", ["Completed", "Cancelled"]], "description": ["like", "%[ETHX Assignment]%"]}, fields=["name", "description"]):
+            if line_of(a.description, "Assignee") in keys:
+                alloc = a.name
+        if not alloc:
+            frappe.throw("You aren't allocated to this project.")
+        ta = frappe.get_doc({"doctype": "ETHX Task Assignment", "project": t.project, "task": t.name, "allocation": alloc, "status": "Active", "progress": 0})
+        ta.flags.ethx_self_assign = True
+        ta.insert(ignore_permissions=True)
+        name = ta.name
 row = frappe.db.get_value("ETHX Task Assignment", name, ["name", "assignee", "status", "task"], as_dict=True) if name else None
 if not row:
     frappe.throw("Task assignment not found.")

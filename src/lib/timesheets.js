@@ -113,8 +113,15 @@ export function weekEnd(iso) {
 /** @deprecated name kept for older callers: the last day of the week. */
 export const weekSunday = weekEnd;
 
-/** A week can be submitted from its Saturday; until then it stays a draft. The server enforces this too. */
-export const canSubmitWeek = (iso, today) => weekEnd(iso) <= today;
+/** The first working day after a week's Saturday: the week is submitted from here (never on a Saturday or Sunday). */
+export function submitFrom(iso) {
+  const date = parseYmd(weekEnd(iso));
+  date.setDate(date.getDate() + 2);
+  return ymd(date);
+}
+
+/** A week can be submitted from the Monday after its Saturday, and not on a weekend; until then it stays a draft. The server enforces this too. */
+export const canSubmitWeek = (iso, today) => submitFrom(iso) <= today && ![0, 6].includes(parseYmd(today).getDay());
 
 /**
  * Who approves each project on an employee's timesheet (project manager, else reporting manager, moving up the

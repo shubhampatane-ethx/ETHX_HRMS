@@ -14,7 +14,7 @@ import { useAuth } from "../../context/AuthContext";
 import { frappe } from "../../lib/api/frappeClient";
 import { dmy, errMsg, friendlyError, getAssignedTasks, getHolidays, getTimesheets, isoDate, MONTHS, pad, parseWorkNote, useAsync, WEEKDAYS } from "../../lib/employeePortal";
 import { getMyAssignments, parseAssignment, workingDays } from "../../lib/assignments";
-import { composeDescription, csvCell, csvToEntries, DAY_MINUTES, getEntriesBetween, getLeaveDays, getProjects, getTimesheetApprovers, matchTask, minutesOf, parseCsv, projectResolver, roundHours, saveCsv, slotDay, submitTimesheet, canSubmitWeek, weekEnd, weekStart, withActivityType } from "../../lib/timesheets";
+import { composeDescription, csvCell, csvToEntries, DAY_MINUTES, getEntriesBetween, getLeaveDays, getProjects, getTimesheetApprovers, matchTask, minutesOf, parseCsv, projectResolver, roundHours, saveCsv, slotDay, submitTimesheet, canSubmitWeek, submitFrom, weekEnd, weekStart, withActivityType } from "../../lib/timesheets";
 import { confirmDialog, notify } from "../../components/ui/dialogs";
 import { getProjectRules } from "../../lib/projectFlow";
 import { getMyTasks } from "../../lib/projectTasks";
@@ -40,7 +40,11 @@ const DAY_HOURS = 8;
 // Non-billable projects take hours on this one task (no assignment or cap needed).
 export const REVIEW_TASK = "Project Review";
 // A sub-task's phase (its parent group task), or null for a task with no phase.
-const phaseOf = (a) => (a.taskDoc?.parent_task && a.taskDoc?.phase ? { name: a.taskDoc.parent_task, subject: a.taskDoc.phase } : null);
+// A phase row is its own phase; a sub-task belongs to the phase it sits under.
+const phaseOf = (a) => {
+  if (a.taskDoc?.is_group) return { name: a.task, subject: a.taskDoc.subject };
+  return a.taskDoc?.parent_task && a.taskDoc?.phase ? { name: a.taskDoc.parent_task, subject: a.taskDoc.phase } : null;
+};
 const toIso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const fromIso = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 const addDays = (iso, n) => { const d = fromIso(iso); d.setDate(d.getDate() + n); return toIso(d); };
@@ -299,11 +303,11 @@ function TimesheetSheet({ ws, sheets, onBack, onWeek }) {
 
   const review = shown?.review;
   const banner = !shown
-    ? { tone: "info", text: `No timesheet for this week yet. Enter your hours and save a draft; you can submit from Saturday ${dMy(weekEnd(ws))}.` }
+    ? { tone: "info", text: `No timesheet for this week yet. Enter your hours and save a draft; you can submit from ${dMy(submitFrom(ws))}.` }
     : review?.key === "returned"
       ? { tone: "error", text: `Returned for correction${review.note ? `: ${review.note}` : ""}. Correct it and submit again.` }
       : shown.docstatus === 0
-        ? { tone: "info", text: canSubmitWeek(ws, today) ? "This timesheet is a draft. Check it and submit it for approval." : `This timesheet is a draft. You can submit it from Saturday ${dMy(weekEnd(ws))}; if you don't, it's submitted automatically after the week ends.` }
+        ? { tone: "info", text: canSubmitWeek(ws, today) ? "This timesheet is a draft. Check it and submit it for approval." : `This timesheet is a draft. You can submit it from ${dMy(submitFrom(ws))} (a working day); if you don't, it's submitted automatically that day.` }
         : ["approved", "finalized"].includes(review?.key)
           ? { tone: "warn", text: `This timesheet has been approved${review.key === "finalized" ? " and finalized" : ""} and is read only.` }
           : review?.key === "partial"
@@ -433,7 +437,9 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
   const DAY_CAP = 24;
   const myTasks = useAsync(() => getMyTasks().catch(() => []), []);
   const [adjusting, setAdjusting] = useState(null);
-  const activeTasks = useMemo(() => (myTasks.data || []).filter((a) => a.status === "Active"), [myTasks.data]);
+  // "Active" here means real task assignments (autofill and its count). Every phase and task of an allocated project
+  // is still selectable in the task list, through the virtual rows from getMyTasks.
+  const activeTasks = useMemo(() => (myTasks.data || []).filter((a) => a.status === "Active" && !a.virtual && !a.taskDoc?.is_group), [myTasks.data]);
   // Phases the person has work in are timesheet tasks too: a line booked to a phase is saved against the phase task.
   const phaseTasks = useMemo(() => {
     const seen = new Map();
@@ -539,7 +545,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
 
   /** Lines from the tasks I'm assigned to (phase sub-tasks included), with hours per day spread from my planned hours. */
   function fillFromAssignments(auto = false) {
-    const mineTasks = (myTasks.data || []).filter((a) => a.status === "Active");
+    const mineTasks = activeTasks;
     if (!mineTasks.length) return setInfo("You have no active task assignments.");
     // One line per phase (its sub-tasks' hours added up per day); a sub-task with no phase gets its own line.
     const lines = new Map();
@@ -598,7 +604,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     if (!editable || doc || !ready || autoFor.current === from) return;
     autoFor.current = from;
     const empty = !rows.some((r) => Object.values(r.hours).some((h) => Number(h) > 0));
-    if ((myTasks.data || []).some((a) => a.status === "Active") && empty && !elsewhere) {
+    if (activeTasks.length && empty && !elsewhere) {
       fillFromAssignments(true);
       setDirty(false);
     }
@@ -676,7 +682,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
     if (built.error) return setErr(built.error);
     if (!built.logs.length) return setErr("Enter hours for at least one day.");
     if (built.onLeave.length && !(await confirmDialog(`You entered hours on leave day(s): ${built.onLeave.join(", ")}. Save anyway?`))) return;
-    if (submit && !submitOpen) return setErr(`You can submit this week from Saturday ${dMy(weekEnd(ws))}. Until then, save it as a draft.`);
+    if (submit && !submitOpen) return setErr(`You can submit this week from ${dMy(submitFrom(ws))} (not on a Saturday or Sunday). Until then, save it as a draft.`);
     if (submit && myTasks.data) {
       for (const r of rows.filter((x) => rowTotal(x) > 0)) {
         const projectId = resolveProject(r.project);
@@ -905,7 +911,7 @@ function WeeklySheet({ employee, tasks, ws, doc, sheet, editable, submittedName,
         {editable && savedName && <Button type="button" variant="ghost" disabled={Boolean(busy)} onClick={deleteDraft}><Trash2 size={14} /> {busy === "delete" ? "Deleting…" : "Delete Draft"}</Button>}
         <Button type="button" variant="secondary" onClick={onBack}>{editable ? "Cancel" : "Back"}</Button>
         {editable && <Button type="button" variant="secondary" disabled={Boolean(busy) || waiting} onClick={() => save(false)}><CalendarDays size={14} /> {busy === "draft" ? "Saving…" : "Save Draft"}</Button>}
-        {editable && <Button type="button" disabled={Boolean(busy) || waiting || !submitOpen} title={submitOpen ? undefined : `Opens on Saturday ${dMy(weekEnd(ws))}`} onClick={() => save(true)}><Send size={14} /> {busy === "submit" ? "Submitting…" : "Submit"}</Button>}
+        {editable && <Button type="button" disabled={Boolean(busy) || waiting || !submitOpen} title={submitOpen ? undefined : `Opens ${dMy(submitFrom(ws))}, on a working day`} onClick={() => save(true)}><Send size={14} /> {busy === "submit" ? "Submitting…" : "Submit"}</Button>}
       </div>
     </div>
   );

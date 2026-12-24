@@ -43,4 +43,5 @@ export async function getMyTasks() {
   });
 }
 
-export const updateMyProgress = (assignment, progress, complete = false) => frappe.callMethod("ethx_task_progress", { assignment, progress, complete: complete ? 1 : 0 });
+/** Progress or Mark Complete on one of my rows. A row with no assignment yet (a project task I'm allocated to) is taken on by the server. */
+export const updateMyProgress = (row, progress, complete = false) => frappe.callMethod("ethx_task_progress", { assignment: row.name || "", task: row.task, progress, complete: complete ? 1 : 0 });

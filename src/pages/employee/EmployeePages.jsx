@@ -1430,7 +1430,7 @@ export function EmpLeave() {
 
   return (
     <>
-      <PageHeader icon={CalendarClock} title="Leave" subtitle="Your balance, applications and approval status" actions={<div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setHalfOpen(true)}><Clock size={14} /> Half Day Request</Button><Button onClick={() => setOpen(true)}><Plus size={14} /> Apply for Leave</Button></div>} />
+      <PageHeader icon={CalendarClock} title="Leave" subtitle="Your balance, applications and approval status" actions={<div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setHalfOpen(true)}><Clock size={14} /> Half Day Request</Button><Button onClick={() => setOpen(true)}><Plus size={14} /> Apply Leave</Button></div>} />
 
       <Async state={balance}>
         {(rows) => rows.length === 0 ? <Notice tone="info">No leave has been allocated to you yet.</Notice> : (
@@ -1566,7 +1566,7 @@ function ApplyModal({ employee, balance, leave, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={leave ? "Edit Leave Request" : "Apply for Leave"} onClose={onClose}>
+    <Modal title={leave ? "Edit Leave" : "Apply Leave"} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
         <Field label="Leave Type" hint={left != null ? `${left} day(s) available` : undefined}>
           <select required className={inputCls} value={f.leave_type} onChange={(e) => setF({ ...f, leave_type: e.target.value })}><option value="" disabled hidden>Select…</option>{(types.data || []).map((t) => <option key={t}>{t}</option>)}</select>

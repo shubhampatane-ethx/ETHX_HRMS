@@ -308,20 +308,26 @@ else:
     frappe.response["message"] = out
 `;
 
-// Weeks run Sunday to Saturday. A week's timesheet can be saved as a draft all week, and submitted from its Saturday.
+// Weeks run Sunday to Saturday. A week's timesheet can be saved as a draft all week. It is submitted from the Monday after
+// its Saturday (the next working day), never on a Saturday or Sunday.
 const SUBMIT_FROM_SUNDAY = `
+today = frappe.utils.getdate(frappe.utils.nowdate())
+if today.weekday() >= 5:
+    frappe.throw("Timesheets can't be submitted on a Saturday or Sunday. Submit it on the next working day.")
 last = doc.end_date or doc.start_date
 if last:
     last = frappe.utils.getdate(last)
     saturday = frappe.utils.getdate(frappe.utils.add_days(last, (5 - last.weekday()) % 7))
-    if frappe.utils.getdate(frappe.utils.nowdate()) < saturday:
-        frappe.throw("This week's timesheet can be submitted from Saturday " + frappe.utils.formatdate(saturday) + ". Until then, save it as a draft.")
+    if today <= saturday:
+        frappe.throw("This week's timesheet can be submitted from Monday " + frappe.utils.formatdate(frappe.utils.add_days(saturday, 2)) + ". Until then, save it as a draft.")
 `;
 
-// Every night: drafts whose week has finished are submitted. A sheet HR returned for correction waits for the employee,
-// and an empty one stays a draft. If a sheet can't be submitted, the reason is noted on it and the others carry on.
+// Every working day: drafts whose week has finished are submitted (never on a weekend - they go on the next working day).
+// A sheet HR returned for correction waits for the employee, and an empty one stays a draft. If a sheet can't be submitted,
+// the reason is noted on it and the others carry on.
 const AUTO_SUBMIT_WEEKS = `
 today = frappe.utils.getdate(frappe.utils.nowdate())
+working_day = today.weekday() < 5
 activity = None
 if frappe.db.exists("Activity Type", "Execution"):
     activity = "Execution"
@@ -329,7 +335,7 @@ else:
     types = frappe.get_all("Activity Type", filters={"disabled": 0}, pluck="name", limit=1)
     if types:
         activity = types[0]
-for s in frappe.get_all("Timesheet", filters={"docstatus": 0, "employee": ["is", "set"]}, fields=["name", "start_date", "end_date", "total_hours", "custom_review_status"]):
+for s in (frappe.get_all("Timesheet", filters={"docstatus": 0, "employee": ["is", "set"]}, fields=["name", "start_date", "end_date", "total_hours", "custom_review_status"]) if working_day else []):
     last = s.end_date or s.start_date
     if not last or s.custom_review_status == "Returned" or not frappe.utils.flt(s.total_hours) > 0:
         continue
