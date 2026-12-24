@@ -8,6 +8,7 @@ import { isStaffEmployee } from "../../permissions/roles";
 import { isPageBlocked } from "../../permissions/pageAccess";
 import { useAuth } from "../../context/AuthContext";
 import { StatusPill } from "../../components/employee/EmployeeShell";
+import { DashboardActions } from "../../components/DashboardActions";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -251,6 +252,7 @@ export default function HRDashboard() {
           <h1 className="text-[20px] font-semibold tracking-tight text-[var(--color-text)]">{hour < 12 ? "Good Morning" : hour < 17 ? "Good Afternoon" : "Good Evening"}{first ? `, ${first}` : ""}</h1>
           <p className="mt-0.5 text-[12.5px] text-[var(--color-text-muted)]">{DAYS[now.getDay()]}, {now.getDate()} {MONTHS[now.getMonth()]} {now.getFullYear()}{headcount ? ` · ${headcount} active employees` : ""}</p>
         </div>
+        <DashboardActions />
       </div>
 
       {user && <NeedsAttention user={user} />}

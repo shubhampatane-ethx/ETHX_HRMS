@@ -39,6 +39,7 @@ export function hrSections({ myProjects = false } = {}) {
         icon: CalendarCheck,
         children: [
           { to: "/hr/attendance", label: "Attendance" },
+          { to: "/hr/shifts", label: "Shifts" },
           setupLink("Attendance Request"),
           { to: "/hr/leave", label: "Leave" },
           setupLink("Compensatory Leave Request", "Compensatory Leave"),

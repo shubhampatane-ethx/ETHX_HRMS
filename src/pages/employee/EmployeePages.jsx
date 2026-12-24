@@ -8,6 +8,7 @@ import { CONTACTS, createRequest, joinLeaveReason, LEAVE_REASONS, OTHER_REASON, 
 import { useAuth } from "../../context/AuthContext";
 import { hasPermission } from "../../permissions/roles";
 import { greetingName } from "../../lib/names";
+import { DashboardActions } from "../../components/DashboardActions";
 import { searchPages, searchRecords } from "../../lib/appSearch";
 import { GROUP_ICONS } from "../../components/search/GlobalSearch";
 import { notificationLink } from "../../components/NotificationBell";
@@ -822,6 +823,37 @@ function HolUseList({ list, data, onClose, onDone }) {
   );
 }
 
+/** Punch In until the person has punched in today, then Punch Out until they have punched out. Gone once punched out for the day. */
+function PunchButton({ emp, today, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const logs = today.data?.logs || [];
+  const lastLog = logs[logs.length - 1];
+  if (!today.data || lastLog?.log_type === "OUT") return null;
+  const next = lastLog?.log_type === "IN" ? "OUT" : "IN";
+  async function punch() {
+    const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (!(await confirmDialog({ title: next === "IN" ? "Punch In" : "Punch Out", message: `Record punch ${next === "IN" ? "in" : "out"} at ${at}?`, confirmLabel: next === "IN" ? "Punch In" : "Punch Out" }))) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await frappe.createDoc("Employee Checkin", { employee: emp, log_type: next, time: nowStamp() });
+      today.reload();
+      onDone?.();
+    } catch (e) {
+      setErr(errMsg(e, "Couldn't record your punch."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <Button onClick={punch} disabled={busy}><Clock size={14} /> {busy ? "Saving…" : next === "IN" ? "Punch In" : "Punch Out"}</Button>
+      {err && <span className="text-[11.5px] text-[var(--color-red-hover)]">{err}</span>}
+    </span>
+  );
+}
+
 function ShiftsTab({ employee }) {
   const shifts = useAsync(() => getShiftAssignments(employee.name), [employee.name]);
   const events = useAsync(getEvents, []);
@@ -926,6 +958,10 @@ function SelfDashboard() {
           <div>
             <p className="text-[12px] font-medium uppercase tracking-[0.14em] text-[var(--color-red-hover)]">{WEEKDAYS[now.getDay()]}, {String(now.getDate()).padStart(2, "0")} {MONTHS[now.getMonth()]} {now.getFullYear()}</p>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--color-text)]">{greeting(now.getHours())}, {greetingName(employee.first_name || employee.employee_name, employee.user_id)}</h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <PunchButton emp={emp} today={today} />
+            <DashboardActions />
           </div>
         </div>
       </section>

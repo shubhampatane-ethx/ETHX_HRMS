@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { PageLoading } from "./components/PageLoading";
-import { DashboardActions } from "./components/DashboardActions";
+import Shifts from "./pages/hr/Shifts";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { BrandingProvider } from "./context/BrandingContext";
 import { DialogHost } from "./components/ui/dialogs";
@@ -137,7 +137,7 @@ export default function App() {
 
           <Route element={<RequirePermission permission="dashboard.pm" />}>
             <Route path="/pm" element={<PMLayout />}>
-              <Route index element={<StaffHome><DashboardActions /><PMDashboard /></StaffHome>} />
+              <Route index element={<StaffHome><PMDashboard /></StaffHome>} />
               <Route path="projects" element={<PMProjects />} />
               <Route path="projects/:id" element={<ProjectDetail />} />
               <Route path="assignments" element={<PMAssignments />} />
@@ -161,7 +161,7 @@ export default function App() {
 
           <Route element={<RequirePermission permission="dashboard.employee" />}>
             <Route path="/employee" element={<EmployeeLayout />}>
-              <Route index element={<><DashboardActions /><EmpDashboard /></>} />
+              <Route index element={<EmpDashboard />} />
               <Route path="profile" element={<EmpProfile />} />
               <Route path="attendance" element={<EmpAttendance />} />
               <Route path="leave" element={<EmpLeave />} />
@@ -189,7 +189,7 @@ export default function App() {
 
           <Route path="/hr" element={<HRLayout />}>
             <Route element={<RequirePermission permission="dashboard.hr" />}>
-              <Route index element={<StaffHome><DashboardActions /><HRDashboard /></StaffHome>} />
+              <Route index element={<StaffHome><HRDashboard /></StaffHome>} />
               <Route path="employees" element={<Employees />} />
               <Route path="lifecycle" element={<Lifecycle />} />
               <Route path="exits/:name" element={<ExitCase />} />
@@ -198,6 +198,7 @@ export default function App() {
               <Route path="org-progression" element={<Navigate to="/hr/employees?view=grades" replace />} />
               <Route path="resources" element={<div className="space-y-5"><Resources /></div>} />
               <Route path="attendance" element={<Attendance />} />
+              <Route path="shifts" element={<Shifts />} />
               <Route path="timesheets" element={<Timesheets />} />
               <Route path="leave" element={<Leave />} />
               <Route path="expenses" element={<ExpenseClaims />} />

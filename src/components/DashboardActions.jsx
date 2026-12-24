@@ -35,12 +35,13 @@ export function actionsFor(user) {
   return list.filter((a) => !isPageBlocked(user, a.to));
 }
 
+/** The role's buttons, for the header row of a dashboard (no section of its own). */
 export function DashboardActions() {
   const { user } = useAuth();
   const actions = actionsFor(user);
   if (!actions.length) return null;
   return (
-    <div className="mb-5 flex flex-wrap gap-2" aria-label="Quick actions">
+    <div className="flex flex-wrap items-center gap-2" aria-label="Quick actions">
       {actions.map((a) => {
         const Icon = a.icon;
         return (
